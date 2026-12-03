@@ -432,7 +432,7 @@ function followPath(p,s,now)
             -- Do not skip a necessary climb or portal: a reachable next
             -- segment must exist, or this must be the final patrol goal.
             local nextQ=path[index+1]
-            if nextQ and not (path.tight and path.tight[index+1]) then
+            if nextQ and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1]) then
                 local clear,crouch=safeNext(nextQ)
                 if clear then arrived=true; duck=crouch end
             elseif not nextQ and propGoal then
@@ -461,6 +461,7 @@ function followPath(p,s,now)
                 contact=contactArrival(p,pos,q,radius,ray,h)
             end
             for j=index+1,math.min(index+4,#path) do
+                if path.mustLand and path.mustLand[j] then break end
                 local candidate=path[j]
                 local toNext=candidate-pos; toNext.z=0
                 local immediate=j==index+1

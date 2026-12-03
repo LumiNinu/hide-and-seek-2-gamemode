@@ -199,8 +199,10 @@ function placeNavPoint(p,q,a,localCheck,threat,allowHop)
 end
 
 function repairActiveWaypoint(p,s,now)
-    if not placeEnabled:GetBool() or s.doorPlan or s.portalSteer or s.hop or s.drop or s.unstuck then return false end
+    if not placeEnabled:GetBool() or s.doorPlan or s.hop or s.drop or s.unstuck then return false end
     local path,i=s.path,s.pathIndex
+    local portalPlan=s.portalSteer
+    if portalPlan and path and path.portalPairs and path.portalPairs[i or 1]==portalPlan.pair and now<portalPlan.untilTime then return false end
     local q=path and i and path[i]
     if not q or s.way~=q or (path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])
         or (q-p:GetPos()):Length2D()>180 or math.abs(q.z-p:GetPos().z)>navRise(p)+24 then return false end
@@ -208,13 +210,19 @@ function repairActiveWaypoint(p,s,now)
     -- patrol and escape goals are already checked at selection.
     if i==#path then return false end
     local cache=s.pointPlacement
-    if cache and cache.path==path and cache.i==i and cache.q==q and now<cache.untilTime then return false end
+    if cache and cache.path==path and cache.i==i and cache.q==q and now<cache.untilTime then
+        if not cache.ok then
+            s.stop=true; s.sprint=false; s.moveIntent=now+1
+            return true
+        end
+        return false
+    end
     if now<(s.pointPlacementAt or 0) then return false end
     s.pointPlacementAt=now+0.45+(p:EntIndex()%4)*0.025
     local area=path.areas and path.areas[i] or standingNavArea(q) or nearest(q)
     local threat=p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now and s.lastSeen or nil
     local point,mode=placeNavPoint(p,q,area,true,threat,true)
-    s.pointPlacement={path=path,i=i,q=point or q,untilTime=now+(point and 2 or 0.6)}
+    s.pointPlacement={path=path,i=i,q=point or q,ok=point~=nil,untilTime=now+(point and 2 or 0.6)}
     if not point then
         -- A clear next leg can replace an invalid ordinary sample, but
         -- never skip a strict portal, an elevation transition or a final goal.
