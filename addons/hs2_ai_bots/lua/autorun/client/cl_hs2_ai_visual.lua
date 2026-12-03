@@ -15,7 +15,7 @@ local function circlePoints(radius)
     return points
 end
 local function readPoint() if net.ReadBool() then return net.ReadVector() end end
-net.Receive("HS2_AI_VisualV22",function()
+net.Receive("HS2_AI_VisualV23",function()
     local out={}
     for i=1,net.ReadUInt(4) do
         local r={}
@@ -27,7 +27,7 @@ net.Receive("HS2_AI_VisualV22",function()
         r.path={}; for j=1,net.ReadUInt(4) do r.path[j]=net.ReadVector() end
         r.bypass={}; for j=1,net.ReadUInt(2) do r.bypass[j]=net.ReadVector() end
         if net.ReadBool() then
-            r.scanOrigin=net.ReadVector(); r.scanRadius=net.ReadUInt(7); r.scan={}
+            r.scanOrigin=net.ReadVector(); r.scanRadius=net.ReadUInt(8); r.scan={}
             for j=1,12 do r.scan[j]=net.ReadUInt(4)/15 end
         end
         r.circle=circlePoints(r.radius); r.heatCircle=circlePoints(r.heatRadius)

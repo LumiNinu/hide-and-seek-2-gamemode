@@ -210,11 +210,14 @@ function inputTick(p,cmd)
             end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
             if not straight and not close and s.doorPhase~="cross" then
-                speed=math.min(speed,math.max(nextPoint and 85 or 24,delta:Length2D()*(nextPoint and 8 or 5)))
+                if not s.unstuck then
+                    speed=math.min(speed,math.max(nextPoint and 85 or 24,delta:Length2D()*(nextPoint and 8 or 5)))
+                end
             end
         end
         local doorPursuit=p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now and not s.stop and (s.doorPhase=="use door" or s.doorPhase=="approach door" or s.doorPhase=="touch door")
-        if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or s.unstuck or (s.stairUntil or 0)>now) then speed=math.min(speed,100) end
+        if s.unstuck then speed=math.min(speed,150,math.max(45,delta:Length2D()*6)) end
+        if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or (s.stairUntil or 0)>now) then speed=math.min(speed,100) end
         local relative=math.rad(math.AngleDifference(delta:Angle().y,ang.y))
         local forward,side=math.cos(relative)*speed,-math.sin(relative)*speed
         cmd:SetForwardMove(forward); cmd:SetSideMove(side)

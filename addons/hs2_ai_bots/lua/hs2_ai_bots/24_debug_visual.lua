@@ -1,5 +1,5 @@
 -- V16: opt-in, administrator-only snapshots. No traffic without subscribers.
-local channel="HS2_AI_VisualV22"
+local channel="HS2_AI_VisualV23"
 util.AddNetworkString(channel)
 AddCSLuaFile("autorun/client/cl_hs2_ai_visual.lua")
 local subscribers=setmetatable({}, {__mode="k"})
@@ -19,7 +19,7 @@ local function label(p,s,now)
     end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then return "pill animation lock" end
-    if s.unstuck then return "unstuck" end
+    if s.unstuck then return s.lastUnstuck or "unstuck" end
     if s.doorPlan then return "door: "..tostring(s.doorPhase or s.doorPlan.phase) end
     if s.hop then return "jump" end
     if s.drop then return "drop" end
@@ -85,7 +85,7 @@ local function sendSnapshot(bots,recipients,now)
         local show=scan and scan.untilTime>now
         net.WriteBool(show==true)
         if show then
-            net.WriteVector(scan.origin); net.WriteUInt(math.floor(scan.radius),7)
+            net.WriteVector(scan.origin); net.WriteUInt(math.floor(scan.radius),8)
             for i=1,12 do net.WriteUInt(math.Clamp(math.floor(scan.fractions[i]*15+0.5),0,15),4) end
         end
     end
