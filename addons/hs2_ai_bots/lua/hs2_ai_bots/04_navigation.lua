@@ -1,0 +1,187 @@
+-- HS2 AI Bots V13 | private module environment
+function nearest(pos)
+    return navmesh.GetNearestNavArea(pos, false, 220, true, true)
+end
+-- Local A* bookkeeping: never modifies the engine's global nav search lists.
+function navValid(a) return a ~= nil and a:IsValid() end
+function navAttr(a, flag)
+    return navValid(a) and bit.band(a:GetAttributes(),flag)~=0
+end
+-- Aim at the shared boundary rather than a diagonal between two room centers.
+function portal(a,b)
+    local a0,a2=a:GetCorner(0),a:GetCorner(2)
+    local b0,b2=b:GetCorner(0),b:GetCorner(2)
+    local x0=math.max(math.min(a0.x,a2.x),math.min(b0.x,b2.x))
+    local x1=math.min(math.max(a0.x,a2.x),math.max(b0.x,b2.x))
+    local y0=math.max(math.min(a0.y,a2.y),math.min(b0.y,b2.y))
+    local y1=math.min(math.max(a0.y,a2.y),math.max(b0.y,b2.y))
+    local q
+    if x0<=x1+12 and y0<=y1+12 then
+        q=b:GetClosestPointOnArea(Vector((x0+x1)*0.5,(y0+y1)*0.5,b:GetCenter().z))
+    else
+        q=b:GetClosestPointOnArea(a:GetClosestPointOnArea(b:GetCenter()))
+    end
+    local inward=b:GetCenter()-q; inward.z=0
+    if inward:Length2D()>1 then q=b:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(12,inward:Length2D())) end
+    return q
+end
+-- V20: narrow shared NAV edge (doorway) -> two points on the door's centre line,
+-- one before and one after it. The bot lines up instead of cutting the frame corner.
+doorAlign=CreateConVar("hs2_ai_door_align","1",FCVAR_ARCHIVE,"Line up with narrow NAV portals (doorways) before crossing",0,1)
+alignRadius=CreateConVar("hs2_ai_door_align_radius","18",FCVAR_ARCHIVE,"Arrival radius for doorway alignment points",10,32)
+function portalSpan(a,b)
+    local a0,a2=a:GetCorner(0),a:GetCorner(2)
+    local b0,b2=b:GetCorner(0),b:GetCorner(2)
+    local x0=math.max(math.min(a0.x,a2.x),math.min(b0.x,b2.x))
+    local x1=math.min(math.max(a0.x,a2.x),math.max(b0.x,b2.x))
+    local y0=math.max(math.min(a0.y,a2.y),math.min(b0.y,b2.y))
+    local y1=math.min(math.max(a0.y,a2.y),math.max(b0.y,b2.y))
+    local wx,wy=x1-x0,y1-y0
+    if wx<-12 or wy<-12 then return end
+    local ac,bc=a:GetCenter(),b:GetCenter()
+    local mid=Vector((x0+x1)*0.5,(y0+y1)*0.5,0)
+    if wx>=wy then return mid,Vector(0,bc.y>=ac.y and 1 or -1,0),wx end
+    return mid,Vector(bc.x>=ac.x and 1 or -1,0,0),wy
+end
+function appendAligned(path,a,b,stepSize)
+    if not doorAlign:GetBool() or not navValid(a) or not navValid(b) then return false end
+    if math.abs(a:ComputeAdjacentConnectionHeightChange(b))>stepSize then return false end
+    local mid,dir,width=portalSpan(a,b)
+    if not mid or width<20 or width>=90 then return false end
+    local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*36)
+    local post=b:GetClosestPointOnArea(Vector(mid.x,mid.y,b:GetCenter().z)+dir*36)
+    if not pre or not post then return false end
+    path.tight=path.tight or {}
+    path[#path+1]=pre; path.tight[#path]="pre"
+    path[#path+1]=post; path.tight[#path]="post"
+    return true
+end
+-- V21: static per-area data is cached (centre, neighbours, attributes, height
+-- changes). The old search rescanned the whole open set with GetCenter/Distance
+-- on every step: up to ~100k engine calls per route, a 30-80 ms hitch each time.
+navCache,navCacheAt={},0
+hook.Add("PostCleanupMap","HS2_StandaloneAI_NavCache",function() navCache={}; navCacheAt=0 end)
+function navInfo(area)
+    local now=CurTime()
+    if now>=navCacheAt then navCache={}; navCacheAt=now+30 end
+    local id=area:GetID()
+    local c=navCache[id]
+    if not c then
+        c={center=area:GetCenter(),attrs=area:GetAttributes(),adj=area:GetAdjacentAreas(),h={}}
+        navCache[id]=c
+    end
+    return c
+end
+function heapPush(h,id,f)
+    local n=#h+1; h[n]={f,id}
+    while n>1 do
+        local parent=math.floor(n/2)
+        if h[parent][1]<=h[n][1] then break end
+        h[parent],h[n]=h[n],h[parent]; n=parent
+    end
+end
+function heapPop(h)
+    local n=#h
+    if n==0 then return end
+    local top=h[1]; h[1]=h[n]; h[n]=nil; n=n-1
+    local i=1
+    while true do
+        local l,r,m=i*2,i*2+1,i
+        if l<=n and h[l][1]<h[m][1] then m=l end
+        if r<=n and h[r][1]<h[m][1] then m=r end
+        if m==i then break end
+        h[i],h[m]=h[m],h[i]; i=m
+    end
+    return top[2],top[1]
+end
+function route(p, from, goal, danger, allowPartial)
+    local maxRise=navRise(p)
+    local s=state(p)
+    local a, b = nearest(from), nearest(goal)
+    if not navValid(a) or not navValid(b) then return nil end
+    local aid, bid = a:GetID(), b:GetID()
+    if aid == bid then return {goal} end
+    local best, prev, areas, closed, heur = {[aid]=0}, {}, {[aid]=a}, {}, {}
+    local finish = navInfo(b).center
+    local now=CurTime()
+    local f=filter(p)
+    local duck=canDuck(p)
+    local stepSize=p:GetStepSize()
+    local minRise=-math.max(32,maxDrop:GetFloat())
+    local closest,closestDist=nil,navInfo(a).center:Distance(finish)
+    local badEdges=s.badEdges and next(s.badEdges)~=nil and s.badEdges or nil
+    local band=bit.band
+    local NOJUMP,CROUCH,AVOID=NAV_MESH_NO_JUMP or 8,NAV_MESH_CROUCH or 1,NAV_MESH_AVOID or 128
+    local heap={}
+    heur[aid]=closestDist; heapPush(heap,aid,closestDist)
+    local function buildPath(id,complete)
+        local reversed,path={},{}
+        while id and id~=aid do reversed[#reversed+1]=id; id=prev[id] end
+        local last=a
+        for i=#reversed,1,-1 do
+            local nextArea=areas[reversed[i]]
+            local q=portal(last,nextArea)
+            if last:ComputeAdjacentConnectionHeightChange(nextArea)< -stepSize then
+                local inward=nextArea:GetCenter()-q; inward.z=0
+                if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
+            end
+            if not appendAligned(path,last,nextArea,stepSize) then path[#path+1]=q end
+            path[#path+1]=nextArea:GetCenter()
+            last=nextArea
+        end
+        if complete then path[#path+1]=goal end
+        if #path>0 then return path end
+    end
+    local expanded=0
+    while expanded<220 do
+        local id,score=heapPop(heap)
+        if not id then break end
+        -- Lazy deletion: skip stale heap entries and already expanded areas.
+        if not closed[id] and score<=best[id]+heur[id]+0.01 then
+            expanded=expanded+1
+            if id==bid then return buildPath(id,true) end
+            local remaining=heur[id]
+            if id~=aid and remaining<closestDist-40 then closest,closestDist=id,remaining end
+            closed[id]=true
+            local current=areas[id]; local ci=navInfo(current)
+            local curNoJump=band(ci.attrs,NOJUMP)~=0
+            for _, other in ipairs(ci.adj) do
+                if navValid(other) then
+                    local k=other:GetID()
+                    if not closed[k] then
+                        local oi=navInfo(other)
+                        local h=ci.h[k]
+                        if not h then h=current:ComputeAdjacentConnectionHeightChange(other); ci.h[k]=h end
+                        local retry=badEdges and badEdges[id..":"..k] or 0
+                        local noJump=curNoJump or band(oi.attrs,NOJUMP)~=0
+                        local crouchArea=band(oi.attrs,CROUCH)~=0
+                        if h <= (noJump and stepSize or maxRise) and h >= minRise and retry<=now and (duck or not crouchArea) then
+                            local navBlocked=other:IsBlocked()
+                            local throughDoor=false
+                            if navBlocked then
+                                local q=portal(current,other)
+                                local tr=util.TraceLine({start=ci.center+Vector(0,0,32),endpos=q+Vector(0,0,32),mask=MASK_PLAYERSOLID,filter=f})
+                                throughDoor=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
+                            end
+                            if not navBlocked or throughDoor then
+                                local step=ci.center:Distance(oi.center)
+                                local penalty=danger and math.max(0,1-oi.center:Distance(danger)/650)*3 or 0
+                                local heat=not danger and s.useHeatRoute and math.min(1.4,heatCost(p,s,other,now)*0.16) or 0
+                                local cost=best[id]+step*(1+penalty+heat+(throughDoor and 0.6 or 0)+(band(oi.attrs,AVOID)~=0 and 2 or 0)+(crouchArea and 0.08 or 0))
+                                if not best[k] or cost < best[k] then
+                                    best[k],prev[k],areas[k]=cost,id,other
+                                    local hk=heur[k]
+                                    if not hk then hk=oi.center:Distance(finish); heur[k]=hk end
+                                    heapPush(heap,k,cost+hk)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if allowPartial and closest then return buildPath(closest,false),true end
+    return nil
+end
+-- A cheap geometric cover estimate; no hidden enemy locations are used.

@@ -1,0 +1,598 @@
+--[[ ===== HS2 PILL BAN: запрет пилл паков из P-меню (вкладка «Запрет пилл паков») =====
+     * Список запретов хранится на сервере в sv.db (таблица hs2_pill_bans) и переживает рестарт.
+     * Менять может только суперадмин, всё проверяется на сервере.
+     * Запрет действует сразу: рассылается всем клиентам, пилл нельзя купить/выбрать/применить
+       (обёртка над pk_pills.apply ловит и режим, и спавн-меню, и морфган/ворлд-энтити),
+       киллер в запрещённом пилле переключается на киллера по умолчанию, остальные выходят из пилла.
+     * Возврат: каждый, у кого куплен персонаж с этим пиллом (в сети или нет), получает ПОЛНУЮ цену,
+       персонаж у него удаляется (повторный запрет ничего не вернёт). Офлайн-игрокам деньги
+       сразу пишутся в сохранение, сообщение показывается при следующем входе.
+     * Снятие запрета персонажей не возвращает и деньги не забирает — купить можно заново.
+     * Пилл киллера по умолчанию запретить нельзя: без пилла киллер не может ловить выживших. ]]
+
+HS2 = HS2 or {}
+HS2_PillBans = HS2_PillBans or {}
+
+function HS2.IsPillBanned(pill)
+	return isstring(pill) and HS2_PillBans[pill] == true
+end
+
+-- персонаж из магазина недоступен, если запрещён его пилл
+function HS2.IsCharBanned(charID)
+	local c = HS2_CHARACTERS and HS2_CHARACTERS[charID]
+	return c ~= nil and HS2.IsPillBanned(c.pill)
+end
+
+-- пилл киллера по умолчанию — запасной вариант для всех, его не запрещаем
+function HS2.IsPillBanLocked(pill)
+	local def = HS2_CHARACTERS and HS2_CHARACTERS[HS2.CHAR_KILLER or "killer_default"]
+	return def ~= nil and def.pill == pill
+end
+
+if SERVER then
+	util.AddNetworkString("HS2_PillBans")
+	util.AddNetworkString("HS2_PillBanReq")
+	util.AddNetworkString("HS2_PillBanList")
+	util.AddNetworkString("HS2_PillBanSet")
+
+	sql.Query("CREATE TABLE IF NOT EXISTS hs2_pill_bans (pill TEXT PRIMARY KEY)")
+	-- сообщения о возврате для тех, кто был не в сети (деньги уже начислены в hs2_players)
+	sql.Query("CREATE TABLE IF NOT EXISTS hs2_pill_refunds (steamid TEXT, name TEXT, pill TEXT, amount INTEGER)")
+
+	do
+		local rows = sql.Query("SELECT pill FROM hs2_pill_bans")
+
+		if istable(rows) then
+			for _, r in ipairs(rows) do
+				if not HS2.IsPillBanLocked(r.pill) then
+					HS2_PillBans[r.pill] = true
+				end
+			end
+		end
+	end
+
+	local function SendBans(target)
+		local list = {}
+
+		for pill in pairs(HS2_PillBans) do
+			table.insert(list, pill)
+		end
+
+		net.Start("HS2_PillBans")
+		net.WriteUInt(#list, 12)
+
+		for _, pill in ipairs(list) do
+			net.WriteString(pill)
+		end
+
+		if target then net.Send(target) else net.Broadcast() end
+	end
+
+	-- персонажи магазина с этим пиллом (только платные — бесплатным нечего возвращать)
+	local function ShopCharsFor(pill)
+		local out = {}
+
+		for id, c in pairs(HS2_CHARACTERS or {}) do
+			if c.pill == pill and (tonumber(c.price) or 0) > 0 then
+				out[id] = c
+			end
+		end
+
+		return out
+	end
+
+	-- снять с профиля купленных персонажей с пиллом; вернуть список { name, amount }
+	local function RefundLoadout(owned, equipped, chars)
+		local got = {}
+
+		for id, c in pairs(chars) do
+			if owned[id] then
+				owned[id] = nil
+				table.insert(got, { name = c.name or id, amount = HS2_ItemPrice(id) })
+			end
+
+			if equipped and equipped.killer == id then
+				equipped.killer = HS2.CHAR_KILLER
+			end
+		end
+
+		return got
+	end
+
+	local function RefundAll(pill)
+		local chars = ShopCharsFor(pill)
+		local stats = { players = 0, coins = 0, offline = 0 }
+
+		if not next(chars) then return stats end
+
+		local online = {}
+
+		for _, ply in ipairs(player.GetAll()) do
+			local p = HS2.GetProfile(ply)
+			local got = RefundLoadout(p.owned, p.equipped, chars)
+
+			online[ply:SteamID64() or ""] = true
+
+			if #got > 0 then
+				stats.players = stats.players + 1
+
+				for _, g in ipairs(got) do
+					p.money = p.money + g.amount
+					stats.coins = stats.coins + g.amount
+					ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_refund", pill, g.amount, g.name))
+				end
+
+				HS2.SaveProfile(ply)
+				HS2.SyncNW(ply)
+			end
+		end
+
+		-- не в сети: правим сохранение напрямую, одним транзакционным проходом
+		local rows = sql.Query("SELECT steamid, money, loadout FROM hs2_players")
+
+		if not istable(rows) then return stats end
+
+		sql.Begin()
+
+		-- ошибка внутри не должна оставлять базу в открытой транзакции: иначе ВСЕ следующие сохранения
+		-- (уровни, монеты, статистика) копились в ней и пропадали при выключении сервера
+		local okLoop, errLoop = pcall(function()
+		for _, r in ipairs(rows) do
+			local loadout = not online[r.steamid] and util.JSONToTable(r.loadout or "")
+
+			if istable(loadout) and istable(loadout.owned) then
+				local got = RefundLoadout(loadout.owned, istable(loadout.equipped) and loadout.equipped or nil, chars)
+
+				if #got > 0 then
+					local money = math.floor(tonumber(r.money) or 0)
+
+					for _, g in ipairs(got) do
+						money = money + g.amount
+						stats.coins = stats.coins + g.amount
+
+						sql.Query("INSERT INTO hs2_pill_refunds (steamid, name, pill, amount) VALUES ("
+							.. sql.SQLStr(r.steamid) .. ", " .. sql.SQLStr(g.name) .. ", " .. sql.SQLStr(pill) .. ", " .. g.amount .. ")")
+					end
+
+					sql.Query("UPDATE hs2_players SET money = " .. money .. ", loadout = " .. sql.SQLStr(util.TableToJSON(loadout))
+						.. " WHERE steamid = " .. sql.SQLStr(r.steamid))
+
+					stats.players = stats.players + 1
+					stats.offline = stats.offline + 1
+				end
+			end
+		end
+		end)
+
+		sql.Commit()
+
+		if not okLoop then ErrorNoHalt("[HS2] Возврат монет за запрещённый пилл (оффлайн): " .. tostring(errLoop) .. "\n") end
+
+		return stats
+	end
+
+	-- вытащить игрока из запрещённого пилла, не ломая раунд
+	local function Eject(ply)
+		if (ply.HS2_PillBanEjectAt or 0) > CurTime() then return end
+		ply.HS2_PillBanEjectAt = CurTime() + 3
+
+		if HS2.GetState() == HS2.State.ACTIVE and ply:Alive() and ply:Team() == TEAM_HS_KILLER then
+			-- тихий SetKiller: без телепорта, пилл берётся заново через GetKillerPillType (уже разрешённый)
+			local stam = ply.HS2_Stamina
+
+			HS2.SetKiller(ply, true)
+
+			if stam then
+				ply.HS2_Stamina = math.min(stam, ply.HS2_MaxStamina or stam)
+				ply:SetNWFloat("HS2_Stamina", ply.HS2_Stamina)
+			end
+
+			ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_killer_swapped"))
+		else
+			HS2.RestorePill(ply)
+			ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_banned_use"))
+		end
+	end
+
+	-- форма пилла, в котором игрок реально сидит (HS2.GetPillEnt отсекает висячий мэппинг)
+	local function MappedForm(ply)
+		local ent = HS2.GetPillEnt(ply)
+
+		if not IsValid(ent) then return nil end
+		if isfunction(ent.GetPillForm) then return ent:GetPillForm() end
+
+		return ent.formTable and ent.formTable.name or nil
+	end
+
+	local function EjectBanned()
+		for _, ply in ipairs(player.GetAll()) do
+			if HS2.IsPillBanned(MappedForm(ply)) then
+				Eject(ply)
+			end
+		end
+	end
+
+	-- только пиллы, которые реально использует режим (pill у персонажей в characters.lua);
+	-- остальные зарегистрированные пиллы в списке не показываются и через сеть не меняются
+	local function Catalog()
+		local list, seen = {}, {}
+
+		local function Add(pill, name, group, price, shop)
+			if not isstring(pill) or pill == "" then return end
+
+			local e = seen[pill]
+
+			if e then
+				-- один пилл у нескольких персонажей магазина: имена через запятую, цена — сумма
+				if shop then
+					e.price = e.price + price
+					e.name = e.name .. ", " .. name
+				end
+
+				return
+			end
+
+			e = { pill = pill, name = name or pill, group = group, price = price or 0, shop = shop == true, locked = HS2.IsPillBanLocked(pill) }
+			seen[pill] = e
+			table.insert(list, e)
+		end
+
+		for id, c in pairs(HS2_CHARACTERS or {}) do
+			if c.pill then
+				Add(c.pill, c.name, "shop", HS2_ItemPrice(id), true)
+			end
+		end
+
+		table.sort(list, function(a, b)
+			if a.shop ~= b.shop then return a.shop end
+			if a.group ~= b.group then return tostring(a.group) < tostring(b.group) end
+			return tostring(a.name) < tostring(b.name)
+		end)
+
+		return list, seen
+	end
+
+	local function KnownPill(pill)
+		local _, seen = Catalog()
+
+		return seen[pill] ~= nil
+	end
+
+	function HS2.SetPillBan(admin, pill, on)
+		if HS2.IsPillBanLocked(pill) then
+			HS2.NotifyAdmin(admin, "msg_pill_ban_locked", pill)
+			return
+		end
+
+		if on == HS2.IsPillBanned(pill) then return end
+
+		if on then
+			HS2_PillBans[pill] = true
+			sql.Query("INSERT OR REPLACE INTO hs2_pill_bans (pill) VALUES (" .. sql.SQLStr(pill) .. ")")
+		else
+			HS2_PillBans[pill] = nil
+			sql.Query("DELETE FROM hs2_pill_bans WHERE pill = " .. sql.SQLStr(pill))
+		end
+
+		SendBans()
+
+		if on then
+			local st = RefundAll(pill)
+
+			EjectBanned()
+			HS2.NotifyAdmin(admin, "msg_pill_ban_on", pill, st.players, st.coins, st.offline)
+		else
+			HS2.NotifyAdmin(admin, "msg_pill_ban_off", pill)
+		end
+	end
+
+	HS2.NetReceive("HS2_PillBanReq", 1, 3, function(len, ply)
+		if not IsValid(ply) or not ply:IsSuperAdmin() then return end
+
+		local list = Catalog()
+
+		net.Start("HS2_PillBanList")
+		net.WriteTable(list)
+		net.Send(ply)
+	end)
+
+	net.Receive("HS2_PillBanSet", function(len, ply)
+		if not IsValid(ply) or not ply:IsSuperAdmin() then return end
+		if (ply.HS2_PillBanNext or 0) > CurTime() then return end
+
+		ply.HS2_PillBanNext = CurTime() + 0.25
+
+		local pill = net.ReadString()
+		local on = net.ReadBool()
+
+		if pill == "" or #pill > 128 or not KnownPill(pill) then return end
+
+		HS2.SetPillBan(ply, pill, on)
+	end)
+
+	-- обёртка над pk_pills.apply: внутри модуля apply ищется через таблицу pk_pills,
+	-- поэтому сюда попадают и pk_pill_apply (спавн-меню), и форс на спавне, и морфган, и режим
+	-- Свои обёртки apply за всё время работы сервера (таблица глобальная — переживает автообновление).
+	-- Раньше после сохранения файлов Patch() принимал прошлую обёртку за «оригинал» apply: обёртка вызывала
+	-- саму себя по кругу, и игра намертво зависала на первой выдаче пилла (старт раунда).
+	HS2_PillBanWrappers = HS2_PillBanWrappers or setmetatable({}, { __mode = "k" })
+
+	local function IsOurWrapper(fn)
+		if not isfunction(fn) then return false end
+		if HS2_PillBanWrappers[fn] then return true end
+		-- обёртка из версии файла до исправления (в таблицу не попадала): узнаём по файлу, где она объявлена
+		local info = debug.getinfo(fn, "S")
+		return info ~= nil and isstring(info.short_src) and string.find(info.short_src, "hs2_pillban", 1, true) ~= nil
+	end
+
+	function HS2_PillBanApply(ply, name, ...)
+		if HS2.IsPillBanned(name) then
+			if IsValid(ply) and ply:IsPlayer() then
+				ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_banned_use"))
+			end
+
+			return
+		end
+
+		local orig = HS2_PillBanOrigApply
+		if not isfunction(orig) or IsOurWrapper(orig) then
+			-- исходный apply потерян (только на сервере, где уже было зависание): не зацикливаемся
+			ErrorNoHalt("[HS2] Выдача пиллов: исходная функция потеряна — перезапустите карту (changelevel)\n")
+			return
+		end
+
+		return orig(ply, name, ...)
+	end
+
+	HS2_PillBanWrappers[HS2_PillBanApply] = true
+
+	local function Patch()
+		if not (pk_pills and isfunction(pk_pills.apply)) then return end
+		if pk_pills.apply == HS2_PillBanApply then return end
+
+		-- в apply уже наша прошлая обёртка: оригинал не перезаписываем (он запомнен раньше)
+		if not IsOurWrapper(pk_pills.apply) then
+			HS2_PillBanOrigApply = pk_pills.apply
+		end
+		pk_pills.apply = HS2_PillBanApply
+	end
+
+	hook.Add("InitPostEntity", "HS2_PillBanPatch", Patch)
+	timer.Create("HS2_PillBanPatch", 10, 0, Patch)
+	Patch()
+
+	-- страховка: пилл, применённый в обход apply, всё равно снимается
+	timer.Create("HS2_PillBanSweep", 2, 0, function()
+		if next(HS2_PillBans) then EjectBanned() end
+	end)
+
+	hook.Add("PlayerInitialSpawn", "HS2_PillBanJoin", function(ply)
+		timer.Simple(1, function()
+			if IsValid(ply) then SendBans(ply) end
+		end)
+
+		-- возвраты, начисленные пока игрок был не в сети: показываем, когда чат уже виден
+		timer.Simple(6, function()
+			if not IsValid(ply) then return end
+
+			local sid = sql.SQLStr(ply:SteamID64() or "")
+			local rows = sql.Query("SELECT name, pill, amount FROM hs2_pill_refunds WHERE steamid = " .. sid)
+
+			if not istable(rows) then return end
+
+			for _, r in ipairs(rows) do
+				ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_refund", r.pill, r.amount, r.name))
+			end
+
+			sql.Query("DELETE FROM hs2_pill_refunds WHERE steamid = " .. sid)
+		end)
+	end)
+end
+
+if CLIENT then
+	HS2_PillBanRows = HS2_PillBanRows or {}
+
+	net.Receive("HS2_PillBans", function()
+		local set = {}
+
+		for _ = 1, net.ReadUInt(12) do
+			set[net.ReadString()] = true
+		end
+
+		HS2_PillBans = set
+
+		for pill, box in pairs(HS2_PillBanRows) do
+			if IsValid(box) then box:SetChecked(set[pill] == true) else HS2_PillBanRows[pill] = nil end
+		end
+
+		-- открытое меню (O) перестраивает списки персонажей/магазина
+		if IsValid(HS2_MenuFrame) then
+			net.Start("HS2_MenuRequest")
+			net.SendToServer()
+		end
+
+		-- окно персонажей/магазина/эмоций (hs2_charmenu.lua)
+		if HS2_CharMenu and IsValid(HS2_CharMenu.frame) and HS2_CharMenuRequest then HS2_CharMenuRequest() end
+	end)
+
+	local TIP_SHOP = HS2_TR("Запретить пилл: персонажа с ним нельзя купить, выбрать и использовать.\n"
+		.. "Всем, кто его купил, сразу вернётся полная цена (%s монет) — и тем, кто сейчас не в сети.\n"
+		.. "Персонаж у них пропадёт. Киллер в этом пилле прямо в раунде станет киллером по умолчанию.\n"
+		.. "Снятие запрета персонажа не возвращает и деньги не забирает.",
+		"Ban pill: character with it cannot be bought, picked or used.\n"
+		.. "Everyone who bought it immediately gets full price back (%s coins) — including those offline.\n"
+		.. "The character is gone from them. Killer in this pill right in the round becomes the default killer.\n"
+		.. "Removing the ban does not return money.",
+		"Proibir pílula: personagem com ela não pode ser comprado, escolhido ou usado.\n"
+		.. "Todo mundo que comprou recebe o preço completo de volta (%s moedas) — inclusive quem está offline.\n"
+		.. "O personagem é removido deles. Assassino nesta pílula no round vira assassino padrão.\n"
+		.. "Remover a proibição não devolve dinheiro e não cobra de novo.")
+	local TIP_PACK = HS2_TR("Запретить пилл: его нельзя применить ни через режим, ни через спавн-меню.\n"
+		.. "Кто сейчас в этом пилле — выйдет из него. Пилла нет в магазине, возвращать нечего.",
+		"Ban pill: it cannot be used via the mode or the spawn menu.\n"
+		.. "Whoever is currently in this pill will exit it. The pill is not in the shop, nothing to return.",
+		"Proibir pílula: não pode ser usada nem pelo modo nem pelo menu de spawn.\n"
+		.. "Quem está nesta pílula sairá dela. A pílula não está na loja, não há o que devolver.")
+	local TIP_LOCKED = HS2_TR("Пилл киллера по умолчанию запретить нельзя:\nбез него киллер не сможет ловить выживших.",
+		"Default killer pill cannot be banned:\nwithout it the killer cannot catch survivors.",
+		"Пилл киллера по умолчанию não pode ser proibido:\nsem ele o assassino não consegue caçar sobreviventes.")
+
+	-- вкладка P-меню; оформление как у «Настроек сервера»
+	function HS2_BuildPillBanTab(scroll)
+		HS2_PillBanRows = {}
+
+		local head = vgui.Create("DPanel", scroll)
+		head:Dock(TOP)
+		head:DockMargin(6, 6, 6, 3)
+		head:SetTall(34)
+		head.Paint = function(self, w, h)
+			surface.SetDrawColor(45, 45, 52, 255)
+			surface.DrawRect(0, 0, w, h)
+		end
+
+		local find = vgui.Create("DTextEntry", head)
+		find:Dock(FILL)
+		find:DockMargin(8, 5, 8, 5)
+		find:SetPlaceholderText(HS2_TR("Поиск пилла: имя или тип…", "Find pill: name or type…", "Procurar pílula: nome ou tipo…"))
+		find:SetTooltip(HS2_TR("Фильтр списка по имени персонажа/пилла или его типу",
+			"Filter list by character/pill name or type",
+			"Filtrar lista pelo nome do personagem/pílula ou tipo"))
+		HS2_MakeEntryTypable(find)
+
+		local wait = vgui.Create("DLabel", scroll)
+		wait:Dock(TOP)
+		wait:DockMargin(8, 12, 8, 2)
+		wait:SetText(HS2_TR("Загрузка списка пиллов…", "Loading pills…", "Carregando lista de pílulas…"))
+		wait:SetFont("HS2_ScoreSmall")
+		wait:SetTextColor(Color(160, 160, 160))
+
+		local rows = {}
+
+		local function Group(label)
+			local g = vgui.Create("DLabel", scroll)
+			g:Dock(TOP)
+			g:DockMargin(8, 12, 8, 2)
+			g:SetText(label)
+			g:SetFont(HS2_UI.fontSmall)
+			g:SetTextColor(Color(255, 255, 255))
+			g:SetTall(24)
+			g.Paint = function(self, w, h)
+				surface.SetDrawColor(120, 200, 255, 60)
+				surface.DrawRect(0, h - 1, w, 1)
+			end
+			return g
+		end
+
+		local function Send(pill, on)
+			net.Start("HS2_PillBanSet")
+			net.WriteString(pill)
+			net.WriteBool(on)
+			net.SendToServer()
+		end
+
+		local function Row(e)
+			local row = vgui.Create("DPanel", scroll)
+			row:Dock(TOP)
+			row:DockMargin(6, 3, 6, 3)
+			row:SetTall(30)
+			row.Paint = function(self, w, h)
+				local banned = HS2.IsPillBanned(e.pill)
+				surface.SetDrawColor(banned and 62 or 45, 45, banned and 48 or 52, 255)
+				surface.DrawRect(0, 0, w, h)
+			end
+
+			local box = vgui.Create("DCheckBox", row)
+			box:Dock(RIGHT)
+			box:DockMargin(0, 5, 8, 5)
+			box:SetSize(20, 20)
+			box:SetChecked(HS2.IsPillBanned(e.pill))
+			box:SetEnabled(not e.locked)
+			box.Paint = function(self, w, h)
+				draw.RoundedBox(4, 0, 0, w, h, Color(20, 20, 26, 255))
+				surface.SetDrawColor(90, 90, 100, 255)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+
+				if self:GetChecked() then
+					draw.RoundedBox(3, 4, 4, w - 8, h - 8, Color(230, 90, 90))
+				elseif e.locked then
+					draw.RoundedBox(3, 4, 4, w - 8, h - 8, Color(70, 70, 80))
+				end
+			end
+
+			-- галочка ставится только ответом сервера (HS2_PillBans), не локально
+			box.OnChange = function(self, v)
+				self:SetChecked(not v)
+				HS2_PlayUISound("click")
+
+				if v and e.shop and e.price > 0 then
+					Derma_Query(string.format(HS2_TR(
+							"Запретить «%s» (%s)?\nВсем владельцам вернётся %s монет, персонаж у них пропадёт.",
+							"Ban \"%s\" (%s)?\nAll owners get back %s coins, they lose the character.",
+							"Proibir «%s» (%s)?\nTodos os donos recebem %s moedas de volta, eles perdem o personagem."
+						), e.name, e.pill, e.price),
+						HS2_TR("Запрет пилла", "Pill ban", "Proibição de pílula"),
+						HS2_TR("Запретить", "Ban", "Proibir"), function() Send(e.pill, true) end,
+						HS2_TR("Отмена", "Cancel", "Cancelar"))
+				else
+					Send(e.pill, v)
+				end
+			end
+
+			local text = e.name .. "   ·   " .. e.pill
+			if e.shop and e.price > 0 then text = text .. "   ·   " .. e.price .. HS2_TR(" монет", " coins", " moedas") end
+
+			local lbl = vgui.Create("DLabel", row)
+			lbl:Dock(FILL)
+			lbl:DockMargin(8, 0, 4, 0)
+			lbl:SetText(text)
+			lbl:SetFont("HS2_ScoreSmall")
+			lbl:SetTextColor(e.locked and Color(150, 150, 150) or Color(235, 235, 235))
+
+			local tip = e.locked and TIP_LOCKED or (e.shop and string.format(TIP_SHOP, e.price) or TIP_PACK)
+			row:SetTooltip(tip)
+			for _, c in ipairs(row:GetChildren()) do c:SetTooltip(tip) end
+
+			HS2_PillBanRows[e.pill] = box
+			row.hs2_find = string.lower(e.name .. " " .. e.pill)
+
+			return row
+		end
+
+		function find:OnChange()
+			local q = string.lower(string.Trim(self:GetValue() or ""))
+
+			for _, r in ipairs(rows) do
+				if IsValid(r) then r:SetVisible(q == "" or (r.hs2_find and string.find(r.hs2_find, q, 1, true)) ~= nil) end
+			end
+
+			scroll:InvalidateLayout()
+		end
+
+		net.Receive("HS2_PillBanList", function()
+			local list = net.ReadTable() or {}
+
+			if not IsValid(scroll) then return end
+			if IsValid(wait) then wait:Remove() end
+
+			local group = nil
+
+			for _, e in ipairs(list) do
+				local g = HS2_TR("Пиллы персонажей режима", "Gamemode character pills", "Pílulas de personagens do modo")
+
+				if g ~= group then
+					group = g
+					Group(g)
+				end
+
+				table.insert(rows, Row(e))
+			end
+
+			if #list == 0 then
+				Group(HS2_TR("Пиллы не найдены: ни у одного персонажа в characters.lua нет pill", "No pills: no character in characters.lua has a pill", "Nenhuma pílula: nenhum personagem em characters.lua tem pill"))
+			end
+		end)
+
+		net.Start("HS2_PillBanReq")
+		net.SendToServer()
+	end
+end

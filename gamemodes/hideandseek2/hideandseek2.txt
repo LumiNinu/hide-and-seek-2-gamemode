@@ -1,0 +1,10 @@
+"hideandseek2"
+{
+	"base"		"sandbox"
+	"title"		"HNS2"
+	"author"		"Custom"
+	"description"	"Hide and Seek 2"
+	"version"		"0.1"
+	"category"	"pvp"
+	"menusystem"	"1"
+}

@@ -1,0 +1,26 @@
+HS2 main menu music
+
+"Come Play with Me" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License
+http://creativecommons.org/licenses/by/4.0/
+Source: https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400042&Search=Search
+ISRC: USUAN1400042
+Local file: normal.ogg
+
+"Ghost Story" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License
+http://creativecommons.org/licenses/by/4.0/
+Source: https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100274&Search=Search
+ISRC: USUAN1100274
+Local file: ghost-story.ogg
+The downloaded MP3 recordings were re-encoded to Ogg Vorbis for menu-browser compatibility. The compositions were not edited.
+
+"Gloom Horizon" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License
+http://creativecommons.org/licenses/by/4.0/
+Source: https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100813&Search=Search
+ISRC: USUAN1100813
+Local file: gloom.ogg / gloom.wav
+
+The Halloween theme was replaced with "Ghost Story" (same author, same license).
+halloween.ogg (Darkest Child) is kept in the folder as an unused fallback.
