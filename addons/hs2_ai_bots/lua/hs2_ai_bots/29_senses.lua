@@ -72,7 +72,7 @@ function updateSenses(p,s,enemy,now)
             s.perception="heard step (estimated)"
         end
         s.lookYaw=(heard-p:GetPos()):Angle().y; s.lookUntil=now+0.9; s.lookReached=nil; s.lookKind="sound"
-    elseif s.lookReached and now-s.lookReached>=0.18 then
+    elseif s.lookReached and now-s.lookReached>=0.18 and math.abs(math.AngleDifference(p:EyeAngles().y,s.lookYaw or p:EyeAngles().y))<24 then
         -- findEnemy has already sampled the actual turned view.
         if not killer and s.lookKind=="rear" and phase>=4 then
             s.musicLost=true
@@ -90,7 +90,7 @@ function updateSenses(p,s,enemy,now)
             local yaw=dir:Length2D()>12 and dir:Angle().y or p:EyeAngles().y
             s.scanLookAt=now+((phase>=4 or lms) and math.Rand(0.95,1.55) or math.Rand(2,3))
             s.lookYaw=yaw+(s.lookSide or 1)*(killer and 125 or 165)
-            s.lookSide=-(s.lookSide or 1); s.lookUntil=now+1.15; s.lookKind=killer and "search" or "rear"
+            s.lookSide=-(s.lookSide or 1); s.lookUntil=now+1.35; s.lookKind=killer and "search" or "rear"
         end
     end
     if phase>=4 or lms then s.alertUntil=now+1.2 elseif not heard then s.alertUntil=0 end

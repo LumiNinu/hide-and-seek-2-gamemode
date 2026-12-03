@@ -218,6 +218,7 @@ function navigateLocal(p,s,now)
     if steerPortal(p,s,now) then return end
     if followLocalPatch(p,s,now,false) then return end
     if repairActiveWaypoint(p,s,now) then
+        if s.way and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
         if tryLocalRepath(p,s,now) then return end
         return
     end

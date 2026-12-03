@@ -88,16 +88,17 @@ local function finishClimb(p,s,now,ok)
     s.climb=nil; s.way=nil; s.steer=nil; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
     s.nextThink=0; s.stuckPos=nil; s.stuckAt=nil; s.climbProbeAt=now+(ok and 0.6 or 2.5)
     s.jumpDetail=ok and "climb landed" or "climb blocked"; s.jumpProbeUntil=now+2
-    if ok and c then rememberLanding(p,s,c,now) end
+    if ok and c then c.airborne=true; rememberLanding(p,s,c,now) end
 end
 function climbInput(p,s,cmd,now)
     local c=s.climb
     if not c then return false end
     local pos=p:GetPos()
-    if not allowed(p) or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) or not climbEnabled:GetBool() then
+    if not allowed(p) or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) or not climbEnabled:GetBool()
+        or (c.kind=="wall" and (cvnum("hs2_pill_climb",1)==0 or p:GetNWFloat("HS2_ClimbSpeed",0)<=0)) then
         finishClimb(p,s,now,false); return true
     end
-    if p:OnGround() and math.abs(pos.z-c.goal.z)<12 and (pos-c.goal):Length2D()<36 then
+    if p:OnGround() and pos.z-c.origin.z>p:GetStepSize()+2 and math.abs(pos.z-c.goal.z)<12 and (pos-c.goal):Length2D()<36 then
         finishClimb(p,s,now,true); return true
     end
     if pos.z>c.bestZ+5 then c.bestZ=pos.z; c.progressAt=now end

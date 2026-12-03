@@ -66,7 +66,11 @@ function inputTick(p,cmd)
         local path,index=s.path,s.pathIndex
         local onPath=path and index and s.way==path[index]
         if onPath then
-            local inCircle=inWaypointCircle(pos,s.way,pointRadius(path,index))
+            local radius=pointRadius(path,index)
+            if s.sprint and pursuitPressure(p,s,now) and not (path.tight and path.tight[index]) and not (path.mustLand and path.mustLand[index]) then
+                radius=math.Clamp(radius+p:GetVelocity():Length2D()*0.13,radius,78)
+            end
+            local inCircle=inWaypointCircle(pos,s.way,radius)
             local entered=inCircle and (not s.advanceInside or s.advancePath~=path or s.advanceIndex~=index)
             s.advanceInside=inCircle; s.advancePath=path; s.advanceIndex=index
             local last=s.followSample
@@ -191,18 +195,21 @@ function inputTick(p,cmd)
         if math.abs(math.AngleDifference(yaw,ang.y))<=12 then ang=Angle(0,yaw,0) end
     end
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
-    if s.lookYaw and (s.lookUntil or 0)>now and math.abs(math.AngleDifference(ang.y,s.lookYaw))<12 then
+    if not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch
+        and s.lookYaw and (s.lookUntil or 0)>now and math.abs(math.AngleDifference(ang.y,s.lookYaw))<12 then
         if not s.lookReached then s.lookReached=now; s.nextThink=0 end
     end
     local hot=pursuitPressure(p,s,now) and (p:Team()==TEAM_HS_KILLER or not s.musicLost)
     local portalRun=activePortal and s.portalSteer.cross and not s.portalSteer.duck
     local doorRun=s.doorPlan and s.doorPhase=="cross" and not s.duck and not s.doorAim
+    local runNode=hot and s.path and s.pathIndex and s.way==s.path[s.pathIndex] and s.path[s.pathIndex+1]
+        and not (s.path.tight and s.path.tight[s.pathIndex]) and not (s.path.mustLand and s.path.mustLand[s.pathIndex])
     local sprint=(not doorway or hot and (portalRun or doorRun)) and (s.sprint or hot and (portalRun or doorRun)) and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
     local duck=not s.doorRam and canDuck(p) and (s.duck or (s.duckUntil or 0)>now or (not hop and personality(p)=="sneaky" and (s.hideUntil or 0)>now))
     if drop then duck=drop.duck and canDuck(p) end
     if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
     if duck then cmd:AddKey(IN_DUCK) end
-    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or hot and (portalRun or doorRun) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
+    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or hot and (portalRun or doorRun or runNode) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
     if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or (s.stairUntil or 0)>now or s.detour and (s.detourUntil or 0)>now) then sprint=false end
     -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
     if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and (staminaFraction(p)<=0.65 or (s.roamRunUntil or 0)<=now) then sprint=false end
