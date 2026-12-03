@@ -78,6 +78,20 @@ function pillInput(p,s,pill,id,name,event,key,now,delay,slot)
         -- Thermal vision uses a special wrapper which maps the configured slot 3 to KEY_N.
         if id=="Indoraptor" and key==KEY_3 then handler="Indoraptor_PillHotkeys" end
     end
+    -- The Withered pack defines the same form callback as normal Bon, but
+    -- its separate hook is not registered in this revision of the pack.
+    -- Call exactly this form's callback, through the HS2 input wrapper,
+    -- rather than dispatching a normal Bon hook that filters out this form.
+    if id=="The_Withered_Bon" and event=="PlayerButtonDown" then
+        local native=pill.formTable.ActivateKeybind_noodles_bon
+        if not isfunction(native) then return markSkill(s,name,now,delay,false,"missing Withered callback") end
+        local function invoke()
+            local call=function() return native(p,pill,key) end
+            if HS2_RunPillInput then return HS2_RunPillInput(p,pill,key,call,event) end
+            return call()
+        end
+        return skillCall(s,name,now,delay,invoke)
+    end
     local fn=(hook.GetTable()[event] or {})[handler]
     if not isfunction(fn) then return markSkill(s,name,now,delay,false,"missing "..handler) end
     -- Pass the configured physical key to the same wrapper that handles real players.
@@ -175,6 +189,14 @@ function killerSkills(p,s,enemy,d,now)
     local function secondary(name,delay,slot)
         return input(name,IN_ATTACK2,delay,slot,"KeyPress")
     end
+    -- A hook returning nil only proves that it was invoked. For abilities
+    -- with synchronous pack state, confirm that the actual state changed.
+    local function confirmed(name,key,delay,slot,event,read)
+        local before=read()
+        if not input(name,key,delay,slot,event) then return false end
+        local changed=read()~=before
+        return markSkill(s,name,now,delay,changed,changed and "native effect confirmed" or "pack did not activate")
+    end
     local function aim() return skillAim(p,s,enemy,now) end
     local function can(name,slot) return skillReady(p,s,name,now,slot) end
     local function chase(lo,hi) return d and d>=lo and d<=hi end
@@ -215,16 +237,27 @@ function killerSkills(p,s,enemy,d,now)
     if not IsValid(pill) or not pill.formTable or pill:GetPillForm()~=killerForms[id] or pill.animFreeze or pill.plyFrozen or pill.locked then return end
     if id=="Nosey" or id=="Pumpkin_Rabbit" or id=="The_Witch_Sheep" or id=="Indoraptor" then return
     elseif id=="Ignited_Bonnie" then
-        if chase(200,850) and frac>0.25 and clearCharge(p,enemy) and can("Bonnie rush",1) and aim() then input("Bonnie rush",KEY_R,5,1) end
+        if pill:GetNWFloat("BonnieRushdown_Gentoi_Duration",0)>now or pill:GetNWBool("BonnieRushdown_Gentoi_toggle",false) then return end
+        if (not HS2_BonnieRushTime or HS2_BonnieRushTime()>0)
+            and chase(200,850) and frac>0.25 and can("Bonnie rush",1) and clearCharge(p,enemy) and aim() then
+            confirmed("Bonnie rush",KEY_R,5,1,"PlayerButtonDown",function() return pill:GetNWFloat("BonnieRushdown_Gentoi_Duration",0) end)
+        end
     elseif id=="Sonic_EXE" then
         if chase(170,680) and frac>0.25 and clearCharge(p,enemy) and can("EXE dash",1) and aim() then
-            secondary("EXE dash",5,1)
+            confirmed("EXE dash",IN_ATTACK2,5,1,"KeyPress",function() return pill:GetNWInt("exeDashCD",0) end)
         elseif quiet and p:OnGround() and p:GetVelocity():Length2D()<180 and (not pill.trapPoint or #pill.trapPoint<6)
             and (not pill.trapPoint or separatedFrom(pill.trapPoint,pos,380)) and can("EXE trap") then
             placed("EXE trap",22,IN_RELOAD,nil,"KeyPress")
         end
     elseif id=="The_Aka_Manto" then
-        -- Do not toggle invisibility off every think tick; let the pack end it.
+        -- Silent mode forbids M1. Leave it before reaching melee range:
+        -- the pack itself enforces a two-second attack lock after early exit.
+        if p._isSilent and d and not p._postKillCooldown
+            and d<=meleeReach(p,enemy)+180 and math.abs(enemy:GetPos().z-pos.z)<80
+            and p:GetNWFloat("AkaManto_SilentEnd",0)>now+2.2
+            and can("Aka end silence") then
+            confirmed("Aka end silence",IN_ATTACK2,4,nil,"KeyPress",function() return p._isSilent==true end)
+        end
         return
     elseif id=="Sonic_EYX" then
         if p.isInvisible then
@@ -236,7 +269,7 @@ function killerSkills(p,s,enemy,d,now)
             s.leapUntil=now+0.25; s.leapIssued=false
             markSkill(s,"EYX leap",now,8,true,"jump queued")
         elseif not p.isOnCooldown and (quiet or chase(300,1000)) and can("EYX ghost",1) then
-            if secondary("EYX ghost",8,1) then s.eyxInvisibleAt=now end
+            if confirmed("EYX ghost",IN_ATTACK2,8,1,"KeyPress",function() return p.isInvisible==true end) then s.eyxInvisibleAt=now end
         end
         if p.isInvisible and not s.eyxInvisibleAt then s.eyxInvisibleAt=now end
     elseif id=="Ao_Oni" then
@@ -255,9 +288,17 @@ function killerSkills(p,s,enemy,d,now)
             end
         end
     elseif id=="The_Locust" then
-        if quiet and p:OnGround() and istable(pill.locust_tvtable) and #pill.locust_tvtable<7
+        if quiet and p:OnGround() and not pill:GetNWBool("locust_indomain_gen",false)
+            and istable(pill.locust_tvtable) and #pill.locust_tvtable<7
+            and not nearNarrowPortal(p,s) and not s.doorPlan and not s.hop and not s.drop
             and separatedFrom(pill.locust_tvtable,pos,420) and can("Locust TV",1) then
-            placed("Locust TV",15,KEY_1,1)
+            -- A TV scans the surrounding 350 units. Prefer junctions or
+            -- larger areas rather than filling a tight door or dead end.
+            local a=s.currentArea
+            if navValid(a) and (#navInfo(a).adj>=3 or (a:GetSizeX()>=150 and a:GetSizeY()>=150))
+                and confirmed("Locust TV",KEY_1,15,1,"PlayerButtonDown",function() return #pill.locust_tvtable end) then
+                s.pauseUntil=now+0.8
+            end
         end
     elseif id=="Bendy_RedRawn" then
         local range=cvnum("hs2_bendy_pull_range",240)
@@ -289,8 +330,9 @@ function killerSkills(p,s,enemy,d,now)
         end
     elseif id=="The_Withered_Bon" then
         if not IsValid(pill.Ragdollentity) and pill:GetNW2Bool("HoldingDownMenu_space_bon",false)
-            and s.lastSkill=="Withered shield" and now-(s.lastSkillAt or now)>1.5 then
-            input("Withered cancel shield",KEY_V,5); return
+            and now-(s.witheredCarryAt or now)>1.5 then
+            confirmed("Withered cancel shield",KEY_V,5,nil,"PlayerButtonDown",function() return pill:GetNW2Bool("HoldingDownMenu_space_bon",false) end)
+            return
         end
         if not IsValid(pill.Ragdollentity) and not pill:GetNWBool("FakePuppet_witheredbon_gentoi",false) then
             if quiet and not pill:GetNW2Bool("HoldingDownMenu_space_bon",false) and can("Withered shield",2) then
@@ -298,12 +340,23 @@ function killerSkills(p,s,enemy,d,now)
                     if IsValid(rag) and rag:GetClass()=="prop_ragdoll" then
                         local tr=util.TraceLine({start=p:EyePos(),endpos=rag:WorldSpaceCenter(),mask=MASK_SOLID,filter=filter(p)})
                         if not tr.Hit or tr.Entity==rag then
-                            input("Withered shield",KEY_V,6,2); return
+                            if confirmed("Withered shield",KEY_V,6,2,"PlayerButtonDown",function() return pill:GetNW2Bool("HoldingDownMenu_space_bon",false) end) then
+                                s.witheredCarryAt=now
+                            end
+                            return
                         end
                     end
                 end
             end
-            if not pill:GetNW2Bool("HoldingDownMenu_space_bon",false) and (quiet or chase(220,650)) then input("Withered true form",KEY_1,8,1) end
+            -- True form returns to its original body on contact/timeout.
+            -- Activate it to scout or mark a reachable target, not while
+            -- fighting in melee or at an obstructed doorway.
+            if not pill:GetNW2Bool("HoldingDownMenu_space_bon",false) and p:OnGround()
+                and not s.doorPlan and not nearNarrowPortal(p,s) and not s.hop and not s.drop
+                and (chase(220,650) and clearCharge(p,enemy) or quiet and not s.unstuck and cover(p,pos)>=2)
+                and can("Withered true form",1) then
+                confirmed("Withered true form",KEY_1,8,1,"PlayerButtonDown",function() return pill:GetNWBool("FakePuppet_witheredbon_gentoi",false) end)
+            end
         elseif IsValid(pill.Ragdollentity) and chase(0,150) then
             -- Drop shield before normal M1; the pack owns the drop cooldown.
             input("Withered drop",KEY_V,5)

@@ -1,11 +1,18 @@
 -- V13: combat readiness, continuous pursuit and disguise awareness.
 function m1Available(p,now)
     if p.OnHold or (p.HS2_OniKillLock or 0)>now or (p.HS2_M1Next or 0)>now or p:GetNWFloat("HS2_M1Ready",0)>now then return false end
+    local id=p:GetNWString("HS2_CharID","")
+    if id=="The_Aka_Manto" and (p._isSilent or (p._silenceJustEnded and now-p._silenceJustEnded<2) or p._postKillCooldown) then return false end
+    if id=="Sonic_EYX" and p.isInvisible then return false end
     if HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p,IN_ATTACK) then return false end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if IsValid(pill) then
         if pill.animFreeze or pill.plyFrozen or pill.locked or (pill.GetChargeTime and pill:GetChargeTime()~=0) then return false end
         if pill:GetNWBool("OniShapeshifted",false) then return false end
+        if id=="The_Withered_Bon" and pill:GetNWBool("FakePuppet_witheredbon_gentoi",false) then return false end
+        if id=="Herobrine" and (pill:GetNWBool("HerobrineCloaked",false) or (pill._rpp_last_hitcd or 0)>now
+            or (pill.durcdHerobrine_r or 0)>now or (p._rpp_standstilldur or 0)>now
+            or p:GetNWInt("DisablePlayerMovement_herobrine_red_stun",0)>now) then return false end
     else
         local w=p:GetActiveWeapon()
         if IsValid(w) then

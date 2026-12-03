@@ -2,7 +2,7 @@
 function revealDecision(p,s,enemy,reason,now)
     if not abilities:GetBool() or now<(s.revealTry or 0) then return false end
     local id=p:GetNWString("HS2_CharID","")
-    if reason and reason~="LOS" then return false end -- already has a legitimate reveal
+    if IsValid(enemy) and reason and reason~="LOS" then return false end -- already has a legitimate reveal
     if IsValid(enemy) and reason=="LOS" and p:GetPos():DistToSqr(enemy:GetPos())<850^2 then return false end
     s.revealTry=now+3
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
@@ -46,10 +46,13 @@ function revealDecision(p,s,enemy,reason,now)
         if pillInput(p,s,pill,id,"Nosey echo","PlayerButtonDown",KEY_1,now,8,1) then
             local changed=pill:GetNWInt("lasttimeusedNOSEYSCAN",0)~=before
             s.revealStatus=changed and "Nosey echo: confirmed" or "Nosey echo: input sent"
-            return true
+            return markSkill(s,"Nosey echo",now,8,changed,s.revealStatus)
         end
     elseif id=="Pumpkin_Rabbit" then
-        return native("Pumpkin prey sense",1,"attack2",function() return p:GetNWBool("PRwallhaks",false) end,function() return not p.wallsdelay and not p:GetNWBool("PRwallhaks",false) and (p._lastWallUse or 0)+60<=now end)
+        -- HS2 characters.lua selects pill_pumpkinrabbitmod (tewg_collection),
+        -- not pill_PRtoybox. That version sets m2CD and PRwallhaksmod on victims.
+        return native("Pumpkin prey sense",1,"attack2",function() return pill:GetNWInt("m2CD",0) end,
+            function() return not p.OnHold and pill:GetNWInt("m2CD",0)<=now end)
     elseif id=="The_Witch_Sheep" then
         return native("Sheep sense",1,"attack2",function() return pill:GetNWInt("Rwallhaks",0) end)
     elseif id=="Indoraptor" then
@@ -59,7 +62,8 @@ function revealDecision(p,s,enemy,reason,now)
     elseif id=="Herobrine" then
         return native("Herobrine spectral",nil,"attack2",function() return pill:GetNWFloat("_rpp_SpectralSightcd",0) end,function() return (pill._rpp_SpectralSightcd or 0)<=now and not pill:GetNWBool("HerobrineCloaked",false) end)
     elseif id=="The_Aka_Manto" then
-        return native("Aka silent hunt",1,"attack2",function() return p:GetNWBool("AkaManto_SilentMode",false) end,function() return not p._isSilent and not p._postKillCooldown and not p:GetNWBool("AkaManto_SilentMode",false) end)
+        return native("Aka silent hunt",1,"attack2",function() return p:GetNWBool("AkaManto_SilentMode",false) end,function() return not p._isSilent and not p._postKillCooldown and not p:GetNWBool("AkaManto_SilentMode",false)
+            and (not p._lastSilence or now-p._lastSilence>=30) end)
     elseif id=="Michael_Myers" then
         local H=HalloweenKnifeHunt
         if H and H.Weapon and H.Weapon(p) and H.Loadout and H.UseAbility and not p:GetNW2Bool("HK.Shape",false) and not IsValid(p:GetNW2Entity("HK.ActionWeapon")) and skillReady(p,s,"Myers pulse",now) then
