@@ -67,6 +67,35 @@ local function wallEdgeArrival(p,from,q,ray)
     -- never a point separated by an entire obstacle or different floor.
     return (ray.HitPos-endpos):Length2D()<=6
 end
+-- A NAV point may be inside the side of a cabinet/arcade machine rather
+-- than on top of it. Check contact against the same obstacle at body height.
+-- This is arrival tolerance, not permission to move through a solid.
+local function contactArrival(p,from,q,radius,ray,height)
+    if not p:OnGround() or from:DistToSqr(p:GetPos())>4^2 then return false end
+    if not ray.Hit or isDoor(ray.Entity) or math.abs(q.z-from.z)>math.Clamp(p:GetStepSize()+3,12,24) then return false end
+    if not inWaypointCircle(from,q,radius) then return false end
+    local body=waypointBodyRadius(p)
+    local f=filter(p)
+    local a,b=standingNavArea(from),standingNavArea(q)
+    local same=navValid(a) and navValid(b) and a:GetID()==b:GetID()
+    local ent=ray.Entity
+    local prop=IsValid(ent) and waypointProps[ent:GetClass()]
+    -- Brush/static geometry is ambiguous: allow only a very near endpoint
+    -- on the very same NAV area, never a point on another side of a wall.
+    if not prop and not (ray.HitWorld and same and inWaypointCircle(from,q,body)) then return false end
+    local at=q+height
+    local hit=util.TraceHull({start=at,endpos=at,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    if not blocked(hit) or isDoor(hit.Entity) then return false end
+    if prop then
+        if hit.Entity~=ent then return false end
+    elseif not hit.HitWorld then return false end
+    local contact=ray.StartSolid and from+height or ray.HitPos
+    if (contact-from):Length2D()>body+6 then return false end
+    -- A final patrol may only credit contact within its own NAV surface;
+    -- intermediate nodes additionally require a physically clear next leg.
+    return true,same
+end
 local function arrivalAt(p,from,q,radius,strict,allowProp)
     if not inWaypointCircle(from,q,radius) then return false end
     local dz=q.z-from.z
@@ -128,6 +157,10 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     local ray=util.TraceLine(sample)
     if not blocked(ray) then return true end
     if math.abs(dz)<=tolerance and wallEdgeArrival(p,from,q,ray) then return true end
+    if allowProp and math.abs(dz)<=tolerance then
+        local contact,same=contactArrival(p,from,q,radius,ray,Vector(0,0,math.min(24,maxs.z*0.5)))
+        if contact and same then return true end
+    end
     -- A table can obscure its own centre. Accept only the same verified prop,
     -- never a different prop, world wall or door, and never during combat.
     if support and ray.Entity==support and not ray.StartSolid and not ray.AllSolid then
@@ -224,15 +257,35 @@ function followPath(p,s,now)
         if aligned or sweptArrival(p,q,previous,radius,strict,propGoal) then
             index=index+1
         elseif not strict and inWaypointCircle(pos,q,radius) then
-            -- Fit through the corridor, even when a NAV sample is on a rail or embedded in a prop.
+            -- Contact with an embedded node must not pull the bot back into
+            -- the prop. Permit a lateral next segment only with a real hull
+            -- sweep, and only for a node at the current floor height.
             local nextIndex
             local toPoint=q-pos; toPoint.z=0
+            local contact=false
+            if math.abs(q.z-pos.z)<=math.Clamp(p:GetStepSize()+3,12,24) and p:OnGround()
+                and now>=(s.contactProbeAt or 0) then
+                s.contactProbeAt=now+0.20
+                local _,mx=hullFor(p,p:Crouching())
+                local h=Vector(0,0,math.min(24,mx.z*0.5))
+                local ray=util.TraceLine({start=pos+h,endpos=q+h,mask=MASK_PLAYERSOLID,
+                    collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
+                contact=contactArrival(p,pos,q,radius,ray,h)
+            end
             for j=index+1,math.min(index+4,#path) do
                 local candidate=path[j]
                 local toNext=candidate-pos; toNext.z=0
-                if toPoint:Length2D()<8 or toPoint:Dot(toNext)>=0 then
+                local immediate=j==index+1
+                local side=contact and immediate and not (path.tight and path.tight[j])
+                    and math.abs(candidate.z-pos.z)<=p:GetStepSize()+3 and toNext:Length2D()>12
+                    and toPoint:Dot(toNext)>=-0.65*toPoint:Length2D()*toNext:Length2D()
+                if toPoint:Length2D()<8 or toPoint:Dot(toNext)>=0 or side then
                     local clear,crouch=safeNext(candidate)
-                    if clear then nextIndex=j; duck=crouch; break end
+                    if clear then
+                        nextIndex=j; duck=crouch
+                        if contact then s.waypointDetail="prop contact -> next"; s.waypointDetailUntil=now+2 end
+                        break
+                    end
                 end
                 if (path.tight and path.tight[j]) or not inWaypointCircle(pos,candidate,normalWaypointRadius()+16) then break end
             end
