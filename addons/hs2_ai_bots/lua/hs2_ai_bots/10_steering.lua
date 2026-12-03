@@ -81,6 +81,126 @@ function localDetour(p,s,dir,now)
     if best then s.detour=best; s.detourUntil=now+0.9; s.steer=best; s.duck=duck or false; s.sprint=false end
     return best~=nil
 end
+-- Repair only the next few ordinary nodes. A side step must have a checked
+-- second leg back onto the original path; otherwise use normal avoidance.
+local localRepairEnabled=CreateConVar("hs2_ai_local_repath","1",FCVAR_ARCHIVE,"Repair short blocked route segments",0,1)
+local function patchThreat(p,s,now)
+    return p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now and s.lastSeen or nil
+end
+local function patchSafe(threat,a,b)
+    return not threat or escapeSegmentSafe(a,b,threat)
+end
+local function patchNode(path,i)
+    return path[i] and not (path.tight and path.tight[i]) and not (path.mustLand and path.mustLand[i])
+end
+function activeLocalPatch(s,now)
+    local v=s.localPathPatch
+    return v and v.path==s.path and v.index==s.pathIndex and now<v.untilTime
+        and not s.doorPlan and not s.unstuck and not s.hop and not s.drop
+end
+function followLocalPatch(p,s,now,fast)
+    local v=s.localPathPatch
+    if not activeLocalPatch(s,now) then
+        if v then
+            if s.steer==v.point then s.steer=nil end
+            s.localPathPatch=nil
+        end
+        return false
+    end
+    local pos=p:GetPos()
+    local threat=patchThreat(p,s,now)
+    local function abort()
+        s.localPathPatch=nil; s.steer=nil; s.stop=true; s.nextThink=0
+        return false
+    end
+    if not patchSafe(threat,pos,v.point) or not patchSafe(threat,v.point,v.rejoin) then return abort() end
+    local distance=(pos-v.point):Length2D()
+    if p:OnGround() and math.abs(pos.z-v.point.z)<=p:GetStepSize()+3
+        and distance<=math.Clamp(p:GetVelocity():Length2D()*0.10+10,14,26) then
+        if now>=(v.switchAt or 0) then
+            v.switchAt=now+0.12
+            local ok,duck=doorSegmentMode(p,pos,v.rejoin)
+            if ok and patchSafe(threat,pos,v.rejoin) then
+                s.pathIndex=v.rejoinIndex; s.way=v.rejoin; s.steer=nil; s.localPathPatch=nil
+                s.detour=nil; s.detourUntil=0; s.stop=false; s.duck=duck
+                s.duckUntil=duck and now+0.6 or 0; s.nextThink=0
+                s.waypointDetail="local rejoin"; s.waypointDetailUntil=now+2
+                return true
+            elseif distance<=5 then return abort() end
+        end
+    end
+    -- Regular revalidation is in the decision loop, not every user command.
+    if not fast and now>=(v.checkAt or 0) then
+        v.checkAt=now+0.25
+        if not doorSegment(p,pos,v.point,v.duck) then return abort() end
+    end
+    s.way=v.path[v.index]; s.steer=v.point; s.stop=false; s.duck=v.duck
+    s.duckUntil=v.duck and now+0.5 or 0
+    s.sprint=false; s.moveIntent=now+1
+    return true
+end
+function tryLocalRepath(p,s,now)
+    if not localRepairEnabled:GetBool() or s.doorPlan or s.hop or s.drop or s.unstuck
+        or not p:OnGround() or nearNarrowPortal(p,s) or now<(s.localPatchAt or 0) then return false end
+    local path,i=s.path,s.pathIndex
+    if not path or not i or not patchNode(path,i) or not patchNode(path,i+1) then return false end
+    local pos=p:GetPos(); local q=path[i]
+    if (q-pos):Length2D()>150 or math.abs(q.z-pos.z)>p:GetStepSize()+3 then return false end
+    s.localPatchAt=now+0.6+(p:EntIndex()%4)*0.04
+    local step=p:GetStepSize()+3
+    local threat=patchThreat(p,s,now)
+    local dir=q-pos; dir.z=0
+    if dir:Length2D()<8 then dir=path[i+1]-pos; dir.z=0 end
+    if dir:Length2D()<8 then return false end
+    dir:Normalize()
+    local last=i
+    for j=i+1,math.min(#path,i+3) do
+        if not patchNode(path,j) or math.abs(path[j].z-path[j-1].z)>step
+            or math.abs(path[j].z-pos.z)>step or (path[j]-pos):Length2D()>180 then break end
+        last=j
+    end
+    -- First try rejoining directly. Never select a point behind the approach.
+    for j=last,i+1,-1 do
+        local dest=path[j]
+        if (dest-pos):Dot(dir)>12 and patchSafe(threat,pos,dest) then
+            local ok,duck=doorSegmentMode(p,pos,dest)
+            if ok then
+                s.pathIndex=j; s.way=dest; s.steer=nil; s.stop=false; s.duck=duck
+                s.duckUntil=duck and now+0.6 or 0; s.detour=nil; s.detourUntil=0
+                s.waypointDetail="local shortcut"; s.waypointDetailUntil=now+2
+                return true
+            end
+        end
+    end
+    if last==i then return false end
+    local rejoin=path[i+1]
+    if (rejoin-pos):Dot(dir)<0 then return false end
+    local mn,mx=hullFor(p,false)
+    local side=Vector(-dir.y,dir.x,0)
+    local width=math.Clamp(math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))+32,48,80)
+    for _,forward in ipairs({28,64}) do
+        for _,sign in ipairs({1,-1}) do
+            local sidePoint=groundPoint(p,pos+dir*forward+side*width*sign)
+            if sidePoint and math.abs(sidePoint.z-pos.z)<=step and (sidePoint-pos):Length2D()>20
+                and patchSafe(threat,pos,sidePoint) and patchSafe(threat,sidePoint,rejoin) then
+                local ok,duck=doorSegmentMode(p,pos,sidePoint)
+                if ok then
+                    local exit=doorSegmentMode(p,sidePoint,rejoin)
+                    if exit then
+                        s.localPathPatch={path=path,index=i,point=sidePoint,rejoin=rejoin,rejoinIndex=i+1,
+                            duck=duck,untilTime=now+1.6,checkAt=now+0.25}
+                        s.steer=sidePoint; s.duck=duck; s.duckUntil=duck and now+0.6 or 0
+                        s.stop=false; s.sprint=false; s.detour=nil; s.detourUntil=0; s.moveIntent=now+1
+                        s.waypointDetail="local bypass"; s.waypointDetailUntil=now+2
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 function failRoute(p,s,now)
     local a,b=nearest(p:GetPos()),s.way and nearest(s.way)
     if navValid(a) and navValid(b) and a:GetID()~=b:GetID() then
@@ -89,14 +209,18 @@ function failRoute(p,s,now)
     s.badGoal=s.way or s.goal; s.badGoalUntil=now+8
     s.path=nil; s.pathGoal=nil; s.repathAt=0; s.pathRetryAt=0; s.roamDoorGoal=nil; s.patrol=nil; s.patrolAt=0; s.fleeGoal=nil; s.fleeAt=0; s.fleeTry=0; s.escapePlan=nil
     s.localGoal=nil; s.localAt=0; s.ritualGoal=nil; s.ritualTry=now+2
-    s.way=nil; s.steer=nil; s.sprint=false; s.lastPos=nil; clearDoorPlan(s)
+    s.way=nil; s.steer=nil; s.sprint=false; s.lastPos=nil; s.localPathPatch=nil; clearDoorPlan(s)
 end
 function navigateLocal(p,s,now)
     s.duck=false; s.doorAim=nil; s.useTarget=nil; s.stop=false
     if not s.way then return end
     local pos=p:GetPos()
     if steerPortal(p,s,now) then return end
-    if repairActiveWaypoint(p,s,now) then return end
+    if followLocalPatch(p,s,now,false) then return end
+    if repairActiveWaypoint(p,s,now) then
+        if tryLocalRepath(p,s,now) then return end
+        return
+    end
     if not s.way then return end
     local path,index=s.path,s.pathIndex
     if path and path.mustLand and index and path.mustLand[index] and s.way==path[index]
@@ -203,6 +327,7 @@ function navigateLocal(p,s,now)
     -- Low obstacles get a checked jump before radial avoidance or edge seeking.
     -- Use the actual path node rather than a lateral detour as the jump direction.
     if not nearNarrowPortal(p,s) and beginHop(p,s,s.way,now) then return end
+    if tryLocalRepath(p,s,now) then return end
     local path,index=s.path,s.pathIndex
     local waypoint=s.way==s.patrol or (path and index and s.way==path[index] and not (path.tight and path.tight[index]))
     local radius=normalWaypointRadius()

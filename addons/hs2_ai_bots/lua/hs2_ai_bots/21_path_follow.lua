@@ -323,6 +323,53 @@ function alignRetry(p,s,now)
 end
 -- Pick a committed, collision-checked line through a nearby portal. This
 -- also covers open frames made of world brushes, where there is no door entity.
+-- Advance a committed portal in the input loop, without rebuilding it.
+-- Cheap geometric tests every command; traces only at the actual transition.
+function fastPortalAdvance(p,s,now)
+    local path,i=s.path,s.pathIndex
+    local plan=s.portalSteer
+    if not plan or not path or not path.portalPairs or not i or path.portalPairs[i]~=plan.pair
+        or s.doorPlan or s.unstuck or s.hop or s.drop then return false end
+    local pos=p:GetPos(); local pair=plan.pair
+    local function abandon()
+        s.portalSteer=nil; s.steer=nil; s.stop=true; s.nextThink=0
+        return false
+    end
+    if now>=plan.untilTime then return abandon() end
+    if not p:OnGround() or math.abs(pos.z-plan.goal.z)>p:GetStepSize()+3 then return false end
+    local speed=p:GetVelocity():Length2D()
+    if not plan.cross then
+        local reach=math.Clamp(speed*0.10+10,12,28)
+        if (pos-plan.goal):Length2D()<=reach and now>=(plan.switchAt or 0) then
+            plan.switchAt=now+0.10
+            if doorSegment(p,pos,plan.exit,plan.duck) then
+                plan.cross=true; plan.goal=plan.exit; plan.checkAt=now+0.25
+                s.steer=plan.exit; s.way=path[i]; s.stop=false
+                s.duck=plan.duck; s.duckUntil=plan.duck and now+0.5 or 0
+            elseif (pos-plan.goal):Length2D()<=5 then return abandon() end
+        end
+        return false
+    end
+    -- Do not finish until the rear of the actual hull clears the doorway.
+    if (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+4
+        or (pos-plan.exit):Length2D()>math.Clamp(speed*0.10+14,18,30) then return false end
+    local j=i
+    if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
+    local nextQ=path[j+1]
+    s.pathIndex=j+1; s.way=nextQ; s.steer=nil; s.portalSteer=nil
+    s.detour=nil; s.detourUntil=0; s.nextThink=0
+    s.waypointDetail="portal crossed"; s.waypointDetailUntil=now+2
+    -- Keep walking immediately if the next segment is physically clear.
+    -- Otherwise give the budgeted brain the next decision, not blind input.
+    local clear,duck
+    if nextQ and not (path.mustLand and path.mustLand[j+1])
+        and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
+            or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then clear,duck=navShortcut(p,nextQ) end
+    s.stop=not clear
+    if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0 end
+    return true
+end
+
 function steerPortal(p,s,now)
     local path,i=s.path,s.pathIndex
     local pair=path and path.portalPairs and path.portalPairs[i or 1]
@@ -360,21 +407,8 @@ function steerPortal(p,s,now)
         if not plan then return false end
         s.portalSteer=plan
     end
-    if now>=plan.untilTime then s.portalSteer=nil; return false end
-    if not plan.cross and (pos-plan.goal):Length2D()<=10 then
-        if not doorSegment(p,pos,plan.exit,plan.duck) then s.portalSteer=nil; return false end
-        plan.cross=true; plan.goal=plan.exit
-    end
-    if plan.cross and (pos-pair.mid):Dot(pair.dir)>=portalHullHalf(p,pair.dir,plan.duck)+4
-        and (pos-plan.exit):Length2D()<=18 then
-        local j=i
-        if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
-        s.pathIndex=j+1; s.way=path[j+1]; s.steer=nil; s.portalSteer=nil
-        s.detour=nil; s.detourUntil=0; s.nextThink=0
-        s.waypointDetail="portal crossed"; s.waypointDetailUntil=now+2
-        if not s.way then s.stop=true end
-        return true
-    end
+    if fastPortalAdvance(p,s,now) then return true end
+    if s.portalSteer~=plan then return false end
     if now>=(plan.checkAt or 0) then
         plan.checkAt=now+0.25
         if not doorSegment(p,pos,plan.goal,plan.duck) then s.portalSteer=nil; return false end
@@ -393,7 +427,15 @@ function followPath(p,s,now)
     local pos=p:GetPos()
     local committed=s.portalSteer
     if committed and path.portalPairs and path.portalPairs[index]==committed.pair and now<committed.untilTime then
-        return s.way or path[index]
+        -- decide() clears way/steer before following the path. Restore them,
+        -- otherwise its caller sees nil and falls back to another local goal.
+        s.way=path[index]; s.steer=committed.goal
+        return s.way
+    end
+    local patch=s.localPathPatch
+    if patch and patch.path==path and patch.index==index and now<patch.untilTime then
+        s.way=path[index]; s.steer=patch.point
+        return s.way
     end
     local previous=s.followSamplePath==path and now-(s.followSampleAt or 0)<0.6 and s.followSample or nil
     s.followSamplePath=path; s.followSample=pos; s.followSampleAt=now

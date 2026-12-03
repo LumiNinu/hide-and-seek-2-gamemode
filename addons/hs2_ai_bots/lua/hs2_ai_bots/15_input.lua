@@ -50,7 +50,15 @@ function inputTick(p,cmd)
             end
         end
     end
-    local following=not hop and not drop and not s.doorPlan and not s.unstuck and s.way
+    if not hop and not drop and not s.doorPlan and not s.unstuck then
+        fastPortalAdvance(p,s,now)
+        if s.localPathPatch then followLocalPatch(p,s,now,true) end
+    end
+    local activePortal=s.portalSteer and s.path and s.path.portalPairs
+        and s.path.portalPairs[s.pathIndex or 1]==s.portalSteer.pair and now<s.portalSteer.untilTime
+        and not s.doorPlan and not s.unstuck and not hop and not drop
+    local activePatch=activeLocalPatch(s,now)
+    local following=not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch and s.way
     if following then
         local path,index=s.path,s.pathIndex
         local onPath=path and index and s.way==path[index]
@@ -137,7 +145,8 @@ function inputTick(p,cmd)
         end
         return s.inputSightResult
     end
-    local pursuing=p:Team()==TEAM_HS_KILLER and not hop and not drop and not s.doorPlan and not s.unstuck and playing(s.enemy,TEAM_HS_SURVIVOR)
+    local pursuing=p:Team()==TEAM_HS_KILLER and not hop and not drop and not s.doorPlan and not s.unstuck
+        and not activePortal and not activePatch and playing(s.enemy,TEAM_HS_SURVIVOR)
     local visible=pursuing and inputSight(s.enemy)
     local attackVisible=false
     if visible then
@@ -169,9 +178,7 @@ function inputTick(p,cmd)
         local aim=(s.doorAim-p:EyePos()):Angle()
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
-    local portal=s.portalSteer and s.path and s.path.portalPairs
-        and s.path.portalPairs[s.pathIndex or 1]==s.portalSteer.pair and now<s.portalSteer.untilTime
-        and not s.doorPlan and not s.unstuck and not hop and not drop
+    local portal=activePortal
     local doorway=(s.doorPlan and (s.doorPhase=="cross" or s.doorPhase=="align door") and not s.doorAim) or portal
     if doorway and delta:Length2D()>5 then
         -- Movement commands below are already transformed into view-relative
@@ -193,7 +200,7 @@ function inputTick(p,cmd)
     if sprint then cmd:AddKey(IN_SPEED) end
     local tightMove=not hop and not drop and not s.doorPlan and s.path and s.pathIndex
         and s.way==s.path[s.pathIndex] and (not s.steer or s.steer==s.way) and s.path.tight and s.path.tight[s.pathIndex]
-    if delta:Length2D()>((hop or drop or tightMove or doorway) and 5 or 10) then
+    if delta:Length2D()>((hop or drop or tightMove or doorway or activePatch) and 5 or 10) then
         local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
         speed=math.max(0,speed)
         -- HS2 drains stamina even without Shift above its configured velocity threshold.
@@ -203,7 +210,7 @@ function inputTick(p,cmd)
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
         if hop and hop.short then speed=math.min(speed,math.max(45,delta:Length2D()*4),hop.onTop and 125 or 165) end
-        if doorway then speed=math.min(speed,170,math.max(45,delta:Length2D()*7)) end
+        if doorway or activePatch then speed=math.min(speed,170,math.max(65,delta:Length2D()*7)) end
         if not s.doorRam and not hop then
             local path,index=s.path,s.pathIndex
             local nextPoint=path and index and s.way==path[index] and (not s.steer or s.steer==s.way) and not s.doorPlan and path[index+1]
@@ -218,7 +225,7 @@ function inputTick(p,cmd)
                 end
             end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
-            if not straight and not close and s.doorPhase~="cross" then
+            if not straight and not close and not doorway and not activePatch and s.doorPhase~="cross" then
                 if not s.unstuck then
                     speed=math.min(speed,math.max(nextPoint and 85 or 24,delta:Length2D()*(nextPoint and 8 or 5)))
                 end
