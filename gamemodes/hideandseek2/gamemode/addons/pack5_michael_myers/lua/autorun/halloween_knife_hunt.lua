@@ -230,6 +230,7 @@ local function sense(p)
     if not available(p) or p:GetNW2Bool("HK.Shape",false)then return false end
     p:SetNW2Bool("HK.Sense",true);return true
 end
+H.ToggleSense=sense
 function H.UseAbility(p,slot)
     if not available(p) then return false end
     local def=H.Loadout(p,slot);if not def then return false end

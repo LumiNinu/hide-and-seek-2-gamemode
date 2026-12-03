@@ -175,6 +175,52 @@ function meleeReady(p,v)
     end
     return p:GetPos():DistToSqr(v:GetPos())<meleeReach(p,v)^2
 end
+local function travelTarget(p,s,now)
+    -- Only current perception or the last legitimately observed position.
+    if playing(s.enemy,TEAM_HS_SURVIVOR) and (s.perception=="LOS" or auraReason(p,s.enemy,now)) then
+        return s.enemy:GetPos()
+    end
+    if (s.seenUntil or 0)>now then return s.lastSeen end
+end
+local function chooseTravel(p,s,pill,id,now)
+    if not p:OnGround() or s.doorPlan or s.hop or s.drop or s.unstuck or nearNarrowPortal(p,s) then return false end
+    local target=travelTarget(p,s,now)
+    if not target then return false end
+    local pos=p:GetPos(); local distance=pos:Distance(target)
+    if distance<750 then return false end
+    local locust=id=="The_Locust"
+    local list=locust and pill.locust_tvtable or pill.InkTable_portal
+    local probe=locust and HS2_LocustBotExitPoint or HS2_BendyBotExitPoint
+    local travel=locust and HS2_LocustBotTravel or HS2_BendyBotTravel
+    local name=locust and "Locust travel" or "Bendy travel"
+    if not isfunction(probe) or not isfunction(travel) or not istable(list)
+        or not skillReady(p,s,name,now,locust and 2 or nil) then return false end
+    if not locust then
+        local nearby=false
+        for _,v in ipairs(list) do if IsValid(v) and v:GetPos():DistToSqr(pill:GetPos())<160^2 then nearby=true; break end end
+        if not nearby then return false end
+    end
+    local best,score
+    for _,v in ipairs(list) do
+        if IsValid(v) and v:GetPos():DistToSqr(pos)>400^2 and v:GetPos():Distance(target)<distance-350 then
+            local q,ang,exit=probe(p,v)
+            if q then
+                local point=exit or q+ang:Forward()*50
+                local remaining=point:Distance(target)
+                if math.abs(point.z-target.z)<160 and remaining>100 and remaining<distance-350
+                    and (not score or remaining<score) then best=v; score=remaining end
+            end
+        end
+    end
+    if not best then return false end
+    if skillCall(s,name,now,8,travel,p,best) then
+        s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil
+        s.portalSteer=nil; s.localPathPatch=nil; s.stop=true; s.attack=false; s.sprint=false
+        return true
+    end
+    return false
+end
+
 function killerSkills(p,s,enemy,d,now)
     local id=p:GetNWString("HS2_CharID","")
     local visible=d and playing(enemy,TEAM_HS_SURVIVOR) and sight(p,enemy)
@@ -209,6 +255,19 @@ function killerSkills(p,s,enemy,d,now)
         local H=HalloweenKnifeHunt
         if not H or not H.Weapon or not H.Weapon(p) then return end
         if p:GetNW2Bool("HK.Shape",false) or IsValid(p:GetNW2Entity("HK.ActionWeapon")) then return end
+        if H.ToggleSense and H.StalkTier then
+            local sensing=p:GetNW2Bool("HK.Sense",false)
+            if sensing then
+                if not d or d<230 or H.StalkTier(p,enemy)>=2 or now>=(s.myersSenseUntil or 0) then
+                    skillCall(s,"Myers end stalk",now,1,H.ToggleSense,p)
+                elseif aim() then s.sprint=false; s.attack=false; return end
+            elseif chase(320,850) and H.StalkTier(p,enemy)<1 and can("Myers stalk") and aim()
+                and not s.doorPlan and not nearNarrowPortal(p,s) then
+                if skillCall(s,"Myers stalk",now,12,H.ToggleSense,p) then
+                    s.myersSenseUntil=now+4; s.sprint=false; s.attack=false; return
+                end
+            end
+        end
         if H.Loadout and H.UseAbility then
             for slot=1,3 do
                 local def=H.Loadout(p,slot)
@@ -236,6 +295,7 @@ function killerSkills(p,s,enemy,d,now)
     end
     if id=="killer_default" then return end
     if not IsValid(pill) or not pill.formTable or pill:GetPillForm()~=killerForms[id] or pill.animFreeze or pill.plyFrozen or pill.locked then return end
+    if (id=="The_Locust" or id=="Bendy_RedRawn") and chooseTravel(p,s,pill,id,now) then return end
     if id=="Nosey" or id=="Pumpkin_Rabbit" or id=="The_Witch_Sheep" or id=="Indoraptor" then return
     elseif id=="Ignited_Bonnie" then
         if pill:GetNWFloat("BonnieRushdown_Gentoi_Duration",0)>now or pill:GetNWBool("BonnieRushdown_Gentoi_toggle",false) then return end

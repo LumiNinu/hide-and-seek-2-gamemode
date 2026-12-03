@@ -7,6 +7,7 @@ function inputTick(p,cmd)
     if not s then return end
     if p:GetNWString("HS2_CharID","")=="Michael_Myers" and IsValid(p:GetNW2Entity("HK.ActionWeapon")) then return end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
+    if IsValid(pill) and (pill.locked or pill:GetNWBool("EnterPortal_redrawn",false) or pill:GetNWBool("locust_indomain_gen",false)) then return end
     if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then s.hop=nil; s.drop=nil; clearDoorPlan(s); return end
     local now=CurTime()
     local pos=p:GetPos()
@@ -241,7 +242,8 @@ function inputTick(p,cmd)
         if side>10 then cmd:AddKey(IN_MOVERIGHT) elseif side< -10 then cmd:AddKey(IN_MOVELEFT) end
     end
     local usingSkill=not hop and not drop and not s.unstuck and not s.doorPlan and abilities:GetBool() and (p.HS2_NoAbilityUntil or 0)<=now and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p))
-    local heavy=usingSkill and (s.secondaryUntil or 0)>now and playing(s.enemy,TEAM_HS_SURVIVOR) and inputSight(s.enemy)
+    local sensing=p:GetNW2Bool("HK.Sense",false)
+    local heavy=not sensing and usingSkill and (s.secondaryUntil or 0)>now and playing(s.enemy,TEAM_HS_SURVIVOR) and inputSight(s.enemy)
     if heavy then cmd:AddKey(IN_ATTACK2) end
     local leap=usingSkill and not s.leapIssued and (s.leapUntil or 0)>now
         and playing(s.enemy,TEAM_HS_SURVIVOR) and inputSight(s.enemy) and clearCharge(p,s.enemy)
@@ -251,7 +253,7 @@ function inputTick(p,cmd)
         cmd:SetViewAngles(Angle(0,aim.y,0)); p:SetEyeAngles(Angle(0,aim.y,0))
         cmd:AddKey(IN_JUMP); s.leapIssued=true
     end
-    if p:Team()==TEAM_HS_KILLER and attackVisible and not heavy and not leap and not (p:GetNWString("HS2_CharID","")=="Sonic_EYX" and p.isInvisible)
+    if p:Team()==TEAM_HS_KILLER and attackVisible and not sensing and not heavy and not leap and not (p:GetNWString("HS2_CharID","")=="Sonic_EYX" and p.isInvisible)
         and not (IsValid(pill) and pill:GetNWBool("FakePuppet_witheredbon_gentoi",false)) then
         -- Pulse M1; HS2 and the pill pack own actual cooldown, damage and hitboxes.
         if now>=(s.nextMeleeProbe or 0) and now>=(s.nextAttack or 0) and m1Available(p,now) then
