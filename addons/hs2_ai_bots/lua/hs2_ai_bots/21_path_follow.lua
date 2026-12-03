@@ -10,10 +10,22 @@ function inWaypointCircle(pos,q,radius)
     return x*x+y*y<=radius*radius
 end
 roamSprintEnabled=CreateConVar("hs2_ai_survivor_roam_sprint","1",FCVAR_ARCHIVE,"Short reserve-aware survivor roaming runs",0,1)
+-- Project an approximate NAV height only onto a walkable surface near both samples.
+local function waypointFloor(p,from,q,step)
+    if math.abs(q.z-from.z)>36 or not p:OnGround() then return end
+    local flat=Vector(q.x,q.y,from.z)
+    local height=Vector(0,0,step+4)
+    local floor=util.TraceLine({start=flat+height,endpos=flat-height,mask=MASK_PLAYERSOLID,filter=filter(p)})
+    if floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.7
+        and math.abs(floor.HitPos.z-from.z)<=step and math.abs(floor.HitPos.z-q.z)<=32 then return floor.HitPos end
+end
+
 function navReached(p,q,radius)
     if not q then return false end
     local pos=p:GetPos()
-    return math.abs(q.z-pos.z)<=math.Clamp(p:GetStepSize()+3,12,24) and inWaypointCircle(pos,q,radius or normalWaypointRadius())
+    if not inWaypointCircle(pos,q,radius or normalWaypointRadius()) then return false end
+    local step=p:GetStepSize()
+    return math.abs(q.z-pos.z)<=math.Clamp(step+3,12,24) or waypointFloor(p,pos,q,step)~=nil
 end
 -- Request the next decision before braking at the end of the current segment.
 function approachingWaypoint(p,q,radius)
@@ -42,16 +54,23 @@ local waypointProps={
 local function arrivalAt(p,from,q,radius,strict,allowProp)
     if not inWaypointCircle(from,q,radius) then return false end
     local dz=q.z-from.z
+    local step=p:GetStepSize()
+    local tolerance=math.Clamp(step+3,12,24)
 
-    local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
+    if math.abs(dz)>tolerance then
+        local floor=waypointFloor(p,from,q,step)
+        if floor then q=floor; dz=q.z-from.z end
+    end
     if strict then
         if math.abs(dz)>tolerance then return false end
+        if math.abs(dz)<=step and inWaypointCircle(from,q,2) and p:OnGround() then return true end
         return not blocked(passage(p,from,q,false)) or (canDuck(p) and not blocked(passage(p,from,q,true)))
     end
 
     local _,maxs=hullFor(p,p:Crouching())
     local sample={mask=MASK_PLAYERSOLID,filter=filter(p)}
     if math.abs(dz)<=tolerance then
+        if math.abs(dz)<=step and inWaypointCircle(from,q,2) and p:OnGround() then return true end
         -- Only verify the line to the point. The player's hull need not fit at the exact center.
         local height=Vector(0,0,math.min(24,maxs.z*0.5))
         sample.start=from+height; sample.endpos=q+height

@@ -33,12 +33,37 @@ function finishDoorCross(p,s,d,now)
     end
     s.nextThink=0
 end
+local function moveAcross(s,q,duck,now)
+    s.way=q; s.steer=q; s.stop=false; s.duck=duck or false; s.sprint=false
+    s.doorPhase="cross"; s.doorAim=nil; s.useTarget=nil; s.doorRam=false
+    s.detour=nil; s.detourUntil=0; s.stairUntil=0
+    s.duckUntil=duck and now+0.65 or 0
+    s.moveIntent=now+1.2
+    return true
+end
+
+function tryDoorExit(p,s,d,now)
+    local pos=p:GetPos()
+    local function try(q)
+        if not q or (q-pos):Dot(d.dir)<=8 then return false end
+        local clear,duck=doorSegmentMode(p,pos,q)
+        if not clear then return false end
+        d.phase="cross"; d.cross=q; d.crossCommitted=true
+        d.openPlan=nil; d.crossSteer=nil; d.button=nil
+        s.doorDetail="clear doorway"
+        return moveAcross(s,q,duck,now)
+    end
+    -- A long route may hit furniture beyond the doorway while the threshold is clear.
+    return try(d.thresholdExit) or (d.cross~=d.thresholdExit and try(d.cross))
+end
+
 function recheckDoorCross(p,s,d,now)
     local door=d.ent
     if not IsValid(door) or (doorOpen(door) and not doorMoving(door)) then return false end
     local pos=p:GetPos()
     local tr=doorHullTrace(p,pos,d.cross,false)
     if tr.Entity~=door or (canDuck(p) and not blocked(doorHullTrace(p,pos,d.cross,true))) then return false end
+    if d.cross~=d.thresholdExit and tryDoorExit(p,s,d,now) then return true end
 
     d.phase="approach"; d.cross=d.originalCross or d.cross
     d.openPlan=nil; d.crossSteer=nil; d.crossCommitted=nil; d.crossSide=nil
@@ -57,7 +82,9 @@ end
 function crossDoor(p,s,d,now)
     local pos=p:GetPos(); local e=d.ent
     if recheckDoorCross(p,s,d,now) then return true end
-    if not d.crossCommitted and alignDoorEntry(p,s,d) then return true end
+    if not d.crossCommitted then
+        if tryDoorExit(p,s,d,now) or alignDoorEntry(p,s,d) then return true end
+    end
     if d.openPlan or (IsValid(e) and doorOpen(e)) then
         local result=followOpenDoor(p,s,d,now)
         if result~=nil then return result end
@@ -68,17 +95,10 @@ function crossDoor(p,s,d,now)
         if not q or (q-pos):Dot(d.dir)<-5 then return false end
         return doorSegmentMode(p,pos,q)
     end
-    local function move(q,duck)
-        s.way=q; s.steer=q; s.stop=false; s.duck=duck or false
-        s.detour=nil; s.detourUntil=0; s.stairUntil=0
-        s.duckUntil=duck and now+0.65 or 0
-        s.sprint=(p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now or p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now) and not duck and manageSprint(p,s,true,s.danger,now) or false
-        s.moveIntent=now+1.2
-        return true
-    end
+
     if d.crossSteer and (d.crossSteer-pos):Length2D()>18 then
         local ok,duck=usable(d.crossSteer)
-        if ok then return move(d.crossSteer,duck) end
+        if ok then return moveAcross(s,d.crossSteer,duck,now) end
     end
     d.crossSteer=nil
     -- Prefer a clear point immediately beyond the threshold, not a point
@@ -100,7 +120,7 @@ function crossDoor(p,s,d,now)
         end
     end
     local ok,duck=usable(d.cross)
-    if ok then d.crossCommitted=true; return move(d.cross,duck) end
+    if ok then d.crossCommitted=true; return moveAcross(s,d.cross,duck,now) end
     -- The open leaf or the next wall can intersect the original ray. Find a
     -- short forward/lateral waypoint, retaining the original crossing plane.
     if now>=(d.crossScanAt or 0) then
@@ -127,7 +147,7 @@ function crossDoor(p,s,d,now)
             local lateral=(best-pos):Dot(side)
             if math.abs(lateral)>10 then d.crossSide=lateral>0 and 1 or -1 end
             d.crossSteer=best; d.crossCommitted=true
-            return move(best,bestDuck)
+            return moveAcross(s,best,bestDuck,now)
         end
     end
     -- No safe forward point: leave the recovery watchdog active instead of

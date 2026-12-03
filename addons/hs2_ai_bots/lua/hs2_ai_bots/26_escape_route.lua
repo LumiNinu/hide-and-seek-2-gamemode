@@ -16,18 +16,26 @@ function planEscape(p,s,threat,now)
     local pos=p:GetPos(); local start=nearest(pos)
     if not navValid(start) then return nil end
     local sid=start:GetID(); local open={[sid]={a=start,cost=0,len=0,risk=0,pos=pos}}
+    local frontier={}
+    heapPush(frontier,sid,0)
     local nodes={}; local seen={}; local graph={}; local candidates={}
     local rise,step,duck=navRise(p),p:GetStepSize(),canDuck(p)
     local drop=math.max(step+2,maxDrop:GetFloat()); local f=filter(p)
     local checked=0; local maxLen=1450
+    local startDistance=pos:Distance(threat)
+    local band=bit.band
+    local noJumpFlag,crouchFlag=NAV_MESH_NO_JUMP or 8,NAV_MESH_CROUCH or 1
     while checked<100 do
-        local n,id
-        for k,v in pairs(open) do if not n or v.cost<n.cost then n,id=v,k end end
+        local n,id,cost
+        repeat
+            id,cost=heapPop(frontier)
+            n=id and open[id]
+        until not id or (n and n.cost==cost)
         if not n then break end
         open[id]=nil; seen[id]=true; nodes[id]=n; checked=checked+1; graph[id]={}
         local center=n.pos
         if n.len>=130 and id~=sid then
-            local progress=center:Distance(threat)-pos:Distance(threat)
+            local progress=center:Distance(threat)-startDistance
             local score=progress*1.65+math.min(n.len,650)*0.20-n.len*0.28-n.risk*0.72
             if s.badGoal and (s.badGoalUntil or 0)>now and center:DistToSqr(s.badGoal)<180^2 then score=score-1600 end
             if s.fleeVisited and s.fleeVisited[id] then score=score-math.max(0,1-(now-s.fleeVisited[id])/12)*220 end
@@ -35,11 +43,15 @@ function planEscape(p,s,threat,now)
             candidates[#candidates+1]={n=n,id=id,score=score}
         end
         if n.len<maxLen then
-            for _,a in ipairs(n.a:GetAdjacentAreas()) do
+            local info=navInfo(n.a)
+            local currentNoJump=band(info.attrs,noJumpFlag)~=0
+            for _,a in ipairs(info.adj) do
                 if navValid(a) then
-                    local k=a:GetID(); local h=n.a:ComputeAdjacentConnectionHeightChange(a)
-                    local noJump=navAttr(n.a,NAV_MESH_NO_JUMP or 8) or navAttr(a,NAV_MESH_NO_JUMP or 8)
-                    if h<=(noJump and step or rise) and h>=-drop and (duck or not navAttr(a,NAV_MESH_CROUCH or 1))
+                    local k=a:GetID()
+                    local neighbor=navInfo(a)
+                    local h=navHeight(n.a,a,info)
+                    local noJump=currentNoJump or band(neighbor.attrs,noJumpFlag)~=0
+                    if h<=(noJump and step or rise) and h>=-drop and (duck or band(neighbor.attrs,crouchFlag)==0)
                         and (not s.badEdges or (s.badEdges[id..":"..k] or 0)<=now) then
                         local q=portal(n.a,a); local door=false; local pass=not a:IsBlocked()
                         if not pass then
@@ -48,12 +60,13 @@ function planEscape(p,s,threat,now)
                             pass=door
                         end
                         if pass then
-                            local dest=a:GetCenter(); local len=center:Distance(q)+q:Distance(dest)
+                            local dest=neighbor.center; local len=center:Distance(q)+q:Distance(dest)
                             local risk=fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)
                             local cost=n.cost+len+risk+(door and 140 or 0)+(h>step and 65 or 0)
                             graph[id][#graph[id]+1]=k
                             if not seen[k] and (not open[k] or cost<open[k].cost) and n.len+len<=maxLen+180 then
                                 open[k]={a=a,pos=dest,q=q,parent=id,len=n.len+len,risk=n.risk+risk,cost=cost}
+                                heapPush(frontier,k,cost)
                             end
                         end
                     end

@@ -13,20 +13,21 @@ function navAttr(a, flag)
     return navValid(a) and bit.band(a:GetAttributes(),flag)~=0
 end
 -- Aim at the shared boundary rather than a diagonal between two room centers.
-function portal(a,b)
-    local a0,a2=a:GetCorner(0),a:GetCorner(2)
-    local b0,b2=b:GetCorner(0),b:GetCorner(2)
+local function buildPortal(a,b)
+    local ai,bi=navInfo(a),navInfo(b)
+    local a0,a2=ai.corner0,ai.corner2
+    local b0,b2=bi.corner0,bi.corner2
     local x0=math.max(math.min(a0.x,a2.x),math.min(b0.x,b2.x))
     local x1=math.min(math.max(a0.x,a2.x),math.max(b0.x,b2.x))
     local y0=math.max(math.min(a0.y,a2.y),math.min(b0.y,b2.y))
     local y1=math.min(math.max(a0.y,a2.y),math.max(b0.y,b2.y))
     local q
     if x0<=x1+12 and y0<=y1+12 then
-        q=b:GetClosestPointOnArea(Vector((x0+x1)*0.5,(y0+y1)*0.5,b:GetCenter().z))
+        q=b:GetClosestPointOnArea(Vector((x0+x1)*0.5,(y0+y1)*0.5,bi.center.z))
     else
-        q=b:GetClosestPointOnArea(a:GetClosestPointOnArea(b:GetCenter()))
+        q=b:GetClosestPointOnArea(a:GetClosestPointOnArea(bi.center))
     end
-    local inward=b:GetCenter()-q; inward.z=0
+    local inward=bi.center-q; inward.z=0
     if inward:Length2D()>1 then q=b:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(12,inward:Length2D())) end
     return q
 end
@@ -35,22 +36,23 @@ end
 doorAlign=CreateConVar("hs2_ai_door_align","1",FCVAR_ARCHIVE,"Line up with narrow NAV portals (doorways) before crossing",0,1)
 alignRadius=CreateConVar("hs2_ai_door_align_radius","18",FCVAR_ARCHIVE,"Arrival radius for doorway alignment points",10,32)
 function portalSpan(a,b)
-    local a0,a2=a:GetCorner(0),a:GetCorner(2)
-    local b0,b2=b:GetCorner(0),b:GetCorner(2)
+    local ai,bi=navInfo(a),navInfo(b)
+    local a0,a2=ai.corner0,ai.corner2
+    local b0,b2=bi.corner0,bi.corner2
     local x0=math.max(math.min(a0.x,a2.x),math.min(b0.x,b2.x))
     local x1=math.min(math.max(a0.x,a2.x),math.max(b0.x,b2.x))
     local y0=math.max(math.min(a0.y,a2.y),math.min(b0.y,b2.y))
     local y1=math.min(math.max(a0.y,a2.y),math.max(b0.y,b2.y))
     local wx,wy=x1-x0,y1-y0
     if wx<-12 or wy<-12 then return end
-    local ac,bc=a:GetCenter(),b:GetCenter()
+    local ac,bc=ai.center,bi.center
     local mid=Vector((x0+x1)*0.5,(y0+y1)*0.5,0)
     if wx>=wy then return mid,Vector(0,bc.y>=ac.y and 1 or -1,0),wx end
     return mid,Vector(bc.x>=ac.x and 1 or -1,0,0),wy
 end
 function appendAligned(path,a,b,stepSize)
     if not doorAlign:GetBool() or not navValid(a) or not navValid(b) then return false end
-    if math.abs(a:ComputeAdjacentConnectionHeightChange(b))>stepSize then return false end
+    if math.abs(navHeight(a,b))>stepSize then return false end
     local mid,dir,width=portalSpan(a,b)
     if not mid or width<20 or width>=90 then return false end
     local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*36)
@@ -72,10 +74,27 @@ function navInfo(area)
     local id=area:GetID()
     local c=navCache[id]
     if not c then
-        c={center=area:GetCenter(),attrs=area:GetAttributes(),adj=area:GetAdjacentAreas(),h={}}
+        c={center=area:GetCenter(),attrs=area:GetAttributes(),adj=area:GetAdjacentAreas(),
+            corner0=area:GetCorner(0),corner2=area:GetCorner(2),h={},portals={}}
         navCache[id]=c
     end
     return c
+end
+function navHeight(from,to,info)
+    info=info or navInfo(from)
+    local id=to:GetID()
+    local height=info.h[id]
+    if height==nil then
+        height=from:ComputeAdjacentConnectionHeightChange(to)
+        info.h[id]=height
+    end
+    return height
+end
+function portal(from,to)
+    local cached=navInfo(from).portals
+    local id=to:GetID()
+    if not cached[id] then cached[id]=buildPortal(from,to) end
+    return cached[id]
 end
 function heapPush(h,id,f)
     local n=#h+1; h[n]={f,id}
@@ -126,7 +145,7 @@ function route(p, from, goal, danger, allowPartial, useHeat)
         for i=#reversed,1,-1 do
             local nextArea=areas[reversed[i]]
             local q=portal(last,nextArea)
-            if last:ComputeAdjacentConnectionHeightChange(nextArea)< -stepSize then
+            if navHeight(last,nextArea)< -stepSize then
                 local inward=nextArea:GetCenter()-q; inward.z=0
                 if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
             end
@@ -155,8 +174,7 @@ function route(p, from, goal, danger, allowPartial, useHeat)
                     local k=other:GetID()
                     if not closed[k] then
                         local oi=navInfo(other)
-                        local h=ci.h[k]
-                        if not h then h=current:ComputeAdjacentConnectionHeightChange(other); ci.h[k]=h end
+                        local h=navHeight(current,other,ci)
                         local retry=badEdges and badEdges[id..":"..k] or 0
                         local noJump=curNoJump or band(oi.attrs,NOJUMP)~=0
                         local crouchArea=band(oi.attrs,CROUCH)~=0

@@ -52,7 +52,11 @@ function inputTick(p,cmd)
             local inCircle=inWaypointCircle(pos,s.way,pointRadius(path,index))
             local entered=inCircle and (not s.advanceInside or s.advancePath~=path or s.advanceIndex~=index)
             s.advanceInside=inCircle; s.advancePath=path; s.advanceIndex=index
-            if entered or now>=(s.advanceAt or 0) then
+            local last=s.followSample
+            local samePath=s.followSamplePath==path
+            local moved=not samePath or not last or pos:DistToSqr(last)>=6^2
+            local retry=moved or now-(s.followSampleAt or 0)>=0.28
+            if entered or (retry and now>=(s.advanceAt or 0)) then
                 s.advanceAt=now+0.09
                 followPath(p,s,now)
                 if s.pathIndex~=index then
@@ -83,11 +87,14 @@ function inputTick(p,cmd)
         local inside=inWaypointCircle(pos,s.patrol,normalWaypointRadius())
         local entered=inside and (not s.patrolInside or s.patrolProbeGoal~=s.patrol)
         s.patrolInside=inside; s.patrolProbeGoal=s.patrol
-        if (entered or now>=(s.patrolProbeAt or 0)) and patrolArrived(p,s,now) then
-            finishPatrol(p,s,now)
-            if hop then s.hop=nil; hop=nil; s.nextJump=now end
-        elseif entered or now>=(s.patrolProbeAt or 0) then
-            s.patrolProbeAt=now+0.09
+        local last=s.patrolSample
+        local moved=not last or pos:DistToSqr(last)>=6^2
+        if entered or (now>=(s.patrolProbeAt or 0) and (inside or moved)) then
+            s.patrolProbeAt=now+((inside and not moved) and 0.28 or 0.09)
+            if patrolArrived(p,s,now) then
+                finishPatrol(p,s,now)
+                if hop then s.hop=nil; hop=nil; s.nextJump=now end
+            end
         end
     end
     if not hop and not drop and s.doorPlan then fastDoorCross(p,s,now) end
@@ -115,7 +122,11 @@ function inputTick(p,cmd)
             if s.inputSightResult then
                 s.inputSeenPos=target:GetPos(); s.inputSeenCenter=target:WorldSpaceCenter()
                 s.inputSkillPoint=s.aimTarget==target and (s.aimUntil or 0)>now and abilityAimPoint(target,s.aimMode) or nil
-                if p:Team()==TEAM_HS_KILLER and target==s.enemy then rememberEnemy(p,s,target,now) end
+                if p:Team()==TEAM_HS_KILLER and target==s.enemy then
+                    s.inputMeleeReach=meleeReach(p,target)
+                    s.inputMeleeHeight=meleeHeightOK(p,target,s.inputSeenPos)
+                    rememberEnemy(p,s,target,now)
+                end
             else s.inputSeenPos=nil; s.inputSeenCenter=nil; s.inputSkillPoint=nil end
         end
         return s.inputSightResult
@@ -127,8 +138,8 @@ function inputTick(p,cmd)
         local enemy=s.enemy
         local observed=s.inputSeenPos or s.lastSeen
         local gap=(observed-pos):Length2D()
-        local reach=meleeReach(p,enemy)
-        attackVisible=not s.stop and gap<reach+12 and meleeHeightOK(p,enemy,observed)
+        local reach=s.inputMeleeReach or 0
+        attackVisible=not s.stop and gap<reach+12 and s.inputMeleeHeight
         if now>=(s.closeProbeAt or 0) then
             s.closeProbeAt=now+0.14
             s.closeFollow=gap<reach+100 and (clearWay(p,observed,enemy) or (canDuck(p) and clearWay(p,observed,enemy,true)))

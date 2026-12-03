@@ -37,25 +37,18 @@ local function label(p,s,now)
 end
 concommand.Add("hs2_ai_visual",function(p,_,args)
     if not IsValid(p) or not p:IsPlayer() or not p:IsAdmin() then return end
-    local on=tonumber(args[1] or "1")~=0
-    subscribers[p]=on and true or nil
-    if not on then net.Start(channel); net.WriteUInt(0,4); net.Send(p) end
-    tell(p,on and "Visual debug ON (admin only)" or "Visual debug OFF")
+    local mode=math.Clamp(math.floor(tonumber(args[1]) or 1),0,2)
+    subscribers[p]=mode>0 and mode or nil
+    if mode==0 then net.Start(channel); net.WriteUInt(0,4); net.Send(p) end
+    local message=mode==0 and "Visual debug OFF" or (mode==1 and "Visual debug: watched/nearest bot" or "Visual debug: all bots")
+    tell(p,message)
 end)
 hook.Add("PlayerDisconnected","HS2_AI_VisualDisconnect",function(p) subscribers[p]=nil end)
 local function writePoint(q)
     net.WriteBool(isvector(q))
     if isvector(q) then net.WriteVector(q) end
 end
-timer.Create("HS2_AI_VisualV19",0.18,0,function()
-    local recipients={}
-    for p in pairs(subscribers) do
-        if IsValid(p) and p:IsAdmin() then recipients[#recipients+1]=p else subscribers[p]=nil end
-    end
-    if #recipients==0 or not ready() then return end
-    local bots={}
-    for _,p in ipairs(player.GetBots()) do if owned(p) and p:Alive() and #bots<12 then bots[#bots+1]=p end end
-    local now=CurTime()
+local function sendSnapshot(bots,recipients,now)
     net.Start(channel)
     net.WriteUInt(#bots,4)
     for _,p in ipairs(bots) do
@@ -80,7 +73,7 @@ timer.Create("HS2_AI_VisualV19",0.18,0,function()
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
         writePoint(s.goal); writePoint((radius>0 and s.way) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
-        if s.path then for i=first,math.min(#s.path,first+11) do path[#path+1]=s.path[i] end end
+        if s.path then for i=first,math.min(#s.path,first+7) do path[#path+1]=s.path[i] end end
         net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end
         local bypass={}
         if d and d.openPlan then
@@ -90,4 +83,38 @@ timer.Create("HS2_AI_VisualV19",0.18,0,function()
         net.WriteUInt(math.min(#bypass,3),2); for i=1,math.min(#bypass,3) do net.WriteVector(bypass[i]) end
     end
     net.Send(recipients)
+end
+
+timer.Create("HS2_AI_VisualV19",0.18,0,function()
+    if not next(subscribers) or not ready() then return end
+    local bots={}
+    for _,p in ipairs(player.GetBots()) do if owned(p) and p:Alive() and #bots<12 then bots[#bots+1]=p end end
+    local all,byBot={},{}
+    local now=CurTime()
+    for p,mode in pairs(subscribers) do
+        if not IsValid(p) or not p:IsAdmin() then
+            subscribers[p]=nil
+        elseif mode==2 then
+            all[#all+1]=p
+        else
+            local watched=p:GetObserverTarget()
+            if IsValid(watched) and not watched:IsPlayer() and watched.GetPillUser then watched=watched:GetPillUser() end
+            local best,dist
+            local eye=p:EyePos()
+            for _,bot in ipairs(bots) do
+                if bot==watched then best=bot; break end
+                local distance=eye:DistToSqr(bot:GetPos())
+                if not dist or distance<dist then best,dist=bot,distance end
+            end
+            -- Group spectators watching the same bot into a single packet.
+            local key=best or false
+            local recipients=byBot[key]
+            if not recipients then recipients={}; byBot[key]=recipients end
+            recipients[#recipients+1]=p
+        end
+    end
+    if #all>0 then sendSnapshot(bots,all,now) end
+    for bot,recipients in pairs(byBot) do
+        sendSnapshot(bot and {bot} or {},recipients,now)
+    end
 end)

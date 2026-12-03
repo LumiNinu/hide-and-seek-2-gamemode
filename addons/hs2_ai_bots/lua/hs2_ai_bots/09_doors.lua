@@ -218,8 +218,10 @@ function beginDoor(p,s,e,dir,hit,now)
         if safe>pos:Distance(hit)+24 then cross=groundPoint(p,pos+dir*safe) or pos+dir*safe end
     end
     local bodyRadius=math.max(math.abs(mn.x),math.abs(mn.y),mx.x,mx.y)
-    if after and (after-hit):Dot(dir)>bodyRadius+8 then cross=after end
-    s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,alignEntry=before,dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
+    local thresholdExit=groundPoint(p,hit+dir*(2*bodyRadius+22))
+    if after and (after-hit):Dot(dir)>bodyRadius+8 then thresholdExit=after end
+    s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,thresholdExit=thresholdExit,alignEntry=before,
+        dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
     s.door=e; s.doorSince=now; s.doorDetail="checking gate/door"
     -- Preserve the main route: doorway movement is temporary steering, not a new destination.
     s.doorPlan.route=s.path; s.doorPlan.routeIndex=s.pathIndex
@@ -263,20 +265,14 @@ function updateDoor(p,s,now)
         if IsValid(e) then s.badDoors=s.badDoors or {}; s.badDoors[e]=now+12 end
         clearDoorPlan(s); failRoute(p,s,now); return false
     end
-    if d.phase=="cross" and brushGate(e) and recheckDoorCross(p,s,d,now) then return true end
-    if not IsValid(e) or (not brushGate(e) and (d.phase=="cross" or doorOpen(e))) then
+    if d.phase=="cross" or not IsValid(e) then
         d.phase="cross"
         return crossDoor(p,s,d,now)
     end
-    local origin=IsValid(d.button) and d.entry or pos
-    local across=doorHullTrace(p,origin,d.cross,false)
-    local pass=not blocked(across) or (canDuck(p) and not blocked(doorHullTrace(p,origin,d.cross,true)))
-    if pass and (not IsValid(d.button) or d.usedAt) then
-        d.phase="cross"; d.button=nil; return crossDoor(p,s,d,now)
-    end
-    if brushGate(e) and d.phase=="cross" then
-        if across.Entity~=e then return crossDoor(p,s,d,now) end
-        d.phase="approach"; d.openPlan=nil; d.crossCommitted=nil
+    if tryDoorExit(p,s,d,now) then return true end
+    if doorOpen(e) and not brushGate(e) then
+        d.phase="cross"
+        return crossDoor(p,s,d,now)
     end
     local ep=e:GetPos()
     local ea=e:GetAngles()
@@ -404,7 +400,10 @@ end
 
 function fastDoorCross(p,s,now)
     local d=s.doorPlan
-    if not d or s.unstuck or d.phase=="ram_back" or d.phase=="ram_run" or s.doorPhase=="approach button" or (IsValid(d.button) and d.phase~="cross" and not d.usedAt) or now<(d.fastProbeAt or 0) then return end
+    if not d or s.unstuck or now<(d.fastProbeAt or 0) then return end
+    local door=d.ent
+    local wasBusted=IsValid(door) and door.HS2_BustLock
+    if not wasBusted and (d.phase=="ram_back" or d.phase=="ram_run" or s.doorPhase=="approach button") then return end
     d.fastProbeAt=now+0.12
     if d.phase=="cross" then
         if recheckDoorCross(p,s,d,now) then return end
@@ -417,7 +416,8 @@ function fastDoorCross(p,s,now)
         elseif crossingDone(p,d) then finishDoorCross(p,s,d,now) end
         return
     end
-    if not IsValid(d.ent) or (doorOpen(d.ent) and not brushGate(d.ent)) or not blocked(doorHullTrace(p,p:GetPos(),d.cross,false)) then
+    if tryDoorExit(p,s,d,now) then return end
+    if not IsValid(door) or (doorOpen(door) and not brushGate(door)) then
         d.phase="cross"; crossDoor(p,s,d,now)
     end
 end

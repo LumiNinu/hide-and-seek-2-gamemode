@@ -76,8 +76,15 @@ function navigateLocal(p,s,now)
         local forgiving=passage(p,pos,look,false,target,3)
         if not blocked(forgiving) then tr=forgiving end
     end
-    local a=nearest(pos); local nextArea=nearest(s.way)
-    local crouchNav=navAttr(a,NAV_MESH_CROUCH or 1) or (len<105 and navAttr(nextArea,NAV_MESH_CROUCH or 1))
+    local crouchFlag=NAV_MESH_CROUCH or 1
+    local crouchNav=navAttr(s.currentArea,crouchFlag)
+    if not crouchNav and len<105 then
+        if s.steerNavWay~=s.way then
+            s.steerNavWay=s.way
+            s.steerNavArea=standingNavArea(s.way) or nearest(s.way)
+        end
+        crouchNav=navAttr(s.steerNavArea,crouchFlag)
+    end
     local stairs=math.abs(dest.z-pos.z)>5
     local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not freeSpot(p,pos)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then

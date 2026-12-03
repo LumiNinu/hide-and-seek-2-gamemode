@@ -74,11 +74,13 @@ function patrol(p, enemy, now, localOnly, mode)
         local limit=mode=="hunt" and 170 or (not enemy and mode~="ritual" and 120 or 80)
         local maxRise=navRise(p)
         local stepSize=p:GetStepSize()
+        local duck=canDuck(p)
         local drop=math.max(stepSize+2,maxDrop:GetFloat())
         local radius=mode=="hunt" and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
         while qi<=#queue and qi<=limit do
             local node=queue[qi]; qi=qi+1
-            local center=node.a:GetCenter()
+            local info=navInfo(node.a)
+            local center=info.center
             local id=node.a:GetID()
             if enemy then graph.areas[id]=node.a; graph[id]={} end
             local d=pos:Distance(center)
@@ -109,7 +111,8 @@ function patrol(p, enemy, now, localOnly, mode)
                 candidates[#candidates+1]={pos=center,score=v,node=node}
             end
             if node.cost<radius then
-                for _,a in ipairs(node.a:GetAdjacentAreas()) do
+                local noJumpFrom=bit.band(info.attrs,NAV_MESH_NO_JUMP or 8)~=0
+                for _,a in ipairs(info.adj) do
                     if navValid(a) and (enemy or not visited[a:GetID()]) then
                         local pass=not a:IsBlocked()
                         if not pass then
@@ -117,13 +120,13 @@ function patrol(p, enemy, now, localOnly, mode)
                             local tr=util.TraceLine({start=center+Vector(0,0,32),endpos=q+Vector(0,0,32),mask=MASK_PLAYERSOLID,filter=filter(p)})
                             pass=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
                         end
-                        local h=node.a:ComputeAdjacentConnectionHeightChange(a)
-                        local edge=tostring(node.a:GetID())..":"..tostring(a:GetID())
-                        local noJump=navAttr(node.a,NAV_MESH_NO_JUMP or 8) or navAttr(a,NAV_MESH_NO_JUMP or 8)
+                        local neighbor=navInfo(a)
+                        local h=navHeight(node.a,a,info)
+                        local noJump=noJumpFrom or bit.band(neighbor.attrs,NAV_MESH_NO_JUMP or 8)~=0
                         if pass and h<=(noJump and stepSize or maxRise) and h>=-drop
-                            and (not s.badEdges or (s.badEdges[edge] or 0)<=now)
-                            and (canDuck(p) or not navAttr(a,NAV_MESH_CROUCH or 1)) then
-                            local c=a:GetCenter()
+                            and (not s.badEdges or (s.badEdges[id..":"..a:GetID()] or 0)<=now)
+                            and (duck or bit.band(neighbor.attrs,NAV_MESH_CROUCH or 1)==0) then
+                            local c=neighbor.center
                             local step=center:Distance(c)
                             local risk=enemy and math.max(0,1-c:Distance(enemy)/550)*step or 0
                             local k=a:GetID()

@@ -8,8 +8,13 @@ auraEnabled = CreateConVar("hs2_ai_auras", "1", FCVAR_ARCHIVE, "Respect real HS2
 doorRush = CreateConVar("hs2_ai_door_rush", "1", FCVAR_ARCHIVE, "Allow ordinary sprint door bust when HS2 permits it", 0, 1)
 buttonEnabled = CreateConVar("hs2_ai_door_buttons", "1", FCVAR_ARCHIVE, "Use directly linked door buttons", 0, 1)
 unstuckTeleport = CreateConVar("hs2_ai_unstuck_teleport", "1", FCVAR_ARCHIVE, "Allow short checked relocation after walking recovery fails", 0, 1)
+local numericConvars={}
 function cvnum(name, default)
-    local cv = GetConVar(name)
+    local cv=numericConvars[name]
+    if not cv then
+        cv=GetConVar(name)
+        numericConvars[name]=cv
+    end
     return cv and cv:GetFloat() or default
 end
 states = setmetatable({}, {__mode = "k"})
