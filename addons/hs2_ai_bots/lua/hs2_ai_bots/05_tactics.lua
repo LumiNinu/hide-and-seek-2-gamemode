@@ -193,7 +193,7 @@ function patrol(p, enemy, now, localOnly, mode)
                 if ray.Entity==e and not ray.StartSolid and dir:Length2D()>12 then
                     local q=pos+dir+dir:GetNormalized()*65; q.z=pos.z
                     local bad=s.badGoal and (s.badGoalUntil or 0)>now and q:DistToSqr(s.badGoal)<180^2
-                    if not bad and (not enemy or q:DistToSqr(enemy)>pos:DistToSqr(enemy)) then return q end
+                    if not bad and (not enemy or escapeSegmentSafe(pos,q,enemy)) then return q end
                 end
             end
         end

@@ -27,7 +27,7 @@ function intentionalIdle(s,now)
 end
 function explorationWatch(p,s,now)
     recordCoverage(p,s,now)
-    if heatCombat(p,s,now) or intentionalIdle(s,now) or s.doorPlan then
+    if heatCombat(p,s,now) or intentionalIdle(s,now) or s.doorPlan or s.ambush or s.juke then
         s.idleOrigin=nil; s.idleSince=nil; s.sectorOrigin=nil; s.sectorSince=nil; return
     end
     local pos=p:GetPos()

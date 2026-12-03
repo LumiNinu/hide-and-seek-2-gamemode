@@ -151,7 +151,7 @@ function finishRecovery(p,s,now)
 end
 function updateRecovery(p,s,now)
     if s.team~=p:Team() or s.round~=HS2.RoundStartTime then return false end
-    if not recoveryAllowed(p) or s.climb or s.hop or s.drop or s.resting or s.taskAt or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now then
+    if not recoveryAllowed(p) or s.ambush or s.juke or s.climb or s.hop or s.drop or s.resting or s.taskAt or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now then
         s.unstuck=nil; s.stuckAt=nil; s.stuckPos=nil; return false
     end
     local pos=p:GetPos()

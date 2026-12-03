@@ -59,7 +59,7 @@ function planEscape(p,s,threat,now)
                             door=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
                             pass=door
                         end
-                        if pass and id==sid and not escapeSegmentSafe(pos,q,threat) then pass=false end
+                        if pass and id==sid and (not escapeSegmentSafe(pos,q,threat) or not escapeSegmentSafe(q,neighbor.center,threat)) then pass=false end
                         if pass then
                             local dest=neighbor.center; local len=center:Distance(q)+q:Distance(dest)
                             local risk=fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)

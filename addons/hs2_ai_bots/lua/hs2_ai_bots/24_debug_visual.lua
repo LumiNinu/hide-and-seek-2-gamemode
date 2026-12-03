@@ -19,6 +19,8 @@ local function label(p,s,now)
     end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then return "pill animation lock" end
+    if s.ambush then return "ambush: "..s.ambush.phase end
+    if s.juke then return s.juke.index==1 and "juke feint" or "juke exit" end
     if s.unstuck then return s.lastUnstuck or "unstuck" end
     if s.doorPlan then return "door: "..tostring(s.doorPhase or s.doorPlan.phase) end
     if s.hop then return "jump" end

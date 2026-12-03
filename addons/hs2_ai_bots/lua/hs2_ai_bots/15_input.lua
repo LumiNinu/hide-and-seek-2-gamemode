@@ -13,6 +13,7 @@ function inputTick(p,cmd)
     local now=CurTime()
     local pos=p:GetPos()
     if s.climb and climbInput(p,s,cmd,now) then return end
+    if s.juke then advanceJuke(p,s,now) end
     local hop=s.hop
     local drop=s.drop
     if drop then
@@ -61,7 +62,7 @@ function inputTick(p,cmd)
         and s.path.portalPairs[s.pathIndex or 1]==s.portalSteer.pair and now<s.portalSteer.untilTime
         and not s.doorPlan and not s.unstuck and not hop and not drop
     local activePatch=activeLocalPatch(s,now)
-    local following=not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch and s.way
+    local following=not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch and not s.juke and s.way
     if following then
         local path,index=s.path,s.pathIndex
         local onPath=path and index and s.way==path[index]
@@ -128,6 +129,10 @@ function inputTick(p,cmd)
         if threshold>0 and p:GetNWFloat("HS2_FxSetUntil",0)>now and p:GetNWFloat("HS2_FxSetU",0)>=threshold then
             moveGoal=nil; s.resting=true
         end
+    end
+    if moveGoal and p:Team()==TEAM_HS_SURVIVOR and not hop and not drop and not s.doorPlan
+        and s.lastSeen and (s.seenUntil or 0)>now and not escapeSegmentSafe(pos,moveGoal,s.lastSeen) then
+        moveGoal=nil; s.nextThink=0
     end
     local delta=moveGoal and moveGoal-pos or Vector(0,0,0)
     if hop and hop.dir and not hop.prep and delta:Dot(hop.dir)<0 then delta=Vector(0,0,0) end

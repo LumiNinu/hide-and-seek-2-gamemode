@@ -51,6 +51,12 @@ function decide(p,s,now)
         end
         if updateDoor(p,s,now) then return end
     end
+    if killer and killerAmbush(p,s,enemy,now) then return end
+    if not killer and IsValid(enemy) then s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
+    if not killer and survivorJuke(p,s,enemy,now) then
+        skillDecision(p,s,enemy,distance,now)
+        return
+    end
     if s.path and s.pathUsesHeat and heatCombat(p,s,now) then
         s.path=nil; s.pathGoal=nil; s.pathIndex=nil; s.pathRetryAt=0
     end
@@ -138,7 +144,7 @@ function decide(p,s,now)
                 s.previewPatrol=patrol(p,nil,now,false,patrolMode)
             end
             goal=s.patrol
-            if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 end
+            if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 or (s.ambushRushUntil or 0)>now or s.musicPhase>=4 end
         end
     end
     if not killer and not IsValid(enemy) and (s.seenUntil or 0)<=now then
@@ -255,6 +261,13 @@ function decide(p,s,now)
             s.localAt=now+1.5
         end
         s.way=s.localGoal
+    end
+    if fleeing and s.way and not escapeSegmentSafe(pos,s.way,s.lastSeen) then
+        s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.escapePlan=nil; s.portalSteer=nil; s.localPathPatch=nil
+        s.fleeTry=0; s.fleeAt=0; s.detour=nil; s.steer=nil
+        s.way=patrol(p,s.lastSeen,now,true)
+        if s.way and not escapeSegmentSafe(pos,s.way,s.lastSeen) then s.way=nil end
+        s.waypointDetail="escape: danger ahead"; s.waypointDetailUntil=now+1.5
     end
     if s.way then
         -- Do not overwrite the actual path node; use a separate steering target.
