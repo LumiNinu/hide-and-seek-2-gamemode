@@ -182,6 +182,7 @@ function killerSkills(p,s,enemy,d,now)
     local pos=p:GetPos()
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     local quiet=not d and (s.seenUntil or 0)<=now
+        and not s.doorPlan and not s.hop and not s.drop and not s.unstuck and not nearNarrowPortal(p,s)
     local frac=staminaFraction(p)
     local function input(name,key,delay,slot,event)
         return pillInput(p,s,pill,id,name,event or "PlayerButtonDown",key,now,delay,slot)
@@ -301,6 +302,10 @@ function killerSkills(p,s,enemy,d,now)
             end
         end
     elseif id=="Bendy_RedRawn" then
+        if p:GetNWInt("DisablePlayerMovement_gentoi_redrawn_stun",0)>now
+            or pill:GetNWInt("redrawn_abilityprvention",0)>now
+            or pill:GetNWInt("DisablePlayerMovement_gentoi_redrawn_stun",0)>now
+            or pill:GetNWBool("EnterPortal_redrawn",false) then return end
         local range=cvnum("hs2_bendy_pull_range",240)
         if d and d>meleeReach(p,enemy) and d<=range+96 and HS2_BendyGraspTargets
             and can("Bendy grasp",3) and pill:GetNWInt("Ability3_cooldown",0)<=now and aim() then
@@ -309,13 +314,20 @@ function killerSkills(p,s,enemy,d,now)
             local matrix=bone and puppet:GetBoneMatrix(bone)
             if matrix then
                 for _,target in ipairs(HS2_BendyGraspTargets(p,pill,matrix:GetTranslation(),range)) do
-                    if target==enemy then input("Bendy grasp",KEY_3,4,3); break end
+                    if target==enemy then
+                        confirmed("Bendy grasp",KEY_3,4,3,"PlayerButtonDown",function() return pill:GetNWInt("Ability3_cooldown",0) end)
+                        break
+                    end
                 end
             end
         elseif quiet and p:OnGround() and pill:GetNWInt("Ability2_cooldown",0)<=now
             and istable(pill.InkTable_cardboard) and separatedFrom(pill.InkTable_cardboard,pos,260)
             and can("Bendy cutout") and (not HS2_BendyCanPlace or HS2_BendyCanPlace(pill)) then
-            placed("Bendy cutout",14,KEY_2)
+            if confirmed("Bendy cutout",KEY_2,14,nil,"PlayerButtonDown",function() return pill:GetNWInt("Ability2_cooldown",0) end) then
+                -- The actual cutout is deployed by the animation event;
+                -- its cooldown confirms that placement started, not spawned.
+                s.pauseUntil=now+0.8
+            end
         elseif quiet and p:OnGround() and pill:GetNWInt("Ability1_cooldown",0)<=now
             and istable(pill.InkTable_portal) and #pill.InkTable_portal<10 and can("Bendy portal") then
             local eye=p:EyePos()
@@ -324,7 +336,11 @@ function killerSkills(p,s,enemy,d,now)
                 local tr=util.TraceLine({start=eye,endpos=eye+ang:Forward()*150,mask=MASK_SOLID,filter=filter(p)})
                 if tr.HitWorld and not tr.StartSolid and math.abs(tr.HitNormal.z)<0.5
                     and separatedFrom(pill.InkTable_portal,tr.HitPos,330) then
-                    p:SetEyeAngles(ang); placed("Bendy portal",18,KEY_1); break
+                    p:SetEyeAngles(ang)
+                    if confirmed("Bendy portal",KEY_1,18,nil,"PlayerButtonDown",function() return pill:GetNWInt("PortalCount",0) end) then
+                        s.pauseUntil=now+0.8
+                    end
+                    break
                 end
             end
         end
@@ -353,8 +369,8 @@ function killerSkills(p,s,enemy,d,now)
             -- fighting in melee or at an obstructed doorway.
             if not pill:GetNW2Bool("HoldingDownMenu_space_bon",false) and p:OnGround()
                 and not s.doorPlan and not nearNarrowPortal(p,s) and not s.hop and not s.drop
-                and (chase(220,650) and clearCharge(p,enemy) or quiet and not s.unstuck and cover(p,pos)>=2)
-                and can("Withered true form",1) then
+                and can("Withered true form",1)
+                and (chase(220,650) and clearCharge(p,enemy) or quiet and cover(p,pos)>=2) then
                 confirmed("Withered true form",KEY_1,8,1,"PlayerButtonDown",function() return pill:GetNWBool("FakePuppet_witheredbon_gentoi",false) end)
             end
         elseif IsValid(pill.Ragdollentity) and chase(0,150) then

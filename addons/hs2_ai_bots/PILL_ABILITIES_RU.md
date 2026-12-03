@@ -16,3 +16,5 @@
 - Bendy, Ao Oni, Michael Myers и survivor kits: существующие адаптеры сохранены; не заявлять завершённый аудит всех способностей. Bendy portal travel, Locust domain и Herobrine flight требуют отдельной реализации.
 
 Проверка: GMod с соответствующими персонажами, hs2_ai_visual 1, наблюдение за native effect confirmed / pack did not activate, сравнение со штатным HUD и cooldown, тест при stun/lock/LMS. Статические проверки не подтверждают работу в игре.
+
+Дополнение: Bendy (bendy/autorun/include/pill_redrawnbattleisland.lua) — учитывать redrawn_abilityprvention, DisablePlayerMovement_gentoi_redrawn_stun и EnterPortal_redrawn; подтверждать начало grasp/cutout по Ability3/2_cooldown и создание портала по PortalCount. Cutout создаётся позже анимацией. Поисковые способности и тихое размещение объектов не прерывают активный проход/прыжок/аварийный выход; выбор портала для телепорта пока не реализован.

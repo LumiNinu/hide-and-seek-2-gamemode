@@ -1,6 +1,7 @@
 -- V17: search abilities use native effects, never synthesize reveal flags.
 function revealDecision(p,s,enemy,reason,now)
-    if not abilities:GetBool() or now<(s.revealTry or 0) then return false end
+    if not abilities:GetBool() or now<(s.revealTry or 0)
+        or s.doorPlan or s.hop or s.drop or s.unstuck or nearNarrowPortal(p,s) then return false end
     local id=p:GetNWString("HS2_CharID","")
     if IsValid(enemy) and reason and reason~="LOS" then return false end -- already has a legitimate reveal
     if IsValid(enemy) and reason=="LOS" and p:GetPos():DistToSqr(enemy:GetPos())<850^2 then return false end
