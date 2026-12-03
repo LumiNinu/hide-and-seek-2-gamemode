@@ -28,8 +28,15 @@ end
 -- Match the server's HS2_LMS_WHPulse timer and initial StartLMS reveal.
 -- No net detours or changes to the gamemode. A missing/paused timer never grants vision.
 local lmsClock={}
+local exactLMS=setmetatable({}, {__mode="k"})
+hook.Add("HS2_AI_LMSReveal","HS2_StandaloneAI_ExactLMSReveal",function(listener,target,duration)
+    if not owned(listener) or not IsValid(target) or not isnumber(duration) then return end
+    exactLMS[listener]={target=target,untilTime=CurTime()+duration,round=HS2.RoundStartTime}
+    local s=states[listener]
+    if s then s.nextThink=0 end
+end)
 function updateLMSClock(now)
-    if not GetGlobalBool("HS2_LMS",false) then lmsClock={}; return end
+    if not GetGlobalBool("HS2_LMS",false) then lmsClock={}; if next(exactLMS) then exactLMS=setmetatable({}, {__mode="k"}) end; return end
     local left=timer.TimeLeft("HS2_LMS_WHPulse")
     if type(left)~="number" or left<0 then lmsClock={}; return end
     local interval=math.Clamp(cvnum("hs2_lms_wh_interval",10),2,120)
@@ -54,6 +61,12 @@ function lmsAura(p,v,now)
         if playing(k,TEAM_HS_KILLER) then count=count+1 end
     end
     if count>=2 then return "LMS double trouble" end
+    local actual=exactLMS[p]
+    if actual and actual.round==HS2.RoundStartTime then
+        if actual.target==v and now<actual.untilTime then return "LMS pulse" end
+        return nil
+    end
+    -- Compatibility for installations still using the older gamemode.
     local duration=math.Clamp(cvnum(killer and "hs2_lms_wh_pulse_killer" or "hs2_lms_wh_pulse_surv",killer and 5 or 3),1,30)
     if lmsClock.start and now>=lmsClock.start-0.05 and now-lmsClock.start<duration then return "LMS pulse" end
 end

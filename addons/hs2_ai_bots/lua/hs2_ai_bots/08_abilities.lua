@@ -655,8 +655,9 @@ end
 
 function skillDecision(p,s,enemy,d,now)
     if not abilities:GetBool() or now<(s.skillAt or 0) then return end
-    s.skillAt=now+0.65+math.Rand(0,0.2)
-    if p:Team()==TEAM_HS_KILLER then killerSkills(p,s,enemy,d,now); return end
+    local killer=p:Team()==TEAM_HS_KILLER
+    s.skillAt=now+(killer and 0.65 or (IsValid(enemy) and 0.23 or 0.65))+math.Rand(0,0.12)
+    if killer then killerSkills(p,s,enemy,d,now); return end
     if IsValid(enemy) and not sight(p,enemy) then
         -- A real WH may guide a turn, but attacks still require clear geometry.
         if auraReason(p,enemy,now) and lineOfSight(p,enemy) then

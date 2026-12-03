@@ -183,7 +183,8 @@ function inputTick(p,cmd)
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
     if not hop and not s.doorPlan and (s.aimUntil or 0)>now and IsValid(s.aimTarget) and inputSight(s.aimTarget) then
-        local aim=((s.inputSkillPoint or s.inputSeenCenter)-p:EyePos()):Angle()
+        local point=s.inputSkillPoint or s.inputSeenCenter
+        local aim=(point-p:EyePos()):Angle()
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
     if not hop and s.doorAim and IsValid(s.useTarget) then

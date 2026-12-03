@@ -2585,6 +2585,7 @@ function HS2.StartLMS(lastSurvivor, killer)
 		net.WriteColor(Color(255, 60, 60))
 		net.WriteFloat(whInterval)
 		net.Send(lastSurvivor)
+		hook.Run("HS2_AI_LMSReveal", lastSurvivor, killer, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30))
 	end
 
 	-- Зелёный WH: последний выживший -> все живые киллеры
@@ -2597,6 +2598,9 @@ function HS2.StartLMS(lastSurvivor, killer)
 		net.WriteColor(Color(255, 60, 190))
 		net.WriteFloat(whInterval)
 		net.Send(killersAlive)
+		for _, k in ipairs(killersAlive) do
+			hook.Run("HS2_AI_LMSReveal", k, lastSurvivor, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30))
+		end
 	end
 
 	-- Список аур энтитями (клиент хранит, лишний слой не рисует)
@@ -6067,6 +6071,7 @@ do
 				net.WriteColor(Color(255, 60, 190))
 				net.WriteFloat(interval)
 				net.Send(killers)
+				for _, k in ipairs(killers) do hook.Run("HS2_AI_LMSReveal", k, surv, kTime) end
 
 				net.Start("HS2_LMS_WH")
 				net.WriteEntity(killers[1])
@@ -6074,6 +6079,7 @@ do
 				net.WriteColor(Color(255, 60, 60))
 				net.WriteFloat(interval)
 				net.Send(surv)
+				hook.Run("HS2_AI_LMSReveal", surv, killers[1], sTime)
 			end
 		end
 

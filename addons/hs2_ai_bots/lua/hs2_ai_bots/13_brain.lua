@@ -49,7 +49,12 @@ function decide(p,s,now)
         if IsValid(enemy) then
             if killer then rememberEnemy(p,s,enemy,now) else s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
         end
-        if updateDoor(p,s,now) then return end
+        local d=s.doorPlan
+        local unsafe=not killer and s.lastSeen and (s.seenUntil or 0)>now and d.phase~="cross"
+            and d.cross and not escapeSegmentSafe(pos,d.cross,s.lastSeen)
+        if unsafe then
+            clearDoorPlan(s); s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.escapePlan=nil; s.fleeTry=0; s.fleeAt=0
+        elseif updateDoor(p,s,now) then return end
     end
     if killer and killerAmbush(p,s,enemy,now) then return end
     if not killer and IsValid(enemy) then s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
