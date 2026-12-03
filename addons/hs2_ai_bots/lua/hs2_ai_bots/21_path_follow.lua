@@ -372,7 +372,8 @@ function steerPortal(p,s,now)
         s.pathIndex=j+1; s.way=path[j+1]; s.steer=nil; s.portalSteer=nil
         s.detour=nil; s.detourUntil=0; s.nextThink=0
         s.waypointDetail="portal crossed"; s.waypointDetailUntil=now+2
-        return s.way~=nil
+        if not s.way then s.stop=true end
+        return true
     end
     if now>=(plan.checkAt or 0) then
         plan.checkAt=now+0.25
