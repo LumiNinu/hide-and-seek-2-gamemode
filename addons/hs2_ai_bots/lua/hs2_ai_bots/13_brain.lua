@@ -119,13 +119,18 @@ function decide(p,s,now)
         s.taskAt=nil
         if not goal and not killer and not lms and not forcedExplore(s,now) then goal=exploreDoor(p,s,now) end
         if not goal then
-            if (patrolExpired(p,s,now,oldWay) and (s.patrolTry or 0)<now) then
+            local patrolMode=killer and "hunt" or (style=="sneaky" and "hide" or nil)
+            if patrolExpired(p,s,now) and (s.patrolTry or 0)<now then
                 s.patrolTry=now+1.5
-                local nextPatrol=patrol(p,nil,now,false,killer and "hunt" or (style=="sneaky" and "hide" or nil))
+                local nextPatrol=takePatrolPreview(s,now) or patrol(p,nil,now,false,patrolMode)
                 if nextPatrol or patrolArrived(p,s,now) then s.patrol=nextPatrol end
                 rememberRoam(s,s.patrol,now)
                 s.patrolExtensions=0
                 s.patrolAt=now+(killer and math.Rand(16,25) or math.Rand(15,24))
+            elseif s.patrol and oldWay==s.patrol and (s.previewFor~=s.patrol or (s.previewUntil or 0)<now)
+                and approachingWaypoint(p,s.patrol,normalWaypointRadius()) then
+                s.previewFor=s.patrol; s.previewUntil=now+3
+                s.previewPatrol=patrol(p,nil,now,false,patrolMode)
             end
             goal=s.patrol
             if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 end

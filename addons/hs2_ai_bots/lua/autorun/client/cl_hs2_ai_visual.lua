@@ -47,7 +47,7 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
             for _,q in ipairs(r.path) do line(last,q,blue); cross(q,blue); last=q end
             if r.way then
                 line(p,r.way,green)
-                if r.radius>0 then circle(r.way,r.radius,green) end
+                if r.radius>0 then circle(r.way,r.radius,r.radius<=32 and purple or green) end
             end
             if r.heatRadius>0 then circle(p,r.heatRadius,Color(255,145,45,160)) end
             if r.goal then cross(r.goal,yellow); line(last,r.goal,yellow) end
@@ -58,7 +58,7 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
 end)
 hook.Add("HUDPaint","HS2_AI_VisualLabels",function()
     if not activeRows() then return end
-    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door  red: enemy memory  orange: heat footprint", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
+    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door/alignment  red: enemy memory  orange: heat footprint", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
     local eye=EyePos()
     for _,r in ipairs(rows) do
         local p=pos(r)

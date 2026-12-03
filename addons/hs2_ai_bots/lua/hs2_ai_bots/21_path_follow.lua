@@ -1,21 +1,30 @@
 -- V15: player-bot equivalent of goal tolerance and lookahead. No engine NextBot required.
-waypointRadius=CreateConVar("hs2_ai_waypoint_radius","44",FCVAR_ARCHIVE,"Navigation arrival radius only",24,64)
+local waypointRadius=CreateConVar("hs2_ai_waypoint_radius","72",FCVAR_ARCHIVE,"Navigation arrival radius only",64,128)
+
+function normalWaypointRadius()
+    return math.Clamp(waypointRadius:GetFloat(),64,128)
+end
+
+function inWaypointCircle(pos,q,radius)
+    local x,y=q.x-pos.x,q.y-pos.y
+    return x*x+y*y<=radius*radius
+end
 roamSprintEnabled=CreateConVar("hs2_ai_survivor_roam_sprint","1",FCVAR_ARCHIVE,"Short reserve-aware survivor roaming runs",0,1)
 function navReached(p,q,radius)
     if not q then return false end
-    local delta=q-p:GetPos()
-    return math.abs(delta.z)<=math.Clamp(p:GetStepSize()+3,12,24) and delta:Length2D()<=(radius or waypointRadius:GetFloat())
+    local pos=p:GetPos()
+    return math.abs(q.z-pos.z)<=math.Clamp(p:GetStepSize()+3,12,24) and inWaypointCircle(pos,q,radius or normalWaypointRadius())
 end
 -- Request the next decision before braking at the end of the current segment.
-function approachingWaypoint(p,q)
+function approachingWaypoint(p,q,radius)
     local delta=q-p:GetPos()
     if math.abs(delta.z)>p:GetStepSize()+3 then return false end
     delta.z=0
     local distance=delta:Length2D()
-    if distance>128 then return false end
+    if distance>200 then return false end
     local velocity=p:GetVelocity()
     local speed=velocity:Length2D()
-    return speed>=80 and distance<=28+speed*0.20 and velocity:Dot(delta)>speed*distance*0.5
+    return speed>=80 and distance<=(radius or 28)+math.min(100,speed*0.22) and velocity:Dot(delta)>speed*distance*0.5
 end
 -- Lookahead is deliberately limited to flat/step-height segments, and never ignores a solid door.
 function navShortcut(p,q)
@@ -31,8 +40,8 @@ local waypointProps={
 }
 
 local function arrivalAt(p,from,q,radius,strict,allowProp)
-    local dx,dy,dz=q.x-from.x,q.y-from.y,q.z-from.z
-    if dx*dx+dy*dy>radius*radius then return false end
+    if not inWaypointCircle(from,q,radius) then return false end
+    local dz=q.z-from.z
 
     local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
     if strict then
@@ -48,13 +57,26 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
         sample.start=from+height; sample.endpos=q+height
     elseif allowProp and p:OnGround() and dz>0 and dz<=maxs.z+math.min(p:GetStepSize(),8) then
         sample.start=q+Vector(0,0,8); sample.endpos=q-Vector(0,0,10)
-        local surface=util.TraceLine(sample)
+        -- Give thin rails a footprint. The exact NAV point can sit a few units off the top.
+        sample.mins=Vector(-6,-6,0); sample.maxs=Vector(6,6,2)
+        local surface=util.TraceHull(sample)
         if not surface.Hit or surface.StartSolid or surface.HitNormal.z<0.7 then return false end
         local ent=surface.Entity
         local prop=surface.HitWorld and (surface.HitBox or 0)>0
             or (IsValid(ent) and waypointProps[ent:GetClass()])
-        if not prop then return false end
-        -- Sight along the tabletop still has to be clear from the side the bot is on.
+        if not prop then
+            -- A thin brush rail can be part of the BSP. Both sides need floor at our height.
+            if not surface.HitWorld then return false end
+            local dir=q-from; dir.z=0
+            if dir:Length2D()<8 then return false end
+            local offset=dir:GetNormalized()*22
+            for _,side in ipairs({q-offset,q+offset}) do
+                local floor=util.TraceLine({start=side+Vector(0,0,10),endpos=Vector(side.x,side.y,from.z-10),
+                    mask=MASK_PLAYERSOLID,filter=sample.filter})
+                if not floor.Hit or floor.StartSolid or floor.HitNormal.z<0.7 or math.abs(floor.HitPos.z-from.z)>10 then return false end
+            end
+        end
+        -- A wall or a closed door still blocks an elevated point.
         sample.endpos=surface.HitPos+Vector(0,0,4)
         sample.start=Vector(from.x,from.y,sample.endpos.z)
     else
@@ -80,13 +102,13 @@ function patrolArrived(p,s,now)
     if s.path and s.path.tight and s.path.tight[s.pathIndex or 1] then return false end
     local pos=p:GetPos(); local prev=s.patrolSampleGoal==q and now-(s.patrolSampleAt or 0)<0.6 and s.patrolSample or nil
     s.patrolSampleGoal=q; s.patrolSample=pos; s.patrolSampleAt=now
-    return sweptArrival(p,q,prev,waypointRadius:GetFloat(),false,not heatCombat(p,s,now))
+    return sweptArrival(p,q,prev,normalWaypointRadius(),false,not heatCombat(p,s,now))
 end
 -- V20: doorway alignment points must really be reached, otherwise the next
 -- segment starts 44 units off-axis and clips the jamb.
 function pointRadius(path,i)
     if path and path.tight and path.tight[i] then return alignRadius:GetFloat() end
-    return waypointRadius:GetFloat()
+    return normalWaypointRadius()
 end
 function nearNarrowPortal(p,s)
     local path,i=s.path,s.pathIndex
@@ -118,36 +140,38 @@ function followPath(p,s,now)
     local pos=p:GetPos()
     local previous=s.followSamplePath==path and now-(s.followSampleAt or 0)<0.6 and s.followSample or nil
     s.followSamplePath=path; s.followSample=pos; s.followSampleAt=now
-    -- Consume a reached point even if the following turn is not yet visible.
-    -- But don't mark a point on the other side of a wall as visited.
+    local duck=false
+    local function safeNext(q)
+        if p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now and not escapeSegmentSafe(pos,q,s.lastSeen) then return false end
+        return navShortcut(p,q)
+    end
     for _=1,3 do
         local q=path[index]
         if not q then break end
         local strict=path.tight and path.tight[index]
         local radius=pointRadius(path,index)
-        local elevated=not strict and q.z-pos.z>p:GetStepSize()+3 and not heatCombat(p,s,now)
-        local allowProp=elevated and index==#path and q==s.patrol and s.goal==s.patrol
-        local onward
-        if elevated and index<#path and (q-pos):Length2D()<=radius and sweptArrival(p,q,previous,radius,false,true) then
-            -- A route may have both a NAV portal and a center on the same table.
-            -- Skip these points only when a clear onward segment stays at our level.
-            for j=index+1,math.min(index+3,#path) do
-                local nextPoint=path[j]
-                if path.tight and path.tight[j] then break end
-                local clear,crouch=navShortcut(p,nextPoint)
-                if clear then
-                    onward=j
-                    if crouch then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
-                    break
+        local propGoal=not strict and index==#path and q==s.patrol and s.goal==s.patrol and not heatCombat(p,s,now)
+        if sweptArrival(p,q,previous,radius,strict,propGoal) then
+            index=index+1
+        elseif not strict and inWaypointCircle(pos,q,radius) then
+            -- Fit through the corridor, even when a NAV sample is on a rail or embedded in a prop.
+            local nextIndex
+            local toPoint=q-pos; toPoint.z=0
+            for j=index+1,math.min(index+4,#path) do
+                local candidate=path[j]
+                local toNext=candidate-pos; toNext.z=0
+                if toPoint:Length2D()<8 or toPoint:Dot(toNext)>=0 then
+                    local clear,crouch=safeNext(candidate)
+                    if clear then nextIndex=j; duck=crouch; break end
                 end
-                if nextPoint.z-pos.z<=p:GetStepSize()+3 or not sweptArrival(p,nextPoint,previous,pointRadius(path,j),false,true) then break end
+                if (path.tight and path.tight[j]) or not inWaypointCircle(pos,candidate,normalWaypointRadius()+16) then break end
             end
+            if not nextIndex then break end
+            index=nextIndex
+        else
+            break
         end
-        if onward then index=onward
-        elseif sweptArrival(p,q,previous,radius,strict,allowProp) then index=index+1
-        else break end
     end
-    local duck=false
     local probe=now>=(s.followLookAt or 0)
     if probe then s.followLookAt=now+0.25 end
     -- Skip at most two near nodes, only when we can physically reach the later node.
@@ -158,8 +182,7 @@ function followPath(p,s,now)
         if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
         local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
         if a:Dot(b)<0 and a:Length2D()>12 then break end
-        if p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now and not escapeSegmentSafe(pos,nextQ,s.lastSeen) then break end
-        local ok,crouch=navShortcut(p,nextQ)
+        local ok,crouch=safeNext(nextQ)
         if not ok then break end
         index=index+1; duck=crouch
     end
@@ -205,11 +228,11 @@ function reverseElevation(p,s,q,now)
 end
 function roamingSprint(p,s,goal,now)
     if not roamSprintEnabled:GetBool() or not goal or s.taskAt or s.ritualGoal or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now or s.doorPlan then return false end
-    if (goal-p:GetPos()):Length2D()<190 or (s.duckUntil or 0)>now or (s.stairUntil or 0)>now then s.roamRunUntil=0; return false end
+    if (s.duckUntil or 0)>now or (s.stairUntil or 0)>now then s.roamRunUntil=0; return false end
     local f=staminaFraction(p)
     if f<=0.65 then s.roamRunUntil=0; s.roamRunNext=math.max(s.roamRunNext or 0,now+3); return false end
     if (s.roamRunUntil or 0)>now then return true end
-    if f<0.82 or now<(s.roamRunNext or 0) then return false end
+    if f<0.82 or now<(s.roamRunNext or 0) or (goal-p:GetPos()):Length2D()<190 then return false end
     local style=personality(p)
     local dur=style=="scout" and math.Rand(1.7,2.4) or style=="sneaky" and math.Rand(0.7,1.1) or math.Rand(1.1,1.8)
     s.roamRunUntil=now+dur; s.roamRunNext=s.roamRunUntil+math.Rand(4,8)

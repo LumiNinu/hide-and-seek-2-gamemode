@@ -47,11 +47,37 @@ function explorationWatch(p,s,now)
     s.idleOrigin=pos; s.idleSince=now; s.sectorOrigin=pos; s.sectorSince=now
 end
 function forcedExplore(s,now) return (s.forceExploreUntil or 0)>now end
+function takePatrolPreview(s,now)
+    local nextGoal
+    if s.previewFor==s.patrol and now<=(s.previewUntil or 0) then nextGoal=s.previewPatrol end
+    s.previewFor=nil; s.previewPatrol=nil; s.previewUntil=nil
+    return nextGoal
+end
+
+function finishPatrol(p,s,now)
+    local nextGoal=takePatrolPreview(s,now)
+    s.patrol=nextGoal; s.goal=nextGoal; s.patrolAt=nextGoal and now+20 or 0; s.patrolTry=0
+    s.patrolExtensions=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
+    s.way=nil; s.steer=nil; s.detour=nil; s.detourUntil=0; s.nextThink=0
+    if not nextGoal then return end
+    rememberRoam(s,nextGoal,now)
+    local pos=p:GetPos()
+    local delta=nextGoal-pos; delta.z=0
+    local lead=nextGoal
+    if delta:Length2D()>120 then lead=groundPoint(p,pos+delta:GetNormalized()*120) end
+    if lead then
+        local clear,duck=navShortcut(p,lead)
+        if clear then
+            s.way=lead; s.stop=false
+            if duck then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
+        end
+    end
+end
+
 -- A long exploration route should not expire simply because it takes time to walk.
-function patrolExpired(p,s,now,oldWay)
+function patrolExpired(p,s,now)
     if not s.patrol then return true end
     if patrolArrived(p,s,now) then return true end
-    if oldWay==s.patrol and approachingWaypoint(p,s.patrol) and navShortcut(p,s.patrol) then return true end
     if (s.patrolAt or 0)>now then return false end
     if s.path and s.pathGoal and s.pathGoal:DistToSqr(s.patrol)<140^2 and s.path[s.pathIndex or 1]
         and not s.stop and p:GetVelocity():Length2D()>35 and (s.patrolExtensions or 0)<2 then

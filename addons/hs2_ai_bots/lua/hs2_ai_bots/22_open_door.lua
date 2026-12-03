@@ -1,9 +1,16 @@
 -- V15: an open door leaf is a physical obstacle, not a +use target.
 -- Pick a forward route endpoint and at most one side waypoint. A chosen side
 -- stays locked until reached or failure, just like a local path segment.
+function doorHullTrace(p,a,b,duck)
+    local mins,maxs=hullFor(p,duck)
+    local lift=Vector(0,0,2)
+    return util.TraceHull({start=a+lift,endpos=b+lift,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=filter(p)})
+end
+
 function doorSegment(p,a,b,duck)
     if math.abs(b.z-a.z)>p:GetStepSize()+3 or (b-a):Length2D()>240 then return false end
-    if blocked(passage(p,a,b,duck)) then return false end
+    local tr=doorHullTrace(p,a,b,duck)
+    if blocked(tr) and (isDoor(tr.Entity) or a~=p:GetPos() or not stepWay(p,b,duck)) then return false end
     local f=filter(p)
     local n=math.Clamp(math.ceil((b-a):Length2D()/72),1,3)
     for i=1,n do

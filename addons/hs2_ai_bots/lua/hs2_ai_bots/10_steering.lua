@@ -70,10 +70,14 @@ function navigateLocal(p,s,now)
     dir:Normalize()
     local look=pos+dir*math.min(len,math.Clamp(p:GetVelocity():Length2D()*0.22+42,42,110))
     look.z=pos.z+math.Clamp((dest.z-pos.z)*(look-pos):Length2D()/len,-60,60)
-    local tr=passage(p,pos,look,false,s.attack and s.enemy or nil,doorAlign:GetBool() and 3 or 0)
+    local target=s.attack and s.enemy or nil
+    local tr=passage(p,pos,look,false,target)
+    if blocked(tr) and not isDoor(tr.Entity) and doorAlign:GetBool() and not nearNarrowPortal(p,s) then
+        local forgiving=passage(p,pos,look,false,target,3)
+        if not blocked(forgiving) then tr=forgiving end
+    end
     local a=nearest(pos); local nextArea=nearest(s.way)
     local crouchNav=navAttr(a,NAV_MESH_CROUCH or 1) or (len<105 and navAttr(nextArea,NAV_MESH_CROUCH or 1))
-    local target=s.attack and s.enemy or nil
     local stairs=math.abs(dest.z-pos.z)>5
     local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not freeSpot(p,pos)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then
@@ -124,7 +128,20 @@ function navigateLocal(p,s,now)
         updateDoor(p,s,now)
         return
     end
-    if not isDoor(tr.Entity) and beginHop(p,s,dest,now) then return end
+    local path,index=s.path,s.pathIndex
+    local waypoint=s.way==s.patrol or (path and index and s.way==path[index] and not (path.tight and path.tight[index]))
+    local radius=normalWaypointRadius()
+    if waypoint and dest==s.way and len>radius and len<=radius+90 then
+        local edge=groundPoint(p,pos+dir*(len-radius+6))
+        if edge then
+            local clear,duck=navShortcut(p,edge)
+            if clear then
+                s.steer=edge; s.duck=duck
+                return
+            end
+        end
+    end
+    if beginHop(p,s,dest,now) then return end
     if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then
         s.steer=s.detour; s.duck=not clearWay(p,s.detour); return
     end

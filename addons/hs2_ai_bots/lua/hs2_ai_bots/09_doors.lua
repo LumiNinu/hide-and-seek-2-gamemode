@@ -168,11 +168,45 @@ function doorMove(p,s,point,run)
         if canDuck(p) and blocked(passage(p,p:GetPos(),q,false)) and not blocked(passage(p,p:GetPos(),q,true)) then s.duck=true; s.duckUntil=CurTime()+1.4 end
     end
 end
+function alignDoorEntry(p,s,d)
+    local entry=d.alignEntry
+    if not entry or d.aligned or d.directTried then return false end
+    local pos=p:GetPos()
+    if (pos-entry):Dot(d.dir)<36 and not navReached(p,entry,alignRadius:GetFloat()) then
+        local clear,duck=doorSegmentMode(p,pos,entry)
+        if clear then
+            s.doorPhase="align door"; doorMove(p,s,entry,false)
+            if duck then s.duck=true; s.duckUntil=CurTime()+0.65 end
+            return true
+        end
+    end
+    d.aligned=true
+    return false
+end
+
 function doorWait(s,phase)
     s.stop=true; s.sprint=false; s.attack=false; s.doorPhase=phase
 end
+local function doorPortal(s,hit,dir)
+    local path,index=s.path,s.pathIndex
+    if not path or not path.tight or not index then return end
+    for i=math.max(1,index-2),math.min(#path-1,index+2) do
+        if path.tight[i]=="pre" and path.tight[i+1]=="post" then
+            local before,after=path[i],path[i+1]
+            local middle=(before+after)*0.5
+            local axis=after-before; axis.z=0
+            if middle:DistToSqr(hit)<=72^2 and axis:Length2D()>1 then
+                axis:Normalize()
+                if axis:Dot(dir)>0.1 then return before,after,axis end
+            end
+        end
+    end
+end
+
 function beginDoor(p,s,e,dir,hit,now)
     local pos=p:GetPos()
+    local before,after,axis=doorPortal(s,hit,dir)
+    dir=axis or dir
     local dist=math.Clamp(pos:Distance(hit)+110,120,240)
     local cross=groundPoint(p,pos+dir*dist) or pos+dir*dist
     local f=filter(p); f[#f+1]=e
@@ -183,7 +217,9 @@ function beginDoor(p,s,e,dir,hit,now)
         local safe=math.max(0,dist*test.Fraction-8)
         if safe>pos:Distance(hit)+24 then cross=groundPoint(p,pos+dir*safe) or pos+dir*safe end
     end
-    s.doorPlan={ent=e,entry=pos,cross=cross,dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
+    local bodyRadius=math.max(math.abs(mn.x),math.abs(mn.y),mx.x,mx.y)
+    if after and (after-hit):Dot(dir)>bodyRadius+8 then cross=after end
+    s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,alignEntry=before,dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
     s.door=e; s.doorSince=now; s.doorDetail="checking gate/door"
     -- Preserve the main route: doorway movement is temporary steering, not a new destination.
     s.doorPlan.route=s.path; s.doorPlan.routeIndex=s.pathIndex
@@ -227,13 +263,14 @@ function updateDoor(p,s,now)
         if IsValid(e) then s.badDoors=s.badDoors or {}; s.badDoors[e]=now+12 end
         clearDoorPlan(s); failRoute(p,s,now); return false
     end
+    if d.phase=="cross" and brushGate(e) and recheckDoorCross(p,s,d,now) then return true end
     if not IsValid(e) or (not brushGate(e) and (d.phase=="cross" or doorOpen(e))) then
         d.phase="cross"
         return crossDoor(p,s,d,now)
     end
     local origin=IsValid(d.button) and d.entry or pos
-    local across=passage(p,origin,d.cross,false)
-    local pass=not blocked(across) or (canDuck(p) and not blocked(passage(p,origin,d.cross,true)))
+    local across=doorHullTrace(p,origin,d.cross,false)
+    local pass=not blocked(across) or (canDuck(p) and not blocked(doorHullTrace(p,origin,d.cross,true)))
     if pass and (not IsValid(d.button) or d.usedAt) then
         d.phase="cross"; d.button=nil; return crossDoor(p,s,d,now)
     end
@@ -279,14 +316,11 @@ function updateDoor(p,s,now)
         elseif brushGate(e) then s.doorDetail="no linked/visible button" end
     end
     local target=IsValid(d.button) and d.button or e
+    if target==e and alignDoorEntry(p,s,d) then return true end
     local point=usePoint(p,target,target==e and d.hit or nil,d.attempt or 0)
     if point and (target~=e or (not nearTask(p) and not doorLocked(e) and not d.directTried)) then
         if p:EyePos():DistToSqr(point)<78^2 or p:GetUseEntity()==target then
             s.doorAim=point; s.useTarget=target; doorWait(s,target==e and "use door" or "use button")
-            if target==e and p:Team()==TEAM_HS_KILLER and (IsValid(s.enemy) or (s.seenUntil or 0)>now) then
-                -- Approach and press E in the same move, rather than brake before the handle.
-                s.way=d.cross; s.steer=d.cross; s.stop=false
-            end
             if personality(p)=="sneaky" and not s.danger and canDuck(p) then s.duck=true end
             return true
         end
@@ -371,16 +405,19 @@ end
 function fastDoorCross(p,s,now)
     local d=s.doorPlan
     if not d or s.unstuck or d.phase=="ram_back" or d.phase=="ram_run" or s.doorPhase=="approach button" or (IsValid(d.button) and d.phase~="cross" and not d.usedAt) or now<(d.fastProbeAt or 0) then return end
-    d.fastProbeAt=now+0.18
+    d.fastProbeAt=now+0.12
     if d.phase=="cross" then
+        if recheckDoorCross(p,s,d,now) then return end
         -- Do not overwrite the committed steering point every input tick.
-        if d.openPlan then
+        if s.doorPhase=="align door" and navReached(p,d.alignEntry,alignRadius:GetFloat()) then
+            crossDoor(p,s,d,now)
+        elseif d.openPlan then
             -- Local plan may advance from side waypoint without a full brain update.
             if navReached(p,d.openPlan.points[d.openPlan.index],20) then followOpenDoor(p,s,d,now) end
         elseif crossingDone(p,d) then finishDoorCross(p,s,d,now) end
         return
     end
-    if not IsValid(d.ent) or (doorOpen(d.ent) and not brushGate(d.ent)) or (not blocked(passage(p,p:GetPos(),d.cross,false))) then
+    if not IsValid(d.ent) or (doorOpen(d.ent) and not brushGate(d.ent)) or not blocked(doorHullTrace(p,p:GetPos(),d.cross,false)) then
         d.phase="cross"; crossDoor(p,s,d,now)
     end
 end

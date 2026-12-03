@@ -155,7 +155,7 @@ concommand.Add("hs2_ai_debug",function(p)
             if s.doorPlan then tell(p,"  door phase: "..tostring(s.doorPhase).." | target: "..(IsValid(s.useTarget) and s.useTarget:GetClass() or "none").." | ram: "..tostring(s.doorRam).." | elapsed: "..string.format("%.1f",CurTime()-s.doorPlan.started)) end
             if s.doorDetail or s.jumpDetail then tell(p,"  door detail: "..tostring(s.doorDetail).." | jump detail: "..tostring(s.jumpDetail)) end
             if s.doorPlan and s.doorPlan.openPlan then local o=s.doorPlan.openPlan; tell(p,"  open bypass: "..o.index.."/"..#o.points.." | exit: "..tostring(o.goal)) end
-            tell(p,"  waypoint radius: "..waypointRadius:GetFloat().." | roam run: "..string.format("%.1fs",math.max(0,(s.roamRunUntil or 0)-CurTime())))
+            tell(p,"  waypoint radius: "..normalWaypointRadius().." | roam run: "..string.format("%.1fs",math.max(0,(s.roamRunUntil or 0)-CurTime())))
             if s.lastUnstuck then tell(p,"  unstuck: "..s.lastUnstuck.." | cooldown: "..string.format("%.1fs",math.max(0,(s.nextUnstuckTeleport or 0)-CurTime()))) end
             if s.revealStatus then tell(p,"  reveal: "..s.revealStatus) end
             if s.escapeInfo then tell(p,"  "..s.escapeInfo) end

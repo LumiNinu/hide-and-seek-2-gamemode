@@ -14,7 +14,7 @@ function finishDoorCross(p,s,d,now)
         for _=1,3 do
             local q,nextQ=path[idx],path[idx+1]
             if not q then break end
-            if navReached(p,q) and navShortcut(p,q) then idx=idx+1
+            if navReached(p,q,pointRadius(path,idx)) and navShortcut(p,q) then idx=idx+1
             elseif nextQ and (q-pos):Length2D()<110 and (q-pos):Dot(d.dir)<8 and navShortcut(p,nextQ) then idx=idx+1
             else break end
         end
@@ -33,8 +33,31 @@ function finishDoorCross(p,s,d,now)
     end
     s.nextThink=0
 end
+function recheckDoorCross(p,s,d,now)
+    local door=d.ent
+    if not IsValid(door) or (doorOpen(door) and not doorMoving(door)) then return false end
+    local pos=p:GetPos()
+    local tr=doorHullTrace(p,pos,d.cross,false)
+    if tr.Entity~=door or (canDuck(p) and not blocked(doorHullTrace(p,pos,d.cross,true))) then return false end
+
+    d.phase="approach"; d.cross=d.originalCross or d.cross
+    d.openPlan=nil; d.crossSteer=nil; d.crossCommitted=nil; d.crossSide=nil
+    d.openProbeAt=nil; d.crossScanAt=nil; d.shortExitChecked=nil
+    d.directTried=nil; d.directGoal=nil; d.directGoalTried=nil; d.aligned=nil
+    d.usedAt=nil; d.usedTarget=nil; d.aimTarget=nil; d.touchTried=nil; d.touchUntil=nil
+    d.path=nil; d.nextUse=now+0.2
+    d.forwardAt=now; d.bestProgress=nil; d.progressAt=nil; d.progressPos=nil
+    s.way=nil; s.steer=nil; s.doorAim=nil; s.useTarget=nil; s.doorRam=false
+    s.doorDetail="door closed across route"
+    doorWait(s,doorMoving(door) and "waiting for leaf" or "realigning to reopen")
+    s.nextThink=0
+    return true
+end
+
 function crossDoor(p,s,d,now)
     local pos=p:GetPos(); local e=d.ent
+    if recheckDoorCross(p,s,d,now) then return true end
+    if not d.crossCommitted and alignDoorEntry(p,s,d) then return true end
     if d.openPlan or (IsValid(e) and doorOpen(e)) then
         local result=followOpenDoor(p,s,d,now)
         if result~=nil then return result end
@@ -43,9 +66,7 @@ function crossDoor(p,s,d,now)
     s.doorPhase="cross"; s.doorAim=nil; s.useTarget=nil; s.doorRam=false
     local function usable(q)
         if not q or (q-pos):Dot(d.dir)<-5 then return false end
-        local stand=clearWay(p,q)
-        local duck=not stand and canDuck(p) and clearWay(p,q,nil,true)
-        return stand or duck,duck
+        return doorSegmentMode(p,pos,q)
     end
     local function move(q,duck)
         s.way=q; s.steer=q; s.stop=false; s.duck=duck or false
@@ -80,14 +101,6 @@ function crossDoor(p,s,d,now)
     end
     local ok,duck=usable(d.cross)
     if ok then d.crossCommitted=true; return move(d.cross,duck) end
-    -- A closed door again: resume interaction, but never toggle an open leaf.
-    if IsValid(e) and not doorOpen(e) and not doorMoving(e) then
-        local tr=passage(p,pos,d.cross,false)
-        if tr.Entity==e and not d.crossCommitted and not (canDuck(p) and not blocked(passage(p,pos,d.cross,true))) then
-            d.phase="approach"; d.usedAt=nil; d.directTried=false; d.nextUse=now+0.3
-            s.stop=true; s.way=d.cross; s.moveIntent=now+1.3; return true
-        end
-    end
     -- The open leaf or the next wall can intersect the original ray. Find a
     -- short forward/lateral waypoint, retaining the original crossing plane.
     if now>=(d.crossScanAt or 0) then

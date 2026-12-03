@@ -47,7 +47,7 @@ local function writePoint(q)
     net.WriteBool(isvector(q))
     if isvector(q) then net.WriteVector(q) end
 end
-timer.Create("HS2_AI_VisualV19",0.35,0,function()
+timer.Create("HS2_AI_VisualV19",0.18,0,function()
     local recipients={}
     for p in pairs(subscribers) do
         if IsValid(p) and p:IsAdmin() then recipients[#recipients+1]=p else subscribers[p]=nil end
@@ -72,13 +72,13 @@ timer.Create("HS2_AI_VisualV19",0.35,0,function()
         net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
         net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
         local radius=0
-        if s.way and not s.doorPlan and not s.hop and not s.drop and not s.unstuck then
+        if s.way and not s.doorPlan and not (s.hop and s.hop.started) and not s.drop and not s.unstuck then
             local path,i=s.path,s.pathIndex
-            radius=path and i and s.way==path[i] and pointRadius(path,i) or waypointRadius:GetFloat()
+            radius=path and i and s.way==path[i] and pointRadius(path,i) or normalWaypointRadius()
         end
         net.WriteFloat(radius)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
-        writePoint(s.goal); writePoint(s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal) or (radius>0 and s.way) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
+        writePoint(s.goal); writePoint((radius>0 and s.way) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
         if s.path then for i=first,math.min(#s.path,first+11) do path[#path+1]=s.path[i] end end
         net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end

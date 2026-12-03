@@ -44,34 +44,50 @@ function inputTick(p,cmd)
             end
         end
     end
-    local following=not hop and not drop and not s.stop and not s.doorPlan and not s.unstuck and s.way
+    local following=(not hop or not hop.started) and not drop and not s.doorPlan and not s.unstuck and s.way
     if following then
         local path,index=s.path,s.pathIndex
         local onPath=path and index and s.way==path[index]
         if onPath then
-            -- Run the cheap radius test on input. Keep throttling hull traces if a node is blocked.
-            local retry=s.advanceProbeWay~=s.way or now>=(s.advanceProbeAt or 0)
-            local inCircle=retry and (s.way-pos):Length2D()<=pointRadius(path,index)
-            if now>=(s.advanceAt or 0) or inCircle then
-                local oldWay=s.way
-                s.advanceAt=now+0.10
-                s.advanceProbeAt=now+0.07; s.advanceProbeWay=oldWay
+            local inCircle=inWaypointCircle(pos,s.way,pointRadius(path,index))
+            local entered=inCircle and (not s.advanceInside or s.advancePath~=path or s.advanceIndex~=index)
+            s.advanceInside=inCircle; s.advancePath=path; s.advanceIndex=index
+            if entered or now>=(s.advanceAt or 0) then
+                s.advanceAt=now+0.09
                 followPath(p,s,now)
-                if oldWay~=s.way then s.steer=nil end
-                if not s.way then s.nextThink=0 end
+                if s.pathIndex~=index then
+                    s.steer=nil; s.detour=nil; s.detourUntil=0
+                    if hop or s.stop then
+                        local clear,duck
+                        if s.way then clear,duck=navShortcut(p,s.way) end
+                        s.stop=not clear
+                        if duck then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
+                        if hop then s.hop=nil; hop=nil; s.nextJump=now end
+                    end
+                    if not s.stop and s.way and inWaypointCircle(pos,s.way,110) then
+                        local tr=passage(p,pos,s.way,false)
+                        if isDoor(tr.Entity) and (not canDuck(p) or blocked(passage(p,pos,s.way,true))) then s.stop=true end
+                    end
+                    if s.stop or not s.way then s.nextThink=0 end
+                end
             end
         end
         if s.way and (not s.steer or s.steer==s.way) and s.earlyThinkWay~=s.way
             and (not onPath or (s.pathIndex==#path and not (path.tight and path.tight[s.pathIndex])))
-            and approachingWaypoint(p,s.way) then
+            and approachingWaypoint(p,s.way,normalWaypointRadius()) then
             s.earlyThinkWay=s.way
             s.nextThink=0
         end
     end
-    if following and s.patrol and s.goal==s.patrol and not heatCombat(p,s,now) and now>=(s.patrolProbeAt or 0) then
-        s.patrolProbeAt=now+0.07
-        if patrolArrived(p,s,now) then
-            s.patrol=nil; s.patrolAt=0; s.patrolTry=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil; s.nextThink=0
+    if following and s.patrol and s.goal==s.patrol and not heatCombat(p,s,now) then
+        local inside=inWaypointCircle(pos,s.patrol,normalWaypointRadius())
+        local entered=inside and (not s.patrolInside or s.patrolProbeGoal~=s.patrol)
+        s.patrolInside=inside; s.patrolProbeGoal=s.patrol
+        if (entered or now>=(s.patrolProbeAt or 0)) and patrolArrived(p,s,now) then
+            finishPatrol(p,s,now)
+            if hop then s.hop=nil; hop=nil; s.nextJump=now end
+        elseif entered or now>=(s.patrolProbeAt or 0) then
+            s.patrolProbeAt=now+0.09
         end
     end
     if not hop and not drop and s.doorPlan then fastDoorCross(p,s,now) end
@@ -136,8 +152,17 @@ function inputTick(p,cmd)
         local aim=(s.doorAim-p:EyePos()):Angle()
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
+    local doorway=s.doorPlan and (s.doorPhase=="cross" or s.doorPhase=="align door") and not s.doorAim
+    if doorway and delta:Length2D()>8 then
+        local yaw=delta:Angle().y
+        if math.abs(math.AngleDifference(yaw,ang.y))<=12 then
+            ang=Angle(0,yaw,0)
+        else
+            delta=Vector(0,0,0)
+        end
+    end
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
-    local sprint=s.sprint and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
+    local sprint=not doorway and s.sprint and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
     local duck=not s.doorRam and canDuck(p) and (s.duck or (s.duckUntil or 0)>now or (not hop and personality(p)=="sneaky" and (s.hideUntil or 0)>now))
     if drop then duck=drop.duck and canDuck(p) end
     if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
@@ -156,6 +181,7 @@ function inputTick(p,cmd)
             if threshold>0 then speed=math.min(speed,threshold*0.80) end
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
+        if doorway then speed=math.min(speed,170,math.max(45,delta:Length2D()*7)) end
         if not s.doorRam and not hop then
             local path,index=s.path,s.pathIndex
             local nextPoint=path and index and s.way==path[index] and (not s.steer or s.steer==s.way) and not s.doorPlan and path[index+1]
