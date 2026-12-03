@@ -28,8 +28,9 @@ function inputTick(p,cmd)
             if (hop.airborne and p:OnGround()) or (not hop.airborne and now-hop.started>0.30) then
                 if hop.airborne and p:OnGround() then
                     local progress=(pos-hop.origin):Dot(hop.dir)
-                    if progress>=(hop.minProgress or math.min(32,(hop.goal-hop.origin):Length2D()*0.55)) or (pos:DistToSqr(hop.goal)<24^2 and progress>12) then
-                        s.jumpDetail="landed"; rememberLanding(p,s,hop,now)
+                    local topLanded=hop.onTop and math.abs(pos.z-hop.goal.z)<=12 and (pos-hop.goal):Length2D()<=24
+                    if topLanded or progress>=(hop.minProgress or math.min(32,(hop.goal-hop.origin):Length2D()*0.55)) or (pos:DistToSqr(hop.goal)<24^2 and progress>12) then
+                        s.jumpDetail="landed"; s.nextJump=now+0.45; rememberLanding(p,s,hop,now)
                         if s.path then followPath(p,s,now); s.steer=nil end
                     else
                         s.jumpDetail="short jump / blocked"; s.nextJump=now+1.2
@@ -199,7 +200,7 @@ function inputTick(p,cmd)
             if threshold>0 then speed=math.min(speed,threshold*0.80) end
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
-        if hop and hop.short then speed=math.min(speed,math.max(45,delta:Length2D()*4)) end
+        if hop and hop.short then speed=math.min(speed,math.max(45,delta:Length2D()*4),hop.onTop and 125 or 165) end
         if doorway then speed=math.min(speed,170,math.max(45,delta:Length2D()*7)) end
         if not s.doorRam and not hop then
             local path,index=s.path,s.pathIndex

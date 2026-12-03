@@ -195,6 +195,12 @@ function updateRecovery(p,s,now)
         if not s.stuckPos or pos:DistToSqr(s.stuckPos)>16^2 then s.stuckPos=pos; s.stuckAt=now; return false end
         local age=now-(s.stuckAt or now)
         if age<0.45 then return false end
+        -- Recovery runs before the normal brain. Give a low obstruction a
+        -- checked hop here as well, otherwise repeated recovery suppresses jumping.
+        if goal and not s.doorPlan and beginHop(p,s,s.way or goal,now) then
+            s.stuckPos=nil; s.stuckAt=nil
+            return true
+        end
         u=newRecovery(p,s,now,goal,age)
         s.unstuck=u
     end

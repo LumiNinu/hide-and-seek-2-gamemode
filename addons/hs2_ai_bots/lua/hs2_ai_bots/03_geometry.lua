@@ -149,40 +149,71 @@ function probeHop(p,dest)
     local pos=p:GetPos()
     local dir=dest-pos; dir.z=0
     local length=dir:Length2D()
-    if length<12 then return nil end
-    dir:Normalize()
     local step=p:GetStepSize()
     local rise=jumpRise(p)
-    if rise<=step+3 then return nil end
+    if rise<=step+3 then return nil,"low jump power" end
+    if length<8 then
+        if dest.z-pos.z<=step+3 then return nil,"no jump direction" end
+        dir=p:GetForward(); dir.z=0; length=24
+    end
+    dir:Normalize()
     local mins,maxs=p:GetHullDuck()
     local f=filter(p)
     local function hull(a,b)
         return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     end
     local base=pos+Vector(0,0,step+2)
-    local front=hull(base,base+dir*math.min(52,length+12))
-    if front.StartSolid or front.AllSolid or not front.Hit or front.HitNormal.z>0.6 or isDoor(front.Entity) then return nil end
+    local front=hull(base,base+dir*math.min(64,length+18))
+    if isDoor(front.Entity) then return nil,"door" end
+    if front.StartSolid or front.AllSolid or not front.Hit or front.HitNormal.z>0.6 then
+        -- A low lip may be below step height, or the swept hull may already
+        -- touch its side. A narrow horizontal ray can identify the obstacle
+        -- without pretending the player's full hull fits through it.
+        local low=pos+Vector(0,0,math.max(6,step*0.55))
+        front=util.TraceLine({start=low,endpos=low+dir*math.min(64,length+18),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        if front.StartSolid or front.AllSolid or not front.Hit or front.HitNormal.z>0.6 or isDoor(front.Entity) then return nil,"no low obstacle" end
+        front.HS2_PointTrace=true
+    end
     local high=pos+Vector(0,0,rise+2)
     local up=hull(pos+Vector(0,0,2),high)
-    if up.Hit or up.StartSolid then return nil end
+    if blocked(up) then return nil,"overhead blocked" end
     if not p:Crouching() then
         local standMin,standMax=p:GetHull()
         local first=util.TraceHull({start=pos+Vector(0,0,2),endpos=pos+Vector(0,0,math.min(12,rise)),mins=standMin,maxs=standMax,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
-        if first.Hit or first.StartSolid then return nil end
+        if blocked(first) then return nil,"standing headroom" end
     end
-    for _,dist in ipairs({48,64,80,96,112}) do
+    local radius=math.max(math.abs(mins.x),math.abs(mins.y),math.abs(maxs.x),math.abs(maxs.y))
+    local near=math.Clamp((front.HitPos-pos):Dot(dir)+(front.HS2_PointTrace and 4 or radius*0.5),12,88)
+    local distances={math.floor(near),math.floor(near+12),32,48,64,80,96,112}
+    local seen={}
+    for _,dist in ipairs(distances) do
+        if not seen[dist] and dist<=112 then
+            seen[dist]=true
         local ahead=high+dir*dist
         local across=hull(high,ahead)
         if not across.Hit and not across.StartSolid then
             local land=hull(ahead,pos+dir*dist-Vector(0,0,math.min(24,maxDrop:GetFloat())))
-            if land.Hit and not land.StartSolid and land.HitNormal.z>=0.65 then
+            if land.Hit and not land.StartSolid and land.HitNormal.z>=0.65 and not isDoor(land.Entity) then
                 local z=land.HitPos.z-pos.z
-                if z>=-math.min(24,maxDrop:GetFloat()) and z<=rise+1 and hopLandingReachable(p,pos,land.HitPos,front,dir,rise) then
+                local onTop=z>step+2
+                local support=true
+                if onTop then
+                    -- Full-hull traces can catch the far edge of a narrow prop.
+                    -- Confirm actual support under the centre at landing height.
+                    local q=land.HitPos
+                    local foot=util.TraceLine({start=q+Vector(0,0,5),endpos=q-Vector(0,0,5),
+                        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+                    support=foot.Hit and not foot.StartSolid and foot.HitNormal.z>=0.65 and not isDoor(foot.Entity)
+                end
+                if support and z>=-math.min(24,maxDrop:GetFloat()) and z<=rise+1 and hopLandingReachable(p,pos,land.HitPos,front,dir,rise,onTop) then
                     local at=land.HitPos+Vector(0,0,2)
                     local room=hull(at,at)
-                    if not room.Hit and not room.StartSolid then return land.HitPos,front.HitPos end
+                    if not blocked(room) then return land.HitPos,front.HitPos,onTop end
                 end
             end
         end
+        end
     end
+    return nil,"no safe landing"
 end

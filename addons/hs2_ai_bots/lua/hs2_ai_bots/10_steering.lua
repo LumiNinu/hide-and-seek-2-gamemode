@@ -194,6 +194,9 @@ function navigateLocal(p,s,now)
         updateDoor(p,s,now)
         return
     end
+    -- Low obstacles get a checked jump before radial avoidance or edge seeking.
+    -- Use the actual path node rather than a lateral detour as the jump direction.
+    if not nearNarrowPortal(p,s) and beginHop(p,s,s.way,now) then return end
     local path,index=s.path,s.pathIndex
     local waypoint=s.way==s.patrol or (path and index and s.way==path[index] and not (path.tight and path.tight[index]))
     local radius=normalWaypointRadius()
@@ -209,7 +212,7 @@ function navigateLocal(p,s,now)
     end
     local toward=s.way-pos; toward.z=0
     if toward:Length2D()>8 and radialAvoid(p,s,toward:GetNormalized(),now,target) then return end
-    if beginHop(p,s,dest,now) then return end
+    if nearNarrowPortal(p,s) and beginHop(p,s,dest,now) then return end
     if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) and (s.detour-pos):Dot(dir)>0 and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then
         s.steer=s.detour; s.duck=not clearWay(p,s.detour); return
     end

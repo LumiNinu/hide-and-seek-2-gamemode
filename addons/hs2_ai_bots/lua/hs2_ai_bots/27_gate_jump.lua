@@ -44,12 +44,15 @@ function nearbyGateButton(p,d,now)
 end
 -- The old probe only accepted higher landings, rejecting a thin fence with
 -- normal floor on its far side. Reject landings on the near side of the hit.
-function hopLandingReachable(p,pos,landing,front,dir,rise)
+function hopLandingReachable(p,pos,landing,front,dir,rise,onTop)
     local mn,mx=hullFor(p,true)
     local radius=math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))
     local distance=(landing-pos):Dot(dir)
     local obstacle=(front.HitPos-pos):Dot(dir)
-    if distance<obstacle+radius+4 then return false end
+    -- Landing on top needs a supported centre, not clearance beyond the prop.
+    -- A same-height crossing still needs the far side of the obstacle.
+    local beyond=onTop and (front.HS2_PointTrace and 0 or radius*0.35) or (front.HS2_PointTrace and radius+4 or radius+4)
+    if distance<math.max(12,obstacle+beyond) then return false end
     if landing.z-pos.z>rise+1 then return false end
     -- Horizontal reach estimate, not an artificial jump boost. Account for
     -- crouch origin shift in the existing rise estimate, but don't assume it
@@ -66,18 +69,19 @@ function hopLandingReachable(p,pos,landing,front,dir,rise)
 end
 -- HS2 preserves PRE.x/PRE.y on the jump tick; a stationary launch therefore
 -- loses much of the horizontal speed. Walk back and accelerate if necessary.
-function makeHopPlan(p,s,landing,obstacle,dir,now)
+function makeHopPlan(p,s,landing,obstacle,dir,now,onTop)
     local pos=p:GetPos()
     local wantRun=staminaFraction(p)>0.45 and manageSprint(p,s,true,s.danger,now)
     local h={goal=landing,origin=pos,dir=dir,untilTime=now+2.0,run=wantRun}
     if not obstacle then return h end
     local mn,mx=hullFor(p,true)
     local radius=math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))
-    h.minProgress=math.max(12,(obstacle-pos):Dot(dir)+radius+2)
+    h.minProgress=onTop and math.max(10,(landing-pos):Dot(dir)*0.55) or math.max(12,(obstacle-pos):Dot(dir)+radius+2)
+    h.onTop=onTop==true
     local speed=p:GetVelocity():Dot(dir)
     local walk=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,false,false) or p:GetWalkSpeed()
     local distance=(landing-pos):Length2D()
-    if distance<=88 and (s.shortHopFailedUntil or 0)<=now then
+    if (distance<=88 or onTop and distance<=112) and (s.shortHopFailedUntil or 0)<=now then
         -- Precision hop: no reverse run-up and no sprint on narrow props.
         -- The engine still owns jump velocity and air acceleration.
         h.run=false; h.short=true
