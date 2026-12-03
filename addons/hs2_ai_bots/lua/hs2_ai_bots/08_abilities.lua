@@ -1,10 +1,14 @@
 -- HS2 AI Bots V13 | private module environment
+local function kitSlotReady(p,slot)
+    return HS2_KitCDLeft and HS2_KitUsesLeft and HS2_KitCDLeft(p,slot)<=0 and HS2_KitUsesLeft(p,slot)~=0
+end
+
 function useKit(p,slot,arg)
     if not owned(p) or not abilities:GetBool() or not allowed(p) or not HS2_KitOf or not HS2_KitCDLeft or not HS2_KitUsesLeft or not HS2_KitSetCD then return false end
     if (p.HS2_NoAbilityUntil or 0)>CurTime() or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) then return false end
     local kit=HS2_KitOf(p)
     local use=kit and kit.Use and kit.Use[slot]
-    if not use or not kit.slots or not kit.slots[slot] or HS2_KitCDLeft(p,slot)>0 or HS2_KitUsesLeft(p,slot)==0 then return false end
+    if not use or not kit.slots or not kit.slots[slot] or not kitSlotReady(p,slot) then return false end
     local ok,used,cd=pcall(use,p,IsValid(arg) and arg or NULL)
     if not ok then ErrorNoHalt("[HS2 AI] Kit error: "..tostring(used).."\n"); return false end
     if not used then return false end
@@ -87,7 +91,7 @@ function skillAim(p,s,enemy,now)
     if not playing(enemy,TEAM_HS_SURVIVOR) or not sight(p,enemy) then return false end
     local ang=(enemy:WorldSpaceCenter()-p:EyePos()):Angle()
     p:SetEyeAngles(Angle(math.Clamp(ang.p,-80,80),ang.y,0))
-    s.aimTarget=enemy; s.aimUntil=now+0.5
+    s.aimTarget=enemy; s.aimMode=nil; s.aimUntil=now+0.5
     return true
 end
 function separatedFrom(list,pos,radius)
@@ -110,17 +114,47 @@ function clearCharge(p,e)
     end
     return true
 end
-function meleeReach(p,v)
-    if p:GetNWString("HS2_CharID","")=="Michael_Myers" then return 75 end
-    local vol=HS2_MeleeVolume and HS2_MeleeVolume(p)
-    local mins,maxs=v:GetHull()
-    if v:Crouching() then mins,maxs=v:GetHullDuck() end
-    local radius=math.max(math.abs(mins.x),math.abs(mins.y),maxs.x,maxs.y)
-    return vol and math.max(25,vol.maxs.x+radius-8) or math.Clamp(cvnum("hs2_pill_melee_range",95)+radius,35,180)
+local function myersWeapon(p)
+    local weapon=p:GetActiveWeapon()
+    if IsValid(weapon) and weapon:GetClass()=="weapon_halloween_knife" and weapon.GetMeleeReach then return weapon end
 end
+
+function meleeReach(p,v)
+    local mins,maxs=v:OBBMins(),v:OBBMaxs()
+    local radius=math.max(math.abs(mins.x),math.abs(mins.y),maxs.x,maxs.y)
+    if p:GetNWString("HS2_CharID","")=="Michael_Myers" then
+        local weapon=myersWeapon(p)
+        return weapon and weapon:GetMeleeReach()+radius or 0
+    end
+    local volume=HS2_MeleeVolume and HS2_MeleeVolume(p)
+    return (volume and volume.maxs.x or cvnum("hs2_pill_melee_range",95))+radius
+end
+
+function meleeHeightOK(p,v,observed)
+    local mins,maxs=v:OBBMins(),v:OBBMaxs()
+    if p:GetNWString("HS2_CharID","")=="Michael_Myers" then
+        local weapon=myersWeapon(p)
+        if not weapon then return false end
+        local height=p:GetShootPos().z
+        local reach=weapon:GetMeleeReach()
+        return observed.z+maxs.z>=height-reach and observed.z+mins.z<=height+reach
+    end
+    local volume=HS2_MeleeVolume and HS2_MeleeVolume(p)
+    if not volume then return math.abs(observed.z-p:GetPos().z)<100 end
+    return observed.z+maxs.z>=volume.origin.z+volume.mins.z and observed.z+mins.z<=volume.origin.z+volume.maxs.z
+end
+
 function meleeReady(p,v)
     if not sight(p,v) then return false end
-    if p:GetNWString("HS2_CharID","")=="Michael_Myers" then return p:GetPos():DistToSqr(v:GetPos())<75^2 end
+    if p:GetNWString("HS2_CharID","")=="Michael_Myers" then
+        local weapon=myersWeapon(p)
+        if not weapon or (HalloweenKnifeCanHarm and not HalloweenKnifeCanHarm(v,p)) then return false end
+        local reach,start,dir=weapon:GetMeleeReach(),p:GetShootPos(),p:GetAimVector()
+        local direct=util.TraceLine({start=start,endpos=start+dir*reach,filter=p,mask=MASK_SHOT})
+        if direct.Hit then return direct.Entity==v and not direct.StartSolid end
+        local trace=HalloweenKnifeTargetTrace and HalloweenKnifeTargetTrace(p,reach,dir,v)
+        return trace and trace.Entity==v or false
+    end
     if HS2_MeleeTargets then
         for _,target in ipairs(HS2_MeleeTargets(p)) do if target==v then return true end end
         return false
@@ -161,11 +195,16 @@ function killerSkills(p,s,enemy,d,now)
                 end
             end
         end
-        if chase(25,80) and can("Myers grab") and isfunction(HalloweenKnifeTryGrab) and aim()
-            and (not H.StalkTier or H.StalkTier(p,enemy)>=1) then
-            if skillCall(s,"Myers grab",now,12,HalloweenKnifeTryGrab,p) then return end
+        local weapon=myersWeapon(p)
+        if not weapon or not m1Available(p,now) then return end
+        local grabReach=weapon.GrabReach
+        if grabReach and chase(25,grabReach+16) and can("Myers grab") and isfunction(HalloweenKnifeTryGrab)
+            and HalloweenKnifeTargetTrace and (weapon.HKNextGrab or 0)<=now
+            and (not H.StalkTier or H.StalkTier(p,enemy)>=1) and aim() then
+            local trace=HalloweenKnifeTargetTrace(p,grabReach,p:GetAimVector(),enemy,weapon.GrabAngle,true)
+            if trace and trace.Entity==enemy and skillCall(s,"Myers grab",now,12,HalloweenKnifeTryGrab,p) then return end
         end
-        if chase(25,75) and can("Myers heavy") and aim() then
+        if d and d<=meleeReach(p,enemy) and can("Myers heavy") and aim() and meleeReady(p,enemy) then
             -- Heavy attack via the ordinary SWEP input; no simulated QTE result.
             s.secondaryUntil=now+0.18; s.attackUntil=0
             markSkill(s,"Myers heavy",now,4,true,"command queued")
@@ -221,8 +260,17 @@ function killerSkills(p,s,enemy,d,now)
             placed("Locust TV",15,KEY_1,1)
         end
     elseif id=="Bendy_RedRawn" then
-        if chase(85,240) and can("Bendy grasp") and pill:GetNWInt("Ability3_cooldown",0)<=now and aim() then
-            input("Bendy grasp",KEY_3,4)
+        local range=cvnum("hs2_bendy_pull_range",240)
+        if d and d>meleeReach(p,enemy) and d<=range+96 and HS2_BendyGraspTargets
+            and can("Bendy grasp",3) and pill:GetNWInt("Ability3_cooldown",0)<=now and aim() then
+            local puppet=pill:GetPuppet()
+            local bone=IsValid(puppet) and puppet:LookupBone("Hand.R")
+            local matrix=bone and puppet:GetBoneMatrix(bone)
+            if matrix then
+                for _,target in ipairs(HS2_BendyGraspTargets(p,pill,matrix:GetTranslation(),range)) do
+                    if target==enemy then input("Bendy grasp",KEY_3,4,3); break end
+                end
+            end
         elseif quiet and p:OnGround() and pill:GetNWInt("Ability2_cooldown",0)<=now
             and istable(pill.InkTable_cardboard) and separatedFrom(pill.InkTable_cardboard,pos,260)
             and can("Bendy cutout") and (not HS2_BendyCanPlace or HS2_BendyCanPlace(pill)) then
@@ -264,6 +312,46 @@ function killerSkills(p,s,enemy,d,now)
         return
     end
 end
+-- Guard's taser and flashlight both use the puppet's upper torso in HS2.
+function abilityAimPoint(enemy,mode)
+    local target=body(enemy)
+    if mode=="guard" then
+        local puppet=target~=enemy and target.GetPuppet and target:GetPuppet()
+        if IsValid(puppet) then
+            local mins,maxs=puppet:WorldSpaceAABB()
+            return Vector((mins.x+maxs.x)*0.5,(mins.y+maxs.y)*0.5,mins.z+(maxs.z-mins.z)*0.72)
+        end
+        return target:WorldSpaceCenter()+Vector(0,0,10)
+    end
+    return target:WorldSpaceCenter()
+end
+
+local function runnerShoveAim(p,enemy)
+    local target=body(enemy)
+    local delta=target:GetPos()-p:GetPos()
+    if delta:Length2D()>cvnum("hs2_runner_shove_range",110)
+        or math.abs(delta.z)>cvnum("hs2_runner_shove_vertical",72) then return false end
+    local start=p:EyePos()
+    local point=target~=enemy and target:GetPos()+Vector(0,0,40) or enemy:EyePos()
+    local aim=Angle(0,p:GetAngles().y,0):Forward()
+    if aim:Dot((point-start):GetNormalized())<cvnum("hs2_runner_shove_dot",0.15) then return false end
+    return not blocked(util.TraceLine({start=start,endpos=point,mask=MASK_SHOT,filter=filter(p,enemy)}))
+end
+
+local function angelThreat(p,enemy)
+    local radius=cvnum("hs2_angel_radius",150)
+    local spotted=enemy:GetPos()
+    local ritual=p:GetNWBool("HS2_AngelRitOn",false)
+    local teammate,threatened=false,false
+    for _,ally in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+        if ally~=p and playing(ally,TEAM_HS_SURVIVOR) and p:GetPos():DistToSqr(ally:GetPos())<=radius^2 then
+            teammate=true
+            if not ally.HS2_AngelNoGuard and spotted:DistToSqr(ally:GetPos())<=(meleeReach(enemy,ally)+80)^2 then threatened=true end
+        end
+    end
+    return teammate and (threatened or (ritual and spotted:DistToSqr(p:GetPos())<=(meleeReach(enemy,p)+80)^2))
+end
+
 function skillDecision(p,s,enemy,d,now)
     if not abilities:GetBool() or now<(s.skillAt or 0) then return end
     s.skillAt=now+0.65+math.Rand(0,0.2)
@@ -271,39 +359,83 @@ function skillDecision(p,s,enemy,d,now)
     if IsValid(enemy) and not sight(p,enemy) then enemy=nil; d=nil end
     local id=p:GetNWString("HS2_CharID","")
     local frac=staminaFraction(p)
-    local function aimAt(e,seconds)
-        s.aimTarget=e; s.aimUntil=now+seconds
-        p:SetEyeAngles((body(e):WorldSpaceCenter()-p:EyePos()):Angle())
+    local function aimAt(e,seconds,mode)
+        if s.aimTarget~=e or s.aimMode~=mode then s.inputSightAt=0 end
+        s.aimTarget=e; s.aimMode=mode; s.aimUntil=now+seconds
+        p:SetEyeAngles((abilityAimPoint(e,mode)-p:EyePos()):Angle())
     end
+    local function use(name,slot,arg)
+        if not useKit(p,slot,arg) then return false end
+        s.lastSkill=name; s.lastSkillAt=now; s.lastSkillStatus="activated"
+        return true
+    end
+    local quiet=not d and not heatCombat(p,s,now)
+    local targetStunned=IsValid(enemy) and HS2_IsStunned and HS2_IsStunned(enemy)
     if id=="survivor_default" then
-        if d and d<105 then aimAt(enemy,0.3); useKit(p,1)
-        elseif not d and p:Health()<p:GetMaxHealth()-20 then useKit(p,2)
-        elseif d and d>450 and d<850 and frac>0.35 then useKit(p,3) end
+        if d and not targetStunned and p:OnGround() and kitSlotReady(p,1) and runnerShoveAim(p,enemy) then
+            use("Runner shove",1)
+        elseif d and not targetStunned and p:OnGround() and d<=cvnum("hs2_runner_shove_range",110) and kitSlotReady(p,1) then
+            aimAt(enemy,0.25)
+        elseif quiet and p:Health()<p:GetMaxHealth()-20 then use("Runner recovery",2)
+        elseif d and not targetStunned and d>450 and d<850 and frac>0.35 then use("Runner adrenaline",3) end
     elseif id=="survivor_luck" then
-        if d and d<850 and d>160 and p:GetNWInt("HS2_LuckCharges",0)>=cvnum("hs2_luck_gun_cost",3) then
-            aimAt(enemy,cvnum("hs2_luck_gun_delay",1.5)+0.3); useKit(p,2)
-        elseif not d and not p.HS2_LuckAiming then useKit(p,1) end
+        if p.HS2_LuckAiming then
+            if d then aimAt(enemy,math.max(0.1,p:GetNWFloat("HS2_LuckGunUntil",now)-now)) end
+        elseif d and not targetStunned and d>160 and not GetGlobalBool("HS2_LMS",false) and kitSlotReady(p,2)
+            and p:EyePos():DistToSqr(abilityAimPoint(enemy))<=cvnum("hs2_luck_gun_range",1500)^2
+            and p:GetNWInt("HS2_LuckCharges",0)>=cvnum("hs2_luck_gun_cost",3)
+            and use("Luck pistol",2) then
+            aimAt(enemy,cvnum("hs2_luck_gun_delay",1.5)+0.3)
+        elseif quiet then use("Luck coin",1) end
     elseif id=="survivor_angel" then
-        if d and d<240 and p:GetNWBool("HS2_AngelRitOn",false) then useKit(p,1)
-        elseif not d and (s.seenUntil or 0)<now then
+        if d and not targetStunned and not GetGlobalBool("HS2_LMS",false) and (p.HS2_AngelGuard or 0)<=now
+            and kitSlotReady(p,1) and angelThreat(p,enemy) then
+            use("Angel guard",1)
+        elseif quiet then
             -- Place only at a checked, reachable, sheltered position. Never move an existing ritual.
             if not p:GetNWBool("HS2_AngelRitOn",false) and s.ritualGoal and p:OnGround()
                 and p:GetPos():DistToSqr(s.ritualGoal)<75*75 and ritualSafe(p,s,p:GetPos(),now) then
-                if useKit(p,3) then s.ritualGoal=nil; s.pauseUntil=now+0.9; s.patrol=nil end
+                if use("Angel ritual",3) then s.ritualGoal=nil; s.pauseUntil=now+0.9; s.patrol=nil end
             end
             if cover(p,p:GetPos())>=2 and not (s.pauseUntil and s.pauseUntil>now) then
                 for _,other in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
                     if other~=p and other.HS2_Dead and not other.HS2_LateJoin then
-                        if useKit(p,2,other) then s.pauseUntil=now+1.1; break end
+                        if use("Angel revive",2,other) then s.pauseUntil=now+1.1; break end
                     end
                 end
             end
         end
     elseif id=="survivor_trapper" then
-        if d and d<400 then useKit(p,2) end
-    elseif id=="survivor_nightguard" then
-        if d and d<450 then aimAt(enemy,0.8); useKit(p,3) end
-
+        if d and d<400 then use("Trapper mine",2) end
+    elseif id=="survivor_nightguard" and d and not targetStunned and not IsValid(p.HS2_NGTetherK) then
+        local point=abilityAimPoint(enemy,"guard")
+        local distance=p:EyePos():Distance(point)
+        local tr=util.TraceLine({start=p:EyePos(),endpos=point,mask=MASK_SOLID_BRUSHONLY})
+        if blocked(tr) then return end
+        local range=cvnum("hs2_ng_taser_range",700)
+        local shield=HS2_BonShieldBlocks and HS2_BonShieldBlocks(enemy,p)
+        local taser=distance<=range and not shield and kitSlotReady(p,1) and not GetGlobalBool("HS2_LMS",false)
+        if p.HS2_NGAim and taser then
+            local stage1=math.max(0.05,cvnum("hs2_ng_taser_s1",0.5))
+            local stage2=math.max(stage1+0.1,cvnum("hs2_ng_taser_s2",1.5))
+            local held=now-(p.HS2_NGChargeStart or now)
+            if held>=stage1 and (held>=stage2 or distance<=range*0.4) then
+                aimAt(enemy,0.4,"guard")
+                if use("Night Guard taser shot",1) then return end
+            elseif distance>range*0.24 then
+                aimAt(enemy,0.9,"guard")
+                return
+            end
+        elseif not p.HS2_NGAim and taser and distance>range*0.35 then
+            if use("Night Guard taser charge",1) then
+                aimAt(enemy,0.9,"guard")
+                return
+            end
+        end
+        if distance<=cvnum("hs2_ng_flash_range",600) and kitSlotReady(p,3) then
+            aimAt(enemy,0.4,"guard")
+            use("Night Guard flashlight",3)
+        end
     end
 end
 -- Local steering uses real player hulls. Never force movement into a blocked corridor.

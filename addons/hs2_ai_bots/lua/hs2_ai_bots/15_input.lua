@@ -51,7 +51,8 @@ function inputTick(p,cmd)
         if onPath then
             -- Run the cheap radius test on input. Keep throttling hull traces if a node is blocked.
             local retry=s.advanceProbeWay~=s.way or now>=(s.advanceProbeAt or 0)
-            if now>=(s.advanceAt or 0) or (retry and navReached(p,s.way,pointRadius(path,index))) then
+            local inCircle=retry and (s.way-pos):Length2D()<=pointRadius(path,index)
+            if now>=(s.advanceAt or 0) or inCircle then
                 local oldWay=s.way
                 s.advanceAt=now+0.10
                 s.advanceProbeAt=now+0.07; s.advanceProbeWay=oldWay
@@ -67,7 +68,8 @@ function inputTick(p,cmd)
             s.nextThink=0
         end
     end
-    if following and s.way and s.patrol and s.goal==s.patrol and not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
+    if following and s.patrol and s.goal==s.patrol and not heatCombat(p,s,now) and now>=(s.patrolProbeAt or 0) then
+        s.patrolProbeAt=now+0.07
         if patrolArrived(p,s,now) then
             s.patrol=nil; s.patrolAt=0; s.patrolTry=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil; s.nextThink=0
         end
@@ -96,8 +98,9 @@ function inputTick(p,cmd)
             s.inputSightTarget=target; s.inputSightAt=now+0.10; s.inputSightResult=sight(p,target)
             if s.inputSightResult then
                 s.inputSeenPos=target:GetPos(); s.inputSeenCenter=target:WorldSpaceCenter()
+                s.inputSkillPoint=s.aimTarget==target and (s.aimUntil or 0)>now and abilityAimPoint(target,s.aimMode) or nil
                 if p:Team()==TEAM_HS_KILLER and target==s.enemy then rememberEnemy(p,s,target,now) end
-            else s.inputSeenPos=nil; s.inputSeenCenter=nil end
+            else s.inputSeenPos=nil; s.inputSeenCenter=nil; s.inputSkillPoint=nil end
         end
         return s.inputSightResult
     end
@@ -109,7 +112,7 @@ function inputTick(p,cmd)
         local observed=s.inputSeenPos or s.lastSeen
         local gap=(observed-pos):Length2D()
         local reach=meleeReach(p,enemy)
-        attackVisible=not s.stop and gap<reach+12 and math.abs(observed.z-pos.z)<100
+        attackVisible=not s.stop and gap<reach+12 and meleeHeightOK(p,enemy,observed)
         if now>=(s.closeProbeAt or 0) then
             s.closeProbeAt=now+0.14
             s.closeFollow=gap<reach+100 and (clearWay(p,observed,enemy) or (canDuck(p) and clearWay(p,observed,enemy,true)))
@@ -126,7 +129,7 @@ function inputTick(p,cmd)
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
     if not hop and not s.doorPlan and (s.aimUntil or 0)>now and IsValid(s.aimTarget) and inputSight(s.aimTarget) then
-        local aim=(body(s.aimTarget):WorldSpaceCenter()-p:EyePos()):Angle()
+        local aim=((s.inputSkillPoint or s.inputSeenCenter)-p:EyePos()):Angle()
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
     if not hop and s.doorAim and IsValid(s.useTarget) then

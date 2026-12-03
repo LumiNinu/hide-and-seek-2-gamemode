@@ -71,9 +71,14 @@ timer.Create("HS2_AI_VisualV19",0.35,0,function()
         net.WriteString(tostring((d and s.doorDetail) or (s.hop and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
         net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
         net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
-        net.WriteFloat(waypointRadius:GetFloat())
+        local radius=0
+        if s.way and not s.doorPlan and not s.hop and not s.drop and not s.unstuck then
+            local path,i=s.path,s.pathIndex
+            radius=path and i and s.way==path[i] and pointRadius(path,i) or waypointRadius:GetFloat()
+        end
+        net.WriteFloat(radius)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
-        writePoint(s.goal); writePoint(s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
+        writePoint(s.goal); writePoint(s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal) or (radius>0 and s.way) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
         if s.path then for i=first,math.min(#s.path,first+11) do path[#path+1]=s.path[i] end end
         net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end

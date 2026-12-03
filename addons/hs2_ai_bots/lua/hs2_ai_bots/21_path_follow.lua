@@ -25,29 +25,62 @@ function navShortcut(p,q)
     if canDuck(p) and clearWay(p,q,nil,true) then return true,true end
     return false
 end
--- Check a swept segment rather than a single sampled position. Arrival is
--- monotonic for the current route; never force a return to the center of a circle.
-function sweptArrival(p,q,previous,radius)
-    local pos=p:GetPos(); local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
-    if navReached(p,q,radius) then return navShortcut(p,q) or (q-pos):Length2D()<8 end
+local waypointProps={
+    prop_physics=true, prop_physics_multiplayer=true, prop_physics_override=true,
+    prop_dynamic=true, prop_dynamic_override=true, func_physbox=true, func_physbox_multiplayer=true,
+}
+
+local function arrivalAt(p,from,q,radius,strict,allowProp)
+    local dx,dy,dz=q.x-from.x,q.y-from.y,q.z-from.z
+    if dx*dx+dy*dy>radius*radius then return false end
+
+    local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
+    if strict then
+        if math.abs(dz)>tolerance then return false end
+        return not blocked(passage(p,from,q,false)) or (canDuck(p) and not blocked(passage(p,from,q,true)))
+    end
+
+    local _,maxs=hullFor(p,p:Crouching())
+    local sample={mask=MASK_PLAYERSOLID,filter=filter(p)}
+    if math.abs(dz)<=tolerance then
+        -- Only verify the line to the point. The player's hull need not fit at the exact center.
+        local height=Vector(0,0,math.min(24,maxs.z*0.5))
+        sample.start=from+height; sample.endpos=q+height
+    elseif allowProp and p:OnGround() and dz>0 and dz<=maxs.z+math.min(p:GetStepSize(),8) then
+        sample.start=q+Vector(0,0,8); sample.endpos=q-Vector(0,0,10)
+        local surface=util.TraceLine(sample)
+        if not surface.Hit or surface.StartSolid or surface.HitNormal.z<0.7 then return false end
+        local ent=surface.Entity
+        local prop=surface.HitWorld and (surface.HitBox or 0)>0
+            or (IsValid(ent) and waypointProps[ent:GetClass()])
+        if not prop then return false end
+        -- Sight along the tabletop still has to be clear from the side the bot is on.
+        sample.endpos=surface.HitPos+Vector(0,0,4)
+        sample.start=Vector(from.x,from.y,sample.endpos.z)
+    else
+        return false
+    end
+    return not blocked(util.TraceLine(sample))
+end
+
+function sweptArrival(p,q,previous,radius,strict,allowProp)
+    local pos=p:GetPos()
+    if arrivalAt(p,pos,q,radius,strict,allowProp) then return true end
     if not previous or pos:DistToSqr(previous)>180^2 then return false end
-    local delta=pos-previous; local flat=Vector(delta.x,delta.y,0)
-    local length=flat:LengthSqr(); if length<1 then return false end
-    local off=q-previous; off.z=0
-    local t=math.Clamp(off:Dot(flat)/length,0,1)
-    local near=previous+delta*t
-    if math.abs(near.z-q.z)>tolerance or (near-q):Length2D()>radius then return false end
-    -- Verify the point from the actual swept position with the player's hull.
-    -- This prevents arrival across a wall and does not skip floors.
-    if (near-q):Length2D()<6 then return true end
-    return not blocked(passage(p,near,q,false)) or (canDuck(p) and not blocked(passage(p,near,q,true)))
+    local dx,dy=pos.x-previous.x,pos.y-previous.y
+    local length=dx*dx+dy*dy
+    if length<1 then return false end
+    local t=((q.x-previous.x)*dx+(q.y-previous.y)*dy)/length
+    if t<0 or t>=1 then return false end
+    return arrivalAt(p,previous+(pos-previous)*t,q,radius,strict,allowProp)
 end
 function patrolArrived(p,s,now)
     local q=s.patrol
     if not q then return false end
+    if s.path and s.path.tight and s.path.tight[s.pathIndex or 1] then return false end
     local pos=p:GetPos(); local prev=s.patrolSampleGoal==q and now-(s.patrolSampleAt or 0)<0.6 and s.patrolSample or nil
     s.patrolSampleGoal=q; s.patrolSample=pos; s.patrolSampleAt=now
-    return sweptArrival(p,q,prev,math.max(44,waypointRadius:GetFloat()))
+    return sweptArrival(p,q,prev,waypointRadius:GetFloat(),false,not heatCombat(p,s,now))
 end
 -- V20: doorway alignment points must really be reached, otherwise the next
 -- segment starts 44 units off-axis and clips the jamb.
@@ -89,8 +122,30 @@ function followPath(p,s,now)
     -- But don't mark a point on the other side of a wall as visited.
     for _=1,3 do
         local q=path[index]
-        if not q or not sweptArrival(p,q,previous,pointRadius(path,index)) then break end
-        index=index+1
+        if not q then break end
+        local strict=path.tight and path.tight[index]
+        local radius=pointRadius(path,index)
+        local elevated=not strict and q.z-pos.z>p:GetStepSize()+3 and not heatCombat(p,s,now)
+        local allowProp=elevated and index==#path and q==s.patrol and s.goal==s.patrol
+        local onward
+        if elevated and index<#path and (q-pos):Length2D()<=radius and sweptArrival(p,q,previous,radius,false,true) then
+            -- A route may have both a NAV portal and a center on the same table.
+            -- Skip these points only when a clear onward segment stays at our level.
+            for j=index+1,math.min(index+3,#path) do
+                local nextPoint=path[j]
+                if path.tight and path.tight[j] then break end
+                local clear,crouch=navShortcut(p,nextPoint)
+                if clear then
+                    onward=j
+                    if crouch then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
+                    break
+                end
+                if nextPoint.z-pos.z<=p:GetStepSize()+3 or not sweptArrival(p,nextPoint,previous,pointRadius(path,j),false,true) then break end
+            end
+        end
+        if onward then index=onward
+        elseif sweptArrival(p,q,previous,radius,strict,allowProp) then index=index+1
+        else break end
     end
     local duck=false
     local probe=now>=(s.followLookAt or 0)

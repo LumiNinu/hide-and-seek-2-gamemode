@@ -45,7 +45,10 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
         if p:DistToSqr(eye)<3000^2 then
             local last=p
             for _,q in ipairs(r.path) do line(last,q,blue); cross(q,blue); last=q end
-            if r.way then line(p,r.way,green); circle(r.way,r.radius,green) end
+            if r.way then
+                line(p,r.way,green)
+                if r.radius>0 then circle(r.way,r.radius,green) end
+            end
             if r.heatRadius>0 then circle(p,r.heatRadius,Color(255,145,45,160)) end
             if r.goal then cross(r.goal,yellow); line(last,r.goal,yellow) end
             if r.seen then cross(r.seen,red); line(p,r.seen,red) end

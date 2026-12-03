@@ -311,6 +311,11 @@ end
 function taskFree(t)
     return istable(t) and isvector(t.pos) and not t.done and not t.game and not IsValid(t.channelPly)
 end
+function taskWithinReach(p,t)
+    if not p:OnGround() or p:GetPos():DistToSqr(t.pos)>80^2 then return false end
+    local tr=util.TraceLine({start=p:EyePos(),endpos=t.pos+Vector(0,0,4),mask=MASK_PLAYERSOLID,filter=filter(p)})
+    return not blocked(tr)
+end
 function chooseTask(p,s)
     if not tasks:GetBool() or not HS2_CompleteTask then return nil end
     local cv=GetConVar("hs2_tasks_enabled")

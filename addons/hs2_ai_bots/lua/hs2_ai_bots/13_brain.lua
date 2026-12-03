@@ -17,7 +17,7 @@ function decide(p,s,now)
     s.perception=reason
     local previous=s.enemy
     local oldWay=s.way
-    if not IsValid(enemy) or s.aimTarget~=enemy then s.aimTarget=nil; s.aimUntil=nil end
+    if not IsValid(enemy) or s.aimTarget~=enemy then s.aimTarget=nil; s.aimMode=nil; s.aimUntil=nil end
     s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
     updateSenses(p,s,enemy,now)
     manageSprint(p,s,false,nil,now)
@@ -58,8 +58,7 @@ function decide(p,s,now)
             goal=chaseGoal(p,s,enemy,reason,now)
             local reach=meleeReach(p,enemy)
             local delta=enemy:GetPos()-pos
-            local volume=HS2_MeleeVolume and HS2_MeleeVolume(p)
-            s.attack=delta:Length2D()<reach and math.abs(delta.z)<(volume and volume.height or 55) and sight(p,enemy)
+            s.attack=delta:Length2D()<=reach and meleeHeightOK(p,enemy,enemy:GetPos()) and sight(p,enemy)
             if s.attack then goal=enemy:GetPos() end
         else
             goal=fleeGoalV17(p,s,s.lastSeen,now)
@@ -105,7 +104,7 @@ function decide(p,s,now)
         if s.task then
             goal=s.task.pos
             s.goal=goal; s.goalUntil=now+1.5
-            if pos:DistToSqr(goal)<65*65 and p:OnGround() and clearWay(p,goal) then
+            if taskWithinReach(p,s.task) then
                 if not s.taskAt or s.taskHold~=s.task then
                     s.taskHold=s.task; s.taskAt=now+math.Clamp(tonumber(s.task.targetTime) or 25,15,40)
                 end
