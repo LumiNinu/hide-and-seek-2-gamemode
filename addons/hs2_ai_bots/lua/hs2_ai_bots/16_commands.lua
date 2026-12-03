@@ -138,7 +138,7 @@ concommand.Add("hs2_ai_debug",function(p)
     for _,bot in ipairs(player.GetBots()) do
         if owned(bot) then
             local s=states[bot] or {}
-            local a=nearest(bot:GetPos())
+            local a=standingNavArea(bot:GetPos()) or nearest(bot:GetPos())
             local v=bot:GetVelocity():Length2D()
             local pill=HS2.GetPillEnt and HS2.GetPillEnt(bot)
             if IsValid(pill) then v=pill:GetVelocity():Length2D() end
@@ -147,6 +147,11 @@ concommand.Add("hs2_ai_debug",function(p)
             local mn,mx=bot:GetHull(); local dm,dx=bot:GetHullDuck()
             tell(p,"  perception: "..tostring(s.perception or "memory/none").." | hull: "..tostring(mn).." / "..tostring(mx).." | duck: "..tostring(dm).." / "..tostring(dx).." | door: "..(IsValid(s.door) and s.door:GetClass() or "none"))
             tell(p,"  enemy: "..(IsValid(s.enemy) and s.enemy:Nick() or "none").." | goal: "..tostring(s.goal).." | memory until: "..string.format("%.1fs",math.max(0,(s.seenUntil or 0)-CurTime())).." | path: "..tostring(s.pathIndex or 0).."/"..tostring(s.path and #s.path or 0))
+            local now=CurTime()
+            local goalArea=s.goal and (standingNavArea(s.goal) or nearest(s.goal))
+            local heatStatus=not heatEnabled:GetBool() and "disabled" or heatCombat(bot,s,now) and "paused (combat)" or "exploration"
+            tell(p,string.format("  NAV heat: %s | here %.2f | goal %.2f | last sample NAV %s",
+                heatStatus,heatValue(bot,s,a,now),heatValue(bot,s,goalArea,now),tostring(s.heatSampleArea or "none")))
             if s.doorPlan then tell(p,"  door phase: "..tostring(s.doorPhase).." | target: "..(IsValid(s.useTarget) and s.useTarget:GetClass() or "none").." | ram: "..tostring(s.doorRam).." | elapsed: "..string.format("%.1f",CurTime()-s.doorPlan.started)) end
             if s.doorDetail or s.jumpDetail then tell(p,"  door detail: "..tostring(s.doorDetail).." | jump detail: "..tostring(s.jumpDetail)) end
             if s.doorPlan and s.doorPlan.openPlan then local o=s.doorPlan.openPlan; tell(p,"  open bypass: "..o.index.."/"..#o.points.." | exit: "..tostring(o.goal)) end
@@ -162,7 +167,7 @@ end)
 concommand.Add("hs2_ai_perf",function(p)
     if IsValid(p) and not p:IsAdmin() then return end
     local perf=aiPerf or {avg=0,peak=0,decisions=0}
-    tell(p,string.format("AI timer avg %.2f ms | peak %.2f ms | last decisions %d | interval %.2f s | soft budget %.1f ms",perf.avg,perf.peak,perf.decisions,aiThinkInterval:GetFloat(),aiThinkBudget:GetFloat()))
+    tell(p,string.format("AI timer avg %.2f ms | peak %.2f ms | last decisions %d | interval %.2f s | soft budget %.1f ms",perf.avg,perf.peak,perf.decisions or 0,aiThinkInterval:GetFloat(),aiThinkBudget:GetFloat()))
     local since=perf.inputSince or SysTime(); local span=math.max(0.001,SysTime()-since)
     tell(p,string.format("StartCommand (all bots): %.2f ms per second (%.2f ms per tick)",(perf.inputAcc or 0)*1000/span,(perf.inputAcc or 0)*1000/span*engine.TickInterval()))
     perf.inputAcc=0; perf.inputSince=SysTime(); perf.peak=0

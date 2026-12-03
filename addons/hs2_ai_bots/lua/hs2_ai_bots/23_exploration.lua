@@ -48,9 +48,10 @@ function explorationWatch(p,s,now)
 end
 function forcedExplore(s,now) return (s.forceExploreUntil or 0)>now end
 -- A long exploration route should not expire simply because it takes time to walk.
-function patrolExpired(p,s,now)
+function patrolExpired(p,s,now,oldWay)
     if not s.patrol then return true end
     if patrolArrived(p,s,now) then return true end
+    if oldWay==s.patrol and approachingWaypoint(p,s.patrol) and navShortcut(p,s.patrol) then return true end
     if (s.patrolAt or 0)>now then return false end
     if s.path and s.pathGoal and s.pathGoal:DistToSqr(s.patrol)<140^2 and s.path[s.pathIndex or 1]
         and not s.stop and p:GetVelocity():Length2D()>35 and (s.patrolExtensions or 0)<2 then

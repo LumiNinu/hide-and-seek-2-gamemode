@@ -2,6 +2,11 @@
 function nearest(pos)
     return navmesh.GetNearestNavArea(pos, false, 220, true, true)
 end
+-- GetNavArea finds the surface underneath the player, even near a large area's edge.
+function standingNavArea(pos)
+    local area=navmesh.GetNavArea(pos+Vector(0,0,8),40)
+    if navValid(area) then return area end
+end
 -- Local A* bookkeeping: never modifies the engine's global nav search lists.
 function navValid(a) return a ~= nil and a:IsValid() end
 function navAttr(a, flag)
@@ -94,7 +99,7 @@ function heapPop(h)
     end
     return top[2],top[1]
 end
-function route(p, from, goal, danger, allowPartial)
+function route(p, from, goal, danger, allowPartial, useHeat)
     local maxRise=navRise(p)
     local s=state(p)
     local a, b = nearest(from), nearest(goal)
@@ -107,7 +112,7 @@ function route(p, from, goal, danger, allowPartial)
     local f=filter(p)
     local duck=canDuck(p)
     local stepSize=p:GetStepSize()
-    local minRise=-math.max(32,maxDrop:GetFloat())
+    local minRise=-math.max(stepSize+2,maxDrop:GetFloat())
     local closest,closestDist=nil,navInfo(a).center:Distance(finish)
     local badEdges=s.badEdges and next(s.badEdges)~=nil and s.badEdges or nil
     local band=bit.band
@@ -166,7 +171,7 @@ function route(p, from, goal, danger, allowPartial)
                             if not navBlocked or throughDoor then
                                 local step=ci.center:Distance(oi.center)
                                 local penalty=danger and math.max(0,1-oi.center:Distance(danger)/650)*3 or 0
-                                local heat=not danger and s.useHeatRoute and math.min(1.4,heatCost(p,s,other,now)*0.16) or 0
+                                local heat=not danger and useHeat and math.min(1.4,heatCost(p,s,other,now)*0.16) or 0
                                 local cost=best[id]+step*(1+penalty+heat+(throughDoor and 0.6 or 0)+(band(oi.attrs,AVOID)~=0 and 2 or 0)+(crouchArea and 0.08 or 0))
                                 if not best[k] or cost < best[k] then
                                     best[k],prev[k],areas[k]=cost,id,other

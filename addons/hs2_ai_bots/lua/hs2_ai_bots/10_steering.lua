@@ -95,7 +95,13 @@ function navigateLocal(p,s,now)
         local e=tr.Entity
         if doorOpen(e) and s.path and s.pathIndex then
             local i=s.pathIndex
-            for j=math.min(#s.path,i+3),i+1,-1 do
+            local last=math.min(#s.path,i+3)
+            if s.path.tight then
+                for j=i,last-1 do
+                    if s.path.tight[j] then last=j; break end
+                end
+            end
+            for j=last,i+1,-1 do
                 local q=s.path[j]
                 local ok,duck=navShortcut(p,q)
                 if ok and (q-pos):Dot(dir)>12 then

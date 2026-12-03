@@ -25,26 +25,32 @@ end
 function recordNavHeat(p,s,now)
     if roundToken~=HS2.RoundStartTime then roundToken=HS2.RoundStartTime; shared={} end
     if not heatEnabled:GetBool() or heatCombat(p,s,now) or not p:OnGround() or now<(s.heatAt or 0) then return end
-    s.heatAt=now+1.0
+    local pos=p:GetPos(); local radius=heatRadius:GetFloat()
     local a=s.currentArea
     if not navValid(a) then return end
-    local pos=p:GetPos(); local radius=heatRadius:GetFloat()
     local closest=a:GetClosestPointOnArea(pos)
     if math.abs(closest.z-pos.z)>32 or closest:DistToSqr(pos)>64^2 then return end
+    local start=pos+Vector(0,0,24)
+    local traceFilter=filter(p)
+    local function visible(q)
+        if (q-pos):Length2D()<1 and math.abs(q.z-pos.z)<4 then return true end
+        return not blocked(util.TraceLine({start=start,endpos=q+Vector(0,0,24),mask=MASK_PLAYERSOLID,filter=traceFilter}))
+    end
+    if not visible(closest) then return end
+    s.heatAt=now+1.0
+    s.heatSampleArea=a:GetID()
     s.navHeat=s.navHeat or {}; shared[p:Team()]=shared[p:Team()] or {}
-    local teamHeat=shared[p:Team()]; local traceFilter=filter(p); local queue={a}; local seen={[a:GetID()]=true}; local i=1
+    local teamHeat=shared[p:Team()]; local queue={a}; local seen={[a:GetID()]=true}; local i=1
     while i<=#queue and i<=24 do
         local n=queue[i]; i=i+1
         local q=n:GetClosestPointOnArea(pos); local dist=(q-pos):Length2D()
-        if math.abs(q.z-pos.z)<=32 and dist<=radius and not n:IsBlocked() then
-            -- Do not heat through a solid wall or closed door, even if areas touch.
-            local visible=n==a or not util.TraceLine({start=pos+Vector(0,0,24),endpos=q+Vector(0,0,24),mask=MASK_PLAYERSOLID,filter=traceFilter}).Hit
-            if visible then
-                local amount=0.65+0.65*(1-dist/radius)
-                warm(s.navHeat,n:GetID(),amount,now); warm(teamHeat,n:GetID(),amount*0.5,now)
-                for _,b in ipairs(n:GetAdjacentAreas()) do
-                    if #queue<24 and navValid(b) and not seen[b:GetID()] then seen[b:GetID()]=true; queue[#queue+1]=b end
-                end
+        -- The bot can occupy a zone marked blocked by a door on its edge.
+        -- Neighbors still need an open line on the same floor.
+        if n==a or (math.abs(q.z-pos.z)<=32 and dist<=radius and not n:IsBlocked() and visible(q)) then
+            local amount=0.65+0.65*(1-dist/radius)
+            warm(s.navHeat,n:GetID(),amount,now); warm(teamHeat,n:GetID(),amount*0.5,now)
+            for _,b in ipairs(n:GetAdjacentAreas()) do
+                if #queue<24 and navValid(b) and not seen[b:GetID()] then seen[b:GetID()]=true; queue[#queue+1]=b end
             end
         end
     end

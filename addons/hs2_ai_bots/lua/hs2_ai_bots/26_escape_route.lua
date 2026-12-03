@@ -18,7 +18,7 @@ function planEscape(p,s,threat,now)
     local sid=start:GetID(); local open={[sid]={a=start,cost=0,len=0,risk=0,pos=pos}}
     local nodes={}; local seen={}; local graph={}; local candidates={}
     local rise,step,duck=navRise(p),p:GetStepSize(),canDuck(p)
-    local drop=math.max(32,maxDrop:GetFloat()); local f=filter(p)
+    local drop=math.max(step+2,maxDrop:GetFloat()); local f=filter(p)
     local checked=0; local maxLen=1450
     while checked<100 do
         local n,id
@@ -112,14 +112,16 @@ function fleeGoalV17(p,s,threat,now)
     local path=s.path and s.path[s.pathIndex or 1]
     local threatChanged=not s.fleeThreat or threat:DistToSqr(s.fleeThreat)>240^2
     local unsafe=path and not escapeSegmentSafe(pos,path,threat)
-    local invalid=not goal or navReached(p,goal,65) or (s.badGoal and (s.badGoalUntil or 0)>now and goal:DistToSqr(s.badGoal)<100^2)
+    local nearingEnd=goal and path and s.pathIndex==#s.path and not (s.path.tight and s.path.tight[s.pathIndex])
+        and approachingWaypoint(p,goal) and navShortcut(p,goal)
+    local invalid=not goal or nearingEnd or navReached(p,goal,65) or (s.badGoal and (s.badGoalUntil or 0)>now and goal:DistToSqr(s.badGoal)<100^2)
     if (invalid or not path or threatChanged or unsafe or (s.fleeAt or 0)<=now) and (s.fleeTry or 0)<=now then
         if now>=nextPath then
             nextPath=now+0.20; s.fleeTry=now+1.6
             local q,chosen,outlet,risk=planEscape(p,s,threat,now)
             if q then
                 s.fleeGoal=q; s.fleeThreat=threat; s.fleeAt=now+7
-                s.path=chosen; s.pathIndex=1; s.pathGoal=q; s.pathPartial=false; s.repathAt=now+7
+                s.path=chosen; s.pathIndex=1; s.pathGoal=q; s.pathPartial=false; s.pathUsesHeat=false; s.repathAt=now+7
                 s.escapePlan=q; s.escapeInfo=string.format("escape: %d nodes / exit %.0f / risk %.0f",#chosen,outlet,risk)
                 return q
             end

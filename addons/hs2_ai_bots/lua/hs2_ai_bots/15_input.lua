@@ -44,17 +44,30 @@ function inputTick(p,cmd)
             end
         end
     end
-    -- Same radius and progression rules as the decision loop, no point-level braking.
-    if not hop and not drop and not s.stop and not s.doorPlan and not s.unstuck
-        and s.path and s.pathIndex and s.way==s.path[s.pathIndex]
-        and now>=(s.advanceAt or 0) then
-        s.advanceAt=now+0.10
-        local oldWay=s.way
-        followPath(p,s,now)
-        if oldWay~=s.way then s.steer=nil end
-        if not s.way then s.nextThink=0 end
+    local following=not hop and not drop and not s.stop and not s.doorPlan and not s.unstuck and s.way
+    if following then
+        local path,index=s.path,s.pathIndex
+        local onPath=path and index and s.way==path[index]
+        if onPath then
+            -- Run the cheap radius test on input. Keep throttling hull traces if a node is blocked.
+            local retry=s.advanceProbeWay~=s.way or now>=(s.advanceProbeAt or 0)
+            if now>=(s.advanceAt or 0) or (retry and navReached(p,s.way,pointRadius(path,index))) then
+                local oldWay=s.way
+                s.advanceAt=now+0.10
+                s.advanceProbeAt=now+0.07; s.advanceProbeWay=oldWay
+                followPath(p,s,now)
+                if oldWay~=s.way then s.steer=nil end
+                if not s.way then s.nextThink=0 end
+            end
+        end
+        if s.way and (not s.steer or s.steer==s.way) and s.earlyThinkWay~=s.way
+            and (not onPath or (s.pathIndex==#path and not (path.tight and path.tight[s.pathIndex])))
+            and approachingWaypoint(p,s.way) then
+            s.earlyThinkWay=s.way
+            s.nextThink=0
+        end
     end
-    if not hop and not drop and not s.doorPlan and not s.unstuck and s.patrol and s.goal==s.patrol and not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
+    if following and s.way and s.patrol and s.goal==s.patrol and not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
         if patrolArrived(p,s,now) then
             s.patrol=nil; s.patrolAt=0; s.patrolTry=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil; s.nextThink=0
         end
@@ -141,9 +154,19 @@ function inputTick(p,cmd)
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
         if not s.doorRam and not hop then
-            local onward=s.path and s.pathIndex and s.path[s.pathIndex+1] and s.way==s.path[s.pathIndex] and not s.doorPlan
+            local path,index=s.path,s.pathIndex
+            local nextPoint=path and index and s.way==path[index] and (not s.steer or s.steer==s.way) and not s.doorPlan and path[index+1]
+            local straight=false
+            if nextPoint and not (path.tight and (path.tight[index] or path.tight[index+1])) then
+                local turn=nextPoint-s.way
+                local height=turn.z
+                turn.z=0
+                straight=math.abs(height)<=p:GetStepSize() and turn:Dot(delta)>0.85*turn:Length2D()*delta:Length2D()
+            end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
-            if not close and s.doorPhase~="cross" then speed=math.min(speed,math.max(onward and 85 or 24,delta:Length2D()*(onward and 8 or 5))) end
+            if not straight and not close and s.doorPhase~="cross" then
+                speed=math.min(speed,math.max(nextPoint and 85 or 24,delta:Length2D()*(nextPoint and 8 or 5)))
+            end
         end
         local doorPursuit=p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now and not s.stop and (s.doorPhase=="use door" or s.doorPhase=="approach door" or s.doorPhase=="touch door")
         if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or s.unstuck or (s.stairUntil or 0)>now) then speed=math.min(speed,100) end
@@ -195,5 +218,6 @@ hook.Add("StartCommand","HS2_StandaloneAI_Input",function(p,cmd)
     local t0=SysTime()
     inputTick(p,cmd)
     aiPerf=aiPerf or {avg=0,peak=0}
+    aiPerf.inputSince=aiPerf.inputSince or t0
     aiPerf.inputAcc=(aiPerf.inputAcc or 0)+(SysTime()-t0)
 end)

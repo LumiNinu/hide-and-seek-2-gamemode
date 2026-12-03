@@ -25,10 +25,10 @@ function decide(p,s,now)
     local style=personality(p)
     if lms or (s.alertUntil or 0)>now then s.hideUntil=nil; s.pauseUntil=nil end
     if not killer and (s.alertUntil or 0)>now then s.ritualGoal=nil; s.task=nil; s.taskAt=nil end
-    s.currentArea=nearest(pos)
+    s.currentArea=standingNavArea(pos) or nearest(pos)
     if now>=(s.visitAt or 0) then
         s.visitAt=now+1.0
-        local a=nearest(pos)
+        local a=s.currentArea
         s.visited=s.visited or {}
         if navValid(a) then s.visited[a:GetID()]=now end
         for id,t in pairs(s.visited) do if now-t>75 then s.visited[id]=nil end end
@@ -45,6 +45,9 @@ function decide(p,s,now)
             if killer then rememberEnemy(p,s,enemy,now) else s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
         end
         if updateDoor(p,s,now) then return end
+    end
+    if s.path and s.pathUsesHeat and heatCombat(p,s,now) then
+        s.path=nil; s.pathGoal=nil; s.pathIndex=nil; s.pathRetryAt=0
     end
     if IsValid(enemy) then
         if killer then rememberEnemy(p,s,enemy,now) else s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
@@ -117,9 +120,10 @@ function decide(p,s,now)
         s.taskAt=nil
         if not goal and not killer and not lms and not forcedExplore(s,now) then goal=exploreDoor(p,s,now) end
         if not goal then
-            if (patrolExpired(p,s,now) and (s.patrolTry or 0)<now) then
+            if (patrolExpired(p,s,now,oldWay) and (s.patrolTry or 0)<now) then
                 s.patrolTry=now+1.5
-                s.patrol=patrol(p,nil,now,false,killer and "hunt" or (style=="sneaky" and "hide" or nil))
+                local nextPatrol=patrol(p,nil,now,false,killer and "hunt" or (style=="sneaky" and "hide" or nil))
+                if nextPatrol or patrolArrived(p,s,now) then s.patrol=nextPatrol end
                 rememberRoam(s,s.patrol,now)
                 s.patrolExtensions=0
                 s.patrolAt=now+(killer and math.Rand(16,25) or math.Rand(15,24))
@@ -138,7 +142,7 @@ function decide(p,s,now)
     if not distance and (s.pauseUntil or 0)>now then s.sprint=false; s.path=nil; s.lastPos=nil; return end
     if s.attack and (clearWay(p,goal,enemy) or (canDuck(p) and clearWay(p,goal,enemy,true))) then s.way=goal; navigateLocal(p,s,now); return end
     if not goal then
-        if (s.localAt or 0)<now then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
+        if (s.localAt or 0)<now or (s.localGoal and approachingWaypoint(p,s.localGoal)) then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
         s.way=s.localGoal; navigateLocal(p,s,now); return
     end
     -- Route commitment: keep a usable route while another bot holds the global
@@ -172,21 +176,23 @@ function decide(p,s,now)
     else
         local changed=not s.pathGoal or s.pathGoal:DistToSqr(goal)>(chase and 260 or 140)^2
         local exhausted=not s.path or not s.path[s.pathIndex or 1]
+        local partialEnd=s.pathPartial and not exhausted and s.pathIndex==#s.path
+            and approachingWaypoint(p,s.path[s.pathIndex])
         local switched=IsValid(enemy) and IsValid(previous) and previous~=enemy
         if switched then s.repathAt=0 end
-        if (not (fleeing and s.escapePlan==goal and not exhausted and not changed)) and (exhausted or switched or ((changed or s.pathPartial) and (s.repathAt or 0)<=now) or (chase and (s.repathAt or 0)+3<=now)) and now>=nextPath and now>=(s.pathRetryAt or 0) then
+        if (not (fleeing and s.escapePlan==goal and not exhausted and not changed)) and (exhausted or partialEnd or switched or ((changed or s.pathPartial) and (s.repathAt or 0)<=now) or (chase and (s.repathAt or 0)+3<=now)) and now>=nextPath and now>=(s.pathRetryAt or 0) then
             nextPath=now+0.20
-            s.useHeatRoute=not chase and not fleeing and not s.task and not s.ritualGoal and goal==s.patrol and not heatCombat(p,s,now)
-            local path,partial=route(p,pos,goal,not killer and s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil,not fleeing)
-            s.useHeatRoute=false
+            local useHeat=heatEnabled:GetBool() and not chase and not fleeing and not s.task and not s.ritualGoal
+                and goal==s.patrol and not heatCombat(p,s,now)
+            local path,partial=route(p,pos,goal,fleeing and s.lastSeen or nil,not fleeing,useHeat)
             s.pathRetryAt=now+math.Rand(0.9,1.3)
             if path then
                 -- If a refreshed route includes our current area, skip a near
                 -- point behind us only when the following segment is reachable.
                 local index=1
-                if path[2] and oldWay and not reached(pos,oldWay) and path[1]:DistToSqr(pos)<90^2 and path[1]:DistToSqr(oldWay)>path[2]:DistToSqr(oldWay)
+                if path[2] and not (path.tight and path.tight[1]) and oldWay and not reached(pos,oldWay) and path[1]:DistToSqr(pos)<90^2 and path[1]:DistToSqr(oldWay)>path[2]:DistToSqr(oldWay)
                     and (clearWay(p,path[2]) or (canDuck(p) and clearWay(p,path[2],nil,true))) then index=2 end
-                s.path=path; s.pathGoal=goal; s.pathIndex=index; s.pathPartial=partial
+                s.path=path; s.pathGoal=goal; s.pathIndex=index; s.pathPartial=partial; s.pathUsesHeat=useHeat
                 s.repathAt=now+(chase and 1.15 or 2.0)+math.Rand(0,0.5)
             else
                 s.repathAt=now+1.0
@@ -209,7 +215,8 @@ function decide(p,s,now)
             end
         end
         if (goal-pos):Length2D()<150 and beginHop(p,s,goal,now) then s.way=goal; s.lastPos=nil; return end
-        if not s.localGoal or (s.localAt or 0)<now or pos:DistToSqr(s.localGoal)<45*45 then
+        if not s.localGoal or (s.localAt or 0)<now or pos:DistToSqr(s.localGoal)<45*45
+            or approachingWaypoint(p,s.localGoal) then
             if chase then
                 local toward=goal-pos; toward.z=0
                 if toward:Length2D()>8 then

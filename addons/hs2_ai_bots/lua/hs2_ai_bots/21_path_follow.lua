@@ -6,6 +6,17 @@ function navReached(p,q,radius)
     local delta=q-p:GetPos()
     return math.abs(delta.z)<=math.Clamp(p:GetStepSize()+3,12,24) and delta:Length2D()<=(radius or waypointRadius:GetFloat())
 end
+-- Request the next decision before braking at the end of the current segment.
+function approachingWaypoint(p,q)
+    local delta=q-p:GetPos()
+    if math.abs(delta.z)>p:GetStepSize()+3 then return false end
+    delta.z=0
+    local distance=delta:Length2D()
+    if distance>128 then return false end
+    local velocity=p:GetVelocity()
+    local speed=velocity:Length2D()
+    return speed>=80 and distance<=28+speed*0.20 and velocity:Dot(delta)>speed*distance*0.5
+end
 -- Lookahead is deliberately limited to flat/step-height segments, and never ignores a solid door.
 function navShortcut(p,q)
     local pos=p:GetPos()
@@ -88,7 +99,8 @@ function followPath(p,s,now)
     -- Do not skip height transitions or a corner toward a point behind the bot.
     for _=1,(probe and 2 or 0) do
         local q,nextQ=path[index],path[index+1]
-        if not q or not nextQ or (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
+        if not q or not nextQ or (path.tight and path.tight[index]) then break end
+        if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
         local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
         if a:Dot(b)<0 and a:Length2D()>12 then break end
         if p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now and not escapeSegmentSafe(pos,nextQ,s.lastSeen) then break end
@@ -116,8 +128,15 @@ function rememberLanding(p,s,move,now)
         -- A landing may already be beyond the portal we jumped from. Consume
         -- only nearby, actually reached nodes, never a distant higher floor.
         local i=s.pathIndex or 1
-        for j=math.min(#s.path,i+3),i,-1 do
-            if navReached(p,s.path[j],48) and navShortcut(p,s.path[j]) then s.pathIndex=j; break end
+        local last=math.min(#s.path,i+3)
+        if s.path.tight then
+            for j=i,last do
+                if s.path.tight[j] then last=j; break end
+            end
+        end
+        for j=last,i,-1 do
+            local radius=s.path.tight and s.path.tight[j] and pointRadius(s.path,j) or 48
+            if navReached(p,s.path[j],radius) and navShortcut(p,s.path[j]) then s.pathIndex=j; break end
         end
         followPath(p,s,now)
         s.steer=nil

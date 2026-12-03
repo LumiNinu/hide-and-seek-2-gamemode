@@ -62,7 +62,9 @@ function patrol(p, enemy, now, localOnly, mode)
         end
         return v
     end
-    local near=not localOnly and nearest(pos) or nil
+    local near=not localOnly and (s.currentArea or nearest(pos)) or nil
+    local exploring=not enemy and mode~="ritual" and not heatCombat(p,s,now)
+    local navHeat=exploring and heatEnabled:GetBool() and navValid(near)
     if navValid(near) then
         local queue={{a=near, cost=0, risk=0}}
         local graph={areas={}}
@@ -71,6 +73,8 @@ function patrol(p, enemy, now, localOnly, mode)
         local qi=1
         local limit=mode=="hunt" and 170 or (not enemy and mode~="ritual" and 120 or 80)
         local maxRise=navRise(p)
+        local stepSize=p:GetStepSize()
+        local drop=math.max(stepSize+2,maxDrop:GetFloat())
         local radius=mode=="hunt" and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
         while qi<=#queue and qi<=limit do
             local node=queue[qi]; qi=qi+1
@@ -88,12 +92,17 @@ function patrol(p, enemy, now, localOnly, mode)
                 end
                 if s.badGoal and (s.badGoalUntil or 0)>now and center:DistToSqr(s.badGoal)<180*180 then v=v-2500 end
                 local seen=s.visited and s.visited[node.a:GetID()]
-                if seen and not heatEnabled:GetBool() then v=v-math.max(0,1-(now-seen)/55)*(mode=="hunt" and 1100 or 450) end
+                if seen and not navHeat then v=v-math.max(0,1-(now-seen)/55)*(mode=="hunt" and 1100 or 450) end
                 v=v-penalty(center)*spread
                 if not enemy then
-                    if not heatEnabled:GetBool() or mode=="ritual" then v=v-roamPenalty(s,center,now) end
-                    if mode~="ritual" and not heatCombat(p,s,now) then
-                        if heatEnabled:GetBool() then v=v-heatCost(p,s,node.a,now)*420 else v=v-coveragePenalty(p,s,center,now) end
+                    v=v-roamPenalty(s,center,now)
+                    if exploring then
+                        if navHeat then
+                            local corridorHeat=node.heatDistance and node.heatDistance/math.max(1,node.cost) or 0
+                            v=v-heatValue(p,s,node.a,now)*420-corridorHeat*170
+                        else
+                            v=v-coveragePenalty(p,s,center,now)
+                        end
                     end
                     if reverseElevation(p,s,center,now) then v=v-2500 end
                 end
@@ -111,7 +120,7 @@ function patrol(p, enemy, now, localOnly, mode)
                         local h=node.a:ComputeAdjacentConnectionHeightChange(a)
                         local edge=tostring(node.a:GetID())..":"..tostring(a:GetID())
                         local noJump=navAttr(node.a,NAV_MESH_NO_JUMP or 8) or navAttr(a,NAV_MESH_NO_JUMP or 8)
-                        if pass and h<=(noJump and p:GetStepSize() or maxRise) and h>=-math.max(32,maxDrop:GetFloat())
+                        if pass and h<=(noJump and stepSize or maxRise) and h>=-drop
                             and (not s.badEdges or (s.badEdges[edge] or 0)<=now)
                             and (canDuck(p) or not navAttr(a,NAV_MESH_CROUCH or 1)) then
                             local c=a:GetCenter()
@@ -120,7 +129,9 @@ function patrol(p, enemy, now, localOnly, mode)
                             local k=a:GetID()
                             if enemy then graph[id][#graph[id]+1]=k; graph.areas[k]=a end
                             if not visited[k] and #queue<limit+60 then
-                                visited[k]=true; queue[#queue+1]={a=a,cost=node.cost+step,risk=node.risk+risk,parent=id}
+                                local heatDistance=navHeat and ((node.heatDistance or 0)+heatValue(p,s,a,now)*step) or nil
+                                visited[k]=true
+                                queue[#queue+1]={a=a,cost=node.cost+step,risk=node.risk+risk,parent=id,heatDistance=heatDistance}
                             end
                         end
                     end
@@ -150,9 +161,10 @@ function patrol(p, enemy, now, localOnly, mode)
         local floor=util.TraceLine({start=point+Vector(0,0,32),endpos=point-Vector(0,0,math.max(56,maxDrop:GetFloat())),mask=MASK_PLAYERSOLID,filter=filter(p)})
         if floor.Hit and floor.HitNormal.z>0.6 and (clearWay(p,floor.HitPos) or (canDuck(p) and clearWay(p,floor.HitPos,nil,true))) then
             local v=(enemy and floor.HitPos:Distance(enemy) or -math.abs(off))-penalty(floor.HitPos)*spread
-            if not heatEnabled:GetBool() or enemy then v=v-roamPenalty(s,floor.HitPos,now) end
-            if not enemy and not heatCombat(p,s,now) then
-                if heatEnabled:GetBool() then v=v-heatCost(p,s,nearest(floor.HitPos),now)*420 else v=v-coveragePenalty(p,s,floor.HitPos,now) end
+            v=v-roamPenalty(s,floor.HitPos,now)
+            if exploring then
+                local area=heatEnabled:GetBool() and standingNavArea(floor.HitPos)
+                if area then v=v-heatValue(p,s,area,now)*420 else v=v-coveragePenalty(p,s,floor.HitPos,now) end
             end
             if enemy and not escapeSegmentSafe(pos,floor.HitPos,enemy) then v=v-900 end
             if enemy and s.badGoal and (s.badGoalUntil or 0)>now and floor.HitPos:DistToSqr(s.badGoal)<180^2 then v=v-1200 end
