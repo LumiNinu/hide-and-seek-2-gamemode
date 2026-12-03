@@ -321,11 +321,79 @@ function alignRetry(p,s,now)
     if duck then s.duckUntil=now+1.4 end
     return true
 end
+-- Pick a committed, collision-checked line through a nearby portal. This
+-- also covers open frames made of world brushes, where there is no door entity.
+function steerPortal(p,s,now)
+    local path,i=s.path,s.pathIndex
+    local pair=path and path.portalPairs and path.portalPairs[i or 1]
+    if not pair or s.doorPlan then return false end
+    local pos=p:GetPos()
+    if (pos-pair.mid):Length2D()>150 or math.abs(pos.z-pair.mid.z)>p:GetStepSize()+8 then return false end
+    local plan=s.portalSteer
+    if plan and plan.pair~=pair then s.portalSteer=nil; plan=nil end
+    if not plan then
+        if now<(s.portalProbeAt or 0) then return false end
+        s.portalProbeAt=now+0.35
+        -- Test the real standing and duck hulls, not the model or melee hitbox.
+        -- On a closed door these checks fail and normal +use handling takes over.
+        for _,duck in ipairs({false,true}) do
+            if not duck or canDuck(p) then
+                local depth=math.Clamp(portalHullHalf(p,pair.dir,duck)+18,30,68)
+                local sideRoom=math.Clamp(pair.width*0.5-portalHullHalf(p,pair.side,duck)-3,0,20)
+                for _,off in ipairs({0,sideRoom,-sideRoom}) do
+                    local mid=pair.mid+pair.side*off
+                    local a=groundPoint(p,mid-pair.dir*depth)
+                    local b=groundPoint(p,mid+pair.dir*depth)
+                    if a and b and doorSegment(p,a,b,duck) then
+                        local past=(pos-mid):Dot(pair.dir)>=-depth+8
+                        if past and doorSegment(p,pos,b,duck) then
+                            plan={pair=pair,goal=b,exit=b,duck=duck,cross=true,untilTime=now+2.4}
+                        elseif doorSegment(p,pos,a,duck) then
+                            plan={pair=pair,goal=a,exit=b,duck=duck,cross=false,untilTime=now+2.4}
+                        end
+                        if plan then break end
+                    end
+                end
+            end
+            if plan then break end
+        end
+        if not plan then return false end
+        s.portalSteer=plan
+    end
+    if now>=plan.untilTime then s.portalSteer=nil; return false end
+    if not plan.cross and (pos-plan.goal):Length2D()<=10 then
+        if not doorSegment(p,pos,plan.exit,plan.duck) then s.portalSteer=nil; return false end
+        plan.cross=true; plan.goal=plan.exit
+    end
+    if plan.cross and (pos-pair.mid):Dot(pair.dir)>=portalHullHalf(p,pair.dir,plan.duck)+4
+        and (pos-plan.exit):Length2D()<=18 then
+        local j=i
+        if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
+        s.pathIndex=j+1; s.way=path[j+1]; s.steer=nil; s.portalSteer=nil
+        s.detour=nil; s.detourUntil=0; s.nextThink=0
+        s.waypointDetail="portal crossed"; s.waypointDetailUntil=now+2
+        return s.way~=nil
+    end
+    if now>=(plan.checkAt or 0) then
+        plan.checkAt=now+0.25
+        if not doorSegment(p,pos,plan.goal,plan.duck) then s.portalSteer=nil; return false end
+    end
+    s.steer=plan.goal; s.stop=false; s.sprint=false; s.duck=plan.duck
+    s.duckUntil=plan.duck and now+0.5 or 0
+    s.detour=nil; s.detourUntil=0; s.moveIntent=now+0.8
+    s.waypointDetail=plan.duck and "portal duck" or "portal center"; s.waypointDetailUntil=now+0.6
+    return true
+end
+
 function followPath(p,s,now)
     local path=s.path
     if not path then return nil end
     local index=s.pathIndex or 1
     local pos=p:GetPos()
+    local committed=s.portalSteer
+    if committed and path.portalPairs and path.portalPairs[index]==committed.pair and now<committed.untilTime then
+        return s.way or path[index]
+    end
     local previous=s.followSamplePath==path and now-(s.followSampleAt or 0)<0.6 and s.followSample or nil
     s.followSamplePath=path; s.followSample=pos; s.followSampleAt=now
     local duck=false
@@ -350,6 +418,8 @@ function followPath(p,s,now)
             end
         end
         local arrived=aligned or sweptArrival(p,q,previous,radius,strict,propGoal)
+        local pair=path.portalPairs and path.portalPairs[index]
+        if strict=="post" and pair and (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+3 then arrived=false end
         if not arrived and not strict and waypointBodyArrived(p,s,q,radius,now) then
             -- Do not skip a necessary climb or portal: a reachable next
             -- segment must exist, or this must be the final patrol goal.

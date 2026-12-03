@@ -47,20 +47,34 @@ function portalSpan(a,b)
     if wx<-12 or wy<-12 then return end
     local ac,bc=ai.center,bi.center
     local mid=Vector((x0+x1)*0.5,(y0+y1)*0.5,0)
-    if wx>=wy then return mid,Vector(0,bc.y>=ac.y and 1 or -1,0),wx end
+    -- Shared edge orientation comes from the separation of the two rectangles.
+    -- For overlapping/square samples, use centre displacement as the tie-break.
+    local acrossY=wx>wy+4 or (math.abs(wx-wy)<=4 and math.abs(bc.y-ac.y)>=math.abs(bc.x-ac.x))
+    if acrossY then return mid,Vector(0,bc.y>=ac.y and 1 or -1,0),wx end
     return mid,Vector(bc.x>=ac.x and 1 or -1,0,0),wy
 end
-function appendAligned(path,a,b,stepSize)
+function portalHullHalf(p,axis,duck)
+    local mn,mx=hullFor(p,duck)
+    return math.max(math.abs(mn.x),math.abs(mx.x))*math.abs(axis.x)
+        +math.max(math.abs(mn.y),math.abs(mx.y))*math.abs(axis.y)
+end
+function appendAligned(p,path,a,b,stepSize)
     if not doorAlign:GetBool() or not navValid(a) or not navValid(b) then return false end
     if math.abs(navHeight(a,b))>stepSize then return false end
     local mid,dir,width=portalSpan(a,b)
-    if not mid or width<20 or width>=90 then return false end
-    local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*36)
-    local post=b:GetClosestPointOnArea(Vector(mid.x,mid.y,b:GetCenter().z)+dir*36)
-    if not pre or not post then return false end
-    path.tight=path.tight or {}
-    path[#path+1]=pre; path.tight[#path]="pre"
-    path[#path+1]=post; path.tight[#path]="post"
+    if not mid or width<16 then return false end
+    local side=Vector(-dir.y,dir.x,0)
+    local half=portalHullHalf(p,side,false)
+    if width>=math.max(90,2*half+44) then return false end
+    local depth=math.Clamp(portalHullHalf(p,dir,false)+22,32,72)
+    local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*depth)
+    local post=b:GetClosestPointOnArea(Vector(mid.x,mid.y,b:GetCenter().z)+dir*depth)
+    if not pre or not post or (post-pre):Dot(dir)<8 then return false end
+    mid.z=(pre.z+post.z)*0.5
+    path.tight=path.tight or {}; path.portalPairs=path.portalPairs or {}
+    local pair={mid=mid,dir=dir,side=side,width=width,pre=pre,post=post}
+    path[#path+1]=pre; path.tight[#path]="pre"; path.portalPairs[#path]=pair
+    path[#path+1]=post; path.tight[#path]="post"; path.portalPairs[#path]=pair
     return true
 end
 -- V21: static per-area data is cached (centre, neighbours, attributes, height
@@ -149,8 +163,12 @@ function route(p, from, goal, danger, allowPartial, useHeat)
                 local inward=nextArea:GetCenter()-q; inward.z=0
                 if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
             end
-            if not appendAligned(path,last,nextArea,stepSize) then path[#path+1]=q end
-            path[#path+1]=nextArea:GetCenter()
+            local aligned=appendAligned(p,path,last,nextArea,stepSize)
+            if not aligned then path[#path+1]=q end
+            local center=nextArea:GetCenter()
+            local pair=aligned and path.portalPairs[#path]
+            -- Do not turn back toward an area centre after crossing its edge.
+            if not pair or (center-pair.post):Dot(pair.dir)>8 then path[#path+1]=center end
             last=nextArea
         end
         if complete then path[#path+1]=goal end

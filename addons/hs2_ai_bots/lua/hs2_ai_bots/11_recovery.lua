@@ -194,7 +194,10 @@ function updateRecovery(p,s,now)
         end
         if not s.stuckPos or pos:DistToSqr(s.stuckPos)>16^2 then s.stuckPos=pos; s.stuckAt=now; return false end
         local age=now-(s.stuckAt or now)
-        if age<0.45 then return false end
+        local portal=s.portalSteer
+        local committed=portal and s.path and s.path.portalPairs and s.path.portalPairs[s.pathIndex or 1]==portal.pair and now<portal.untilTime
+        if age<(committed and 0.9 or 0.45) then return false end
+        if committed then s.portalSteer=nil end
         -- Recovery runs before the normal brain. Give a low obstruction a
         -- checked hop here as well, otherwise repeated recovery suppresses jumping.
         if goal and not s.doorPlan and beginHop(p,s,s.way or goal,now) then

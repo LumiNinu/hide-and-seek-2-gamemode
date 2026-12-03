@@ -169,14 +169,16 @@ function inputTick(p,cmd)
         local aim=(s.doorAim-p:EyePos()):Angle()
         ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
     end
-    local doorway=s.doorPlan and (s.doorPhase=="cross" or s.doorPhase=="align door") and not s.doorAim
-    if doorway and delta:Length2D()>8 then
+    local portal=s.portalSteer and s.path and s.path.portalPairs
+        and s.path.portalPairs[s.pathIndex or 1]==s.portalSteer.pair and now<s.portalSteer.untilTime
+        and not s.doorPlan and not s.unstuck and not hop and not drop
+    local doorway=(s.doorPlan and (s.doorPhase=="cross" or s.doorPhase=="align door") and not s.doorAim) or portal
+    if doorway and delta:Length2D()>5 then
+        -- Movement commands below are already transformed into view-relative
+        -- forward/side input, so waiting for an exact eye yaw causes stalls.
+        -- Commit to the checked line without zeroing movement on turns.
         local yaw=delta:Angle().y
-        if math.abs(math.AngleDifference(yaw,ang.y))<=12 then
-            ang=Angle(0,yaw,0)
-        else
-            delta=Vector(0,0,0)
-        end
+        if math.abs(math.AngleDifference(yaw,ang.y))<=12 then ang=Angle(0,yaw,0) end
     end
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
     local sprint=not doorway and s.sprint and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
@@ -191,7 +193,7 @@ function inputTick(p,cmd)
     if sprint then cmd:AddKey(IN_SPEED) end
     local tightMove=not hop and not drop and not s.doorPlan and s.path and s.pathIndex
         and s.way==s.path[s.pathIndex] and (not s.steer or s.steer==s.way) and s.path.tight and s.path.tight[s.pathIndex]
-    if delta:Length2D()>((hop or drop or tightMove) and 5 or 10) then
+    if delta:Length2D()>((hop or drop or tightMove or doorway) and 5 or 10) then
         local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
         speed=math.max(0,speed)
         -- HS2 drains stamina even without Shift above its configured velocity threshold.

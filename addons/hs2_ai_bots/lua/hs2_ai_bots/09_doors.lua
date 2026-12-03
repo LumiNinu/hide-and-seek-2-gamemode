@@ -197,7 +197,9 @@ local function doorPortal(s,hit,dir)
             local axis=after-before; axis.z=0
             if middle:DistToSqr(hit)<=72^2 and axis:Length2D()>1 then
                 axis:Normalize()
-                if axis:Dot(dir)>0.1 then return before,after,axis end
+                local pair=path.portalPairs and path.portalPairs[i]
+                if pair then axis=pair.dir end
+                if axis:Dot(dir)>0.1 then return before,after,axis,pair end
             end
         end
     end
@@ -205,7 +207,7 @@ end
 
 function beginDoor(p,s,e,dir,hit,now)
     local pos=p:GetPos()
-    local before,after,axis=doorPortal(s,hit,dir)
+    local before,after,axis,pair=doorPortal(s,hit,dir)
     dir=axis or dir
     local dist=math.Clamp(pos:Distance(hit)+110,120,240)
     local cross=groundPoint(p,pos+dir*dist) or pos+dir*dist
@@ -218,9 +220,14 @@ function beginDoor(p,s,e,dir,hit,now)
         if safe>pos:Distance(hit)+24 then cross=groundPoint(p,pos+dir*safe) or pos+dir*safe end
     end
     local bodyRadius=math.max(math.abs(mn.x),math.abs(mn.y),mx.x,mx.y)
-    local thresholdExit=groundPoint(p,hit+dir*(2*bodyRadius+22))
-    if after and (after-hit):Dot(dir)>bodyRadius+8 then thresholdExit=after end
-    s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,thresholdExit=thresholdExit,alignEntry=before,
+    -- TraceHull.HitPos is the swept hull origin, not the physical door plane.
+    -- Use the actual NAV portal plane whenever available, and stay on its axis.
+    local plane=pair and pair.mid or hit+dir*portalHullHalf(p,dir,false)
+    local clearance=portalHullHalf(p,dir,false)+12
+    local thresholdExit=groundPoint(p,plane+dir*clearance)
+    if after and (after-plane):Dot(dir)>=clearance then thresholdExit=after end
+    if thresholdExit and (thresholdExit-pos):Dot(dir)>8 then cross=thresholdExit end
+    s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,thresholdExit=thresholdExit,alignEntry=before,plane=plane,pair=pair,
         dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
     s.door=e; s.doorSince=now; s.doorDetail="checking gate/door"
     -- Preserve the main route: doorway movement is temporary steering, not a new destination.

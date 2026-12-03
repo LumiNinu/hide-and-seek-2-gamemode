@@ -5,6 +5,7 @@ function crossingDone(p,d)
     local delta=pos-d.cross
     local along=delta:Dot(d.dir)
     local side=Vector(-d.dir.y,d.dir.x,0)
+    if d.plane and (pos-d.plane):Dot(d.dir)<portalHullHalf(p,d.dir,p:Crouching())+3 then return false end
     return math.abs(delta.z)<24 and (delta:Length2D()<20 or (along>=-8 and along<75 and math.abs(delta:Dot(side))<25))
 end
 function finishDoorCross(p,s,d,now)
@@ -46,6 +47,7 @@ function tryDoorExit(p,s,d,now)
     local pos=p:GetPos()
     local function try(q)
         if not q or (q-pos):Dot(d.dir)<=8 then return false end
+        if d.plane and (q-d.plane):Dot(d.dir)<portalHullHalf(p,d.dir,true)+4 then return false end
         local clear,duck=doorSegmentMode(p,pos,q)
         if not clear then return false end
         d.phase="cross"; d.cross=q; d.crossCommitted=true
