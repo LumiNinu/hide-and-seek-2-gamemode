@@ -64,7 +64,7 @@ local function sendSnapshot(bots,recipients,now)
             ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z))
         local d=s.doorPlan
         net.WriteString(d and IsValid(d.ent) and (d.ent:GetClass().." #"..d.ent:MapCreationID()) or "-")
-        net.WriteString(tostring((d and s.doorDetail) or (s.hop and s.jumpDetail) or ((s.waypointDetailUntil or 0)>now and s.waypointDetail) or ((s.jumpProbeUntil or 0)>now and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
+        net.WriteString(tostring((d and s.doorDetail) or ((s.hop or s.climb) and s.jumpDetail) or ((s.waypointDetailUntil or 0)>now and s.waypointDetail) or ((s.jumpProbeUntil or 0)>now and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
         net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
         net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
         local radius=0

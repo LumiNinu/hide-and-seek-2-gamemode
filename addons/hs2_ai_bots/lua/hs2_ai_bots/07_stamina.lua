@@ -27,6 +27,101 @@ function beginHop(p,s,way,now)
     s.detour=nil; s.detourUntil=0; s.duckUntil=0; s.steer=nil
     return true
 end
+-- Native HS2 climb/mantle fallback. Never change movement physics.
+local climbEnabled=CreateConVar("hs2_ai_climb","1",FCVAR_ARCHIVE,"Use native climbing and Myers mantle",0,1)
+local function climbKind(p,now)
+    if not climbEnabled:GetBool() or p:Team()~=TEAM_HS_KILLER or not allowed(p)
+        or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) then return end
+    if p:GetNWFloat("HS2_ClimbSpeed",0)>0 and cvnum("hs2_pill_climb",1)~=0 and isfunction(HS2_ClimbWall) then return "wall" end
+    if p:GetNWString("HS2_CharID","")=="Michael_Myers" and jumpAllowed(p,now) and (p.HS2_MyersMantleAt or 0)<=now then
+        local w=p:GetActiveWeapon()
+        if IsValid(w) and w:GetClass()=="weapon_halloween_knife" and (not w.GetSwingFinished or w:GetSwingFinished()<=now)
+            and not IsValid(p:GetNW2Entity("HK.ActionWeapon")) and not p:GetNW2Bool("HK.Shape",false) then return "mantle" end
+    end
+end
+local function climbHull(p,a,b)
+    local mn,mx=p:GetHull()
+    return util.TraceHull({start=a,endpos=b,mins=mn,maxs=mx,mask=MASK_PLAYERSOLID,
+        collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
+end
+function beginClimb(p,s,way,now)
+    if not way or s.climb or s.hop or s.drop or s.doorPlan or s.unstuck or not p:OnGround()
+        or now<(s.climbProbeAt or 0) or s.recover then return false end
+    local kind=climbKind(p,now)
+    if not kind then return false end
+    s.climbProbeAt=now+0.65
+    local pos=p:GetPos(); local dir=way-pos; dir.z=0
+    local len=dir:Length2D()
+    if len<8 or len>180 then return false end
+    dir:Normalize()
+    local mn,mx=p:GetHull()
+    local radius=math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))
+    local reach=kind=="mantle" and 48 or radius+40
+    local h=Vector(0,0,20)
+    local wall=util.TraceLine({start=pos+h,endpos=pos+h+dir*math.min(reach,len+radius),mask=MASK_SOLID,filter=filter(p)})
+    if not wall.Hit or wall.StartSolid or math.abs(wall.HitNormal.z)>0.5 or isDoor(wall.Entity) then return false end
+    local distance=(wall.HitPos-pos):Dot(dir)
+    if kind=="wall" and distance>radius+12 then return false end
+    local maxHeight=kind=="mantle" and 96 or 180
+    local beyond=kind=="mantle" and 18 or radius+12
+    local above=Vector(wall.HitPos.x,wall.HitPos.y,pos.z+maxHeight+4)+dir*beyond
+    local floor=util.TraceLine({start=above,endpos=above-Vector(0,0,maxHeight+8),mask=MASK_SOLID,filter=filter(p)})
+    if not floor.Hit or floor.StartSolid or floor.HitNormal.z<0.7 or isDoor(floor.Entity) then return false end
+    local q=floor.HitPos; local rise=q.z-pos.z
+    if rise<=p:GetStepSize()+3 or rise>maxHeight or reverseElevation(p,s,q,now) then return false end
+    if way.z<q.z-24 and (way-q):Length2D()<radius then return false end
+    local top=q+Vector(0,0,4)
+    if not util.IsInWorld(top) or blocked(climbHull(p,top,top)) then return false end
+    if kind=="wall" then
+        local up=Vector(pos.x,pos.y,top.z)
+        if blocked(climbHull(p,pos+Vector(0,0,2),up)) or blocked(climbHull(p,up,top)) then return false end
+    end
+    s.climb={kind=kind,origin=pos,goal=q,dir=dir,untilTime=now+math.Clamp(rise/math.max(60,p:GetNWFloat("HS2_ClimbSpeed",100))+1.2,1.4,4),
+        started=now,progressAt=now,bestZ=pos.z,phase="rise"}
+    s.way=q; s.steer=q; s.stop=false; s.sprint=false; s.attack=false; s.detour=nil; s.detourUntil=0
+    s.portalSteer=nil; s.localPathPatch=nil; s.duckUntil=0
+    s.jumpDetail=kind=="wall" and "climb wall" or "native mantle"; s.jumpProbeUntil=now+3
+    return true
+end
+local function finishClimb(p,s,now,ok)
+    local c=s.climb
+    s.climb=nil; s.way=nil; s.steer=nil; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
+    s.nextThink=0; s.stuckPos=nil; s.stuckAt=nil; s.climbProbeAt=now+(ok and 0.6 or 2.5)
+    s.jumpDetail=ok and "climb landed" or "climb blocked"; s.jumpProbeUntil=now+2
+    if ok and c then rememberLanding(p,s,c,now) end
+end
+function climbInput(p,s,cmd,now)
+    local c=s.climb
+    if not c then return false end
+    local pos=p:GetPos()
+    if not allowed(p) or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) or not climbEnabled:GetBool() then
+        finishClimb(p,s,now,false); return true
+    end
+    if p:OnGround() and math.abs(pos.z-c.goal.z)<12 and (pos-c.goal):Length2D()<36 then
+        finishClimb(p,s,now,true); return true
+    end
+    if pos.z>c.bestZ+5 then c.bestZ=pos.z; c.progressAt=now end
+    if now>c.untilTime or (c.phase=="rise" and now-c.progressAt>0.65) then
+        finishClimb(p,s,now,false); return true
+    end
+    local ang=Angle(0,c.dir:Angle().y,0)
+    cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    if c.kind=="mantle" then
+        if not c.issued then c.issued=true; cmd:AddKey(IN_JUMP) end
+        cmd:SetForwardMove(90); cmd:AddKey(IN_FORWARD)
+        return true
+    end
+    if pos.z>=c.goal.z+2 then c.phase="across" end
+    if c.phase=="rise" then
+        cmd:AddKey(IN_ATTACK2); cmd:SetForwardMove(85); cmd:AddKey(IN_FORWARD)
+    else
+        local delta=c.goal-pos; delta.z=0
+        if delta:Dot(c.dir)>4 then
+            cmd:SetForwardMove(math.Clamp(delta:Length2D()*4,45,150)); cmd:AddKey(IN_FORWARD)
+        end
+    end
+    return true
+end
 function manageSprint(p,s,want,danger,now)
     local fraction=staminaFraction(p)
     local killer=p:Team()==TEAM_HS_KILLER

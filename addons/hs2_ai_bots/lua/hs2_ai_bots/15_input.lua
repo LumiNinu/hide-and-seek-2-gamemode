@@ -3,7 +3,7 @@ function inputTick(p,cmd)
     if not owned(p) or not enabled:GetBool() then return end
     cmd:ClearButtons(); cmd:ClearMovement()
     if ready() and states[p] and states[p].abilityMove and abilityMoveInput(p,states[p],cmd,CurTime()) then return end
-    if not ready() or not allowed(p) then if states[p] then states[p].hop=nil; states[p].drop=nil; states[p].way=nil; states[p].steer=nil; states[p].nextThink=0 end; return end
+    if not ready() or not allowed(p) then if states[p] then states[p].climb=nil; states[p].hop=nil; states[p].drop=nil; states[p].way=nil; states[p].steer=nil; states[p].nextThink=0 end; return end
     local s=states[p]
     if not s then return end
     if p:GetNWString("HS2_CharID","")=="Michael_Myers" and IsValid(p:GetNW2Entity("HK.ActionWeapon")) then return end
@@ -12,6 +12,7 @@ function inputTick(p,cmd)
     if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then s.hop=nil; s.drop=nil; clearDoorPlan(s); return end
     local now=CurTime()
     local pos=p:GetPos()
+    if s.climb and climbInput(p,s,cmd,now) then return end
     local hop=s.hop
     local drop=s.drop
     if drop then

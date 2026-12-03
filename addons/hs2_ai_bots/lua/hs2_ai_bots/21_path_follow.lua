@@ -352,7 +352,7 @@ function fastPortalAdvance(p,s,now)
     end
     -- Do not finish until the rear of the actual hull clears the doorway.
     if (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+4
-        or ((pos-plan.exit):Length2D()>math.Clamp(speed*0.14+14,18,44) and (pos-plan.exit):Dot(pair.dir)<0) then return false end
+        or ((pos-plan.exit):Length2D()>math.Clamp(speed*0.14+14,18,44) and ((pos-plan.exit):Dot(pair.dir)<0 or math.abs((pos-plan.exit):Dot(pair.side))>24)) then return false end
     local j=i
     if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
     local nextQ=path[j+1]
@@ -468,6 +468,21 @@ function followPath(p,s,now)
             end
         end
         local arrived=aligned or sweptArrival(p,q,previous,radius,strict,propGoal)
+        if not arrived and not strict and s.sprint and pursuitPressure(p,s,now) and p:OnGround()
+            and path[index+1] and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1])
+            and math.abs(q.z-pos.z)<=p:GetStepSize()+3 and math.abs(path[index+1].z-pos.z)<=p:GetStepSize()+3
+            and now>=(s.runAdvanceAt or 0) then
+            local v=p:GetVelocity(); v.z=0
+            local delta=q-pos; delta.z=0
+            local nextDelta=path[index+1]-pos; nextDelta.z=0
+            local reach=math.Clamp(v:Length2D()*0.13+radius,radius,78)
+            if delta:Length2D()<=reach and v:Length2D()>75 and delta:Dot(v)>=-8*v:Length2D()
+                and nextDelta:Dot(v)>0 then
+                s.runAdvanceAt=now+0.10
+                local clear,crouch=safeNext(path[index+1])
+                if clear and not crouch then arrived=true; duck=false end
+            end
+        end
         local pair=path.portalPairs and path.portalPairs[index]
         if strict=="post" and pair and (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+3 then arrived=false end
         if not arrived and not strict and waypointBodyArrived(p,s,q,radius,now) then

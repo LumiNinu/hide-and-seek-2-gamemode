@@ -326,7 +326,7 @@ function navigateLocal(p,s,now)
     end
     -- Low obstacles get a checked jump before radial avoidance or edge seeking.
     -- Use the actual path node rather than a lateral detour as the jump direction.
-    if not nearNarrowPortal(p,s) and beginHop(p,s,s.way,now) then return end
+    if not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
     if tryLocalRepath(p,s,now) then return end
     local path,index=s.path,s.pathIndex
     local waypoint=s.way==s.patrol or (path and index and s.way==path[index] and not (path.tight and path.tight[index]))

@@ -151,7 +151,7 @@ function finishRecovery(p,s,now)
 end
 function updateRecovery(p,s,now)
     if s.team~=p:Team() or s.round~=HS2.RoundStartTime then return false end
-    if not recoveryAllowed(p) or s.hop or s.drop or s.resting or s.taskAt or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now then
+    if not recoveryAllowed(p) or s.climb or s.hop or s.drop or s.resting or s.taskAt or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now then
         s.unstuck=nil; s.stuckAt=nil; s.stuckPos=nil; return false
     end
     local pos=p:GetPos()
@@ -200,7 +200,7 @@ function updateRecovery(p,s,now)
         if committed then s.portalSteer=nil end
         -- Recovery runs before the normal brain. Give a low obstruction a
         -- checked hop here as well, otherwise repeated recovery suppresses jumping.
-        if goal and not s.doorPlan and beginHop(p,s,s.way or goal,now) then
+        if goal and not s.doorPlan and (beginHop(p,s,s.way or goal,now) or beginClimb(p,s,s.way or goal,now)) then
             s.stuckPos=nil; s.stuckAt=nil
             return true
         end

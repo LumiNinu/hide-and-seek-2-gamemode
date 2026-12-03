@@ -6,6 +6,7 @@ function decide(p,s,now)
         for k in pairs(s) do s[k]=nil end
         s.team=p:Team(); s.round=HS2.RoundStartTime
     end
+    if s.climb then return end
     if s.hop and now<s.hop.untilTime then return end
     if s.drop and now<s.drop.untilTime then return end
     s.drop=nil
@@ -160,6 +161,8 @@ function decide(p,s,now)
         if (s.localAt or 0)<now or (s.localGoal and approachingWaypoint(p,s.localGoal)) then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
         s.way=s.localGoal; navigateLocal(p,s,now); return
     end
+    if killer and goal.z>pos.z+p:GetStepSize()+3 and (goal-pos):Length2D()<=120
+        and not nearNarrowPortal(p,s) and (beginHop(p,s,goal,now) or beginClimb(p,s,goal,now)) then return end
     -- Route commitment: keep a usable route while another bot holds the global
     -- path budget. A moving chase target must not force a random local goal each think.
     local chase=killer and (IsValid(enemy) or (s.seenUntil or 0)>now)
