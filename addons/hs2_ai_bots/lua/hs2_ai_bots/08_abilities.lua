@@ -221,6 +221,138 @@ local function chooseTravel(p,s,pill,id,now)
     return false
 end
 
+-- Special modes are intentionally separate from ground NAV and the normal
+-- allowed() gate. Only a short supported, collision-checked approach is used.
+local function abilityRoom(p,q)
+    if not util.IsInWorld(q) then return false end
+    local mn,mx=p:GetHull()
+    local at=q+Vector(0,0,2)
+    if not util.IsInWorld(at+Vector(0,0,mx.z)) then return false end
+    local f=filter(p)
+    local tr=util.TraceHull({start=at,endpos=at,mins=mn,maxs=mx,filter=f,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})
+    if blocked(tr) then return false end
+    local floor=util.TraceLine({start=at+Vector(0,0,8),endpos=at-Vector(0,0,26),filter=f,mask=MASK_PLAYERSOLID})
+    return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
+end
+local function modeSegment(p,a,b)
+    if blocked(passage(p,a,b,false)) then return false end
+    local n=math.Clamp(math.ceil((b-a):Length2D()/80),1,9)
+    for i=1,n do
+        if not abilityRoom(p,a+(b-a)*(i/n)) then return false end
+    end
+    return true
+end
+local function modeGoal(p,enemy,standOff)
+    if not p:OnGround() or not sight(p,enemy) then return end
+    local pos=p:GetPos(); local delta=enemy:GetPos()-pos
+    if math.abs(delta.z)>18 then return end
+    delta.z=0
+    local d=delta:Length2D()
+    if d<standOff+180 then return end
+    local q=pos+delta:GetNormalized()*math.min(520,d-standOff)
+    if modeSegment(p,pos,q) then return q end
+end
+local function beginAbilityMove(p,s,kind,q,now,slot)
+    s.abilityMove={kind=kind,goal=q,origin=p:GetPos(),safe=p:GetPos(),round=HS2.RoundStartTime,
+        started=now,untilTime=now+5,slot=slot,move=false}
+    s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil; s.hop=nil; s.drop=nil
+    s.portalSteer=nil; s.localPathPatch=nil; s.stop=true; s.attack=false; s.sprint=false
+    s.lastSkillStatus="special movement"
+end
+local function realitySlot(p,now)
+    local H=HalloweenKnifeHunt
+    if not H or not H.Loadout or not H.UseAbility or p:GetNW2Float("HK.CD.reality",0)>now then return end
+    for i=1,3 do
+        local def=H.Loadout(p,i)
+        if def and def.id=="reality" then return i end
+    end
+end
+local function specialActive(p,m)
+    if m.kind=="shape" then return p:GetNW2Bool("HK.Shape",false) end
+    local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
+    return IsValid(pill) and pill:GetNWBool("HerobrineCloaked",false)
+end
+function abilityMoveTick(p,s,now)
+    local m=s and s.abilityMove
+    if not m then return false end
+    if not p:Alive() or m.round~=HS2.RoundStartTime or not specialActive(p,m) then
+        s.abilityMove=nil; s.path=nil; s.pathIndex=nil; s.way=nil; s.steer=nil
+        s.stuckPos=nil; s.stuckAt=nil; s.nextThink=0; s.pathRetryAt=0
+        s.lastSkillStatus="normal movement restored"
+        return false
+    end
+    if now<(m.checkAt or 0) then return true end
+    m.checkAt=now+0.12
+    local pos=p:GetPos()
+    local safe=abilityRoom(p,pos)
+    if safe then m.safe=pos end
+    local interrupted=not enabled:GetBool() or not abilities:GetBool() or not active() or p:IsFrozen()
+        or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p))
+    local delta=m.goal-pos; delta.z=0
+    local distance=delta:Length2D()
+    local passed=(pos-m.goal):Dot(m.goal-m.origin)>0
+    if distance<=26 or passed or now>=m.untilTime or interrupted then m.exit=true end
+    if m.kind=="shape" and p:GetNW2Int("HK.ShapePhase",0)~=2 then
+        m.move=false; return true
+    end
+    if m.exit and safe then
+        m.move=false
+        if now>=(m.exitAt or 0) then
+            m.exitAt=now+0.35
+            if m.kind=="shape" then
+                local H=HalloweenKnifeHunt
+                local slot=not interrupted and realitySlot(p,now)
+                if slot and H and H.UseAbility then skillCall(s,"Myers reality exit",now,5,H.UseAbility,p,slot)
+                elseif HalloweenKnifeToggleShape then skillCall(s,"Myers shape exit",now,2,HalloweenKnifeToggleShape,p) end
+                -- If normal exit is refused near a witness, retreat along the
+                -- checked approach instead of staying in an endless flight.
+                if p:GetNW2Bool("HK.Shape",false) and p:GetNW2Int("HK.ShapePhase",0)==2
+                    and now-m.started>6 and (pos-m.origin):Length2D()>28 then
+                    m.goal=m.origin; m.exit=false; m.untilTime=now+2
+                end
+            else
+                local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
+                local fn=IsValid(pill) and pill.formTable and pill.formTable.herobrine_survivor_keybinds
+                if isfunction(fn) and now>=(pill.durcdHerobrine_r or 0) then
+                    -- This is the native cloak-off path, not skillReady(),
+                    -- because the pack itself switched MOVETYPE_NOCLIP.
+                    local ok,err=pcall(fn,p,pill,KEY_R)
+                    if not ok then ErrorNoHalt("[HS2 AI] Herobrine cloak exit: "..tostring(err).."\n") end
+                end
+            end
+        end
+        return true
+    end
+    if m.exit and not safe then
+        m.goal=m.safe
+        delta=m.goal-pos; delta.z=0; distance=delta:Length2D()
+    end
+    if distance<=8 or interrupted then m.move=false; return true end
+    local check=pos+delta:GetNormalized()*math.min(distance,100)
+    if modeSegment(p,pos,check) then
+        m.move=true
+    else
+        m.move=false; m.exit=true
+    end
+    return true
+end
+function abilityMoveInput(p,s,cmd,now)
+    local m=s and s.abilityMove
+    if not m or not specialActive(p,m) then return false end
+    if not m.move or not enabled:GetBool() or not abilities:GetBool() or not active() or p:IsFrozen()
+        or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) then return true end
+    if m.kind=="shape" and p:GetNW2Int("HK.ShapePhase",0)~=2 then return true end
+    local delta=m.goal-p:GetPos(); delta.z=0
+    local d=delta:Length2D()
+    if d<18 then return true end
+    local ang=Angle(0,delta:Angle().y,0)
+    cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    -- Native FLY/NOCLIP owns actual speed. Limit requested movement near exit.
+    cmd:SetForwardMove(math.min(m.kind=="shape" and 210 or 85,math.max(15,d*0.65)))
+    cmd:AddKey(IN_FORWARD)
+    return true
+end
+
 function killerSkills(p,s,enemy,d,now)
     local id=p:GetNWString("HS2_CharID","")
     local visible=d and playing(enemy,TEAM_HS_SURVIVOR) and sight(p,enemy)
@@ -266,6 +398,15 @@ function killerSkills(p,s,enemy,d,now)
                 if skillCall(s,"Myers stalk",now,12,H.ToggleSense,p) then
                     s.myersSenseUntil=now+4; s.sprint=false; s.attack=false; return
                 end
+            end
+        end
+        local rs=realitySlot(p,now)
+        if rs and chase(540,1150) and frac>0.4 and not p:GetNW2Bool("HK.Sense",false)
+            and not s.doorPlan and not nearNarrowPortal(p,s) and can("Myers shape")
+            and HalloweenKnifeShapeReady and HalloweenKnifeToggleShape and HalloweenKnifeShapeReady(p,false) then
+            local q=modeGoal(p,enemy,250)
+            if q and skillCall(s,"Myers shape",now,15,HalloweenKnifeToggleShape,p,false) then
+                if p:GetNW2Bool("HK.Shape",false) then beginAbilityMove(p,s,"shape",q,now,rs); return end
             end
         end
         if H.Loadout and H.UseAbility then
@@ -337,8 +478,15 @@ function killerSkills(p,s,enemy,d,now)
         -- HS2's normal R opens a picker. Use the same validated transformation function
         -- with a visible living survivor, never generate a fake network message.
         local disguised=pill:GetNWBool("OniShapeshifted",false)
-        if disguised and chase(0,175) and can("Oni transform",2) and aim() then
-            input("Oni transform",IN_RELOAD,5,2,"KeyPress")
+        if disguised then
+            -- Approach like a survivor while the native exit is recharging;
+            -- do not reveal the disguise with constant sprint/attack inputs.
+            s.attack=false
+            if d and d<650 then s.sprint=false end
+            local range=cvnum("hs2_oni_exit_radius",150)
+            if chase(0,range) and can("Oni transform",2) and aim() then
+                confirmed("Oni transform",IN_RELOAD,5,2,"KeyPress",function() return pill:GetNWBool("OniShapeshifted",false) end)
+            end
         elseif not disguised then
             local mimic=oniHiddenTarget(p,s,enemy,now)
             if IsValid(mimic) and p:OnGround() and not p.OnHold
@@ -438,6 +586,15 @@ function killerSkills(p,s,enemy,d,now)
             input("Withered drop",KEY_V,5)
         end
     elseif id=="Herobrine" then
+        if chase(480,1100) and frac>0.35 and not s.doorPlan and not nearNarrowPortal(p,s)
+            and not pill:GetNWBool("HerobrineCloaked",false) and (pill._rpp_inviscd or 0)<=now
+            and (pill.durcdHerobrine_r or 0)<=now and (p._rpp_standstilldur or 0)<=now
+            and (not pill.GetCloakLeft or pill:GetCloakLeft()>10) and can("Herobrine cloak") then
+            local q=modeGoal(p,enemy,250)
+            if q and confirmed("Herobrine cloak",KEY_R,8,nil,"PlayerButtonDown",function() return pill:GetNWBool("HerobrineCloaked",false) end) then
+                beginAbilityMove(p,s,"cloak",q,now)
+            end
+        end
         return
     end
 end

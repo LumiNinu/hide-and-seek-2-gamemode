@@ -142,6 +142,10 @@ function decide(p,s,now)
     s.goal=goal; s.goalUntil=now+1.5
     s.sprint=manageSprint(p,s,s.sprint,distance,now)
     skillDecision(p,s,enemy,distance,now)
+    local skillPill=killer and HS2.GetPillEnt and HS2.GetPillEnt(p)
+    if s.abilityMove or (IsValid(skillPill) and (skillPill:GetNWBool("locust_indomain_gen",false) or skillPill:GetNWBool("EnterPortal_redrawn",false))) then
+        s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; return
+    end
     if not allowed(p) then s.way=nil; s.steer=nil; s.sprint=false; return end
     if not distance and (s.pauseUntil or 0)>now then s.sprint=false; s.path=nil; s.lastPos=nil; return end
     if s.attack and (clearWay(p,goal,enemy) or (canDuck(p) and clearWay(p,goal,enemy,true))) then s.way=goal; navigateLocal(p,s,now); return end

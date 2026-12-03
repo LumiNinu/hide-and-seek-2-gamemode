@@ -2,6 +2,7 @@
 function inputTick(p,cmd)
     if not owned(p) or not enabled:GetBool() then return end
     cmd:ClearButtons(); cmd:ClearMovement()
+    if ready() and states[p] and states[p].abilityMove and abilityMoveInput(p,states[p],cmd,CurTime()) then return end
     if not ready() or not allowed(p) then if states[p] then states[p].hop=nil; states[p].drop=nil; states[p].way=nil; states[p].steer=nil; states[p].nextThink=0 end; return end
     local s=states[p]
     if not s then return end
