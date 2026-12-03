@@ -304,11 +304,19 @@ function updateDoor(p,s,now)
             doorMove(p,s,d.cross,true); return true
         end
     end
-    if not d.ramTried and not d.button and (d.directTried or (p:Team()~=TEAM_HS_KILLER and s.danger)) and canRam(p,s,e,now) then
+    if not d.ramTried and not IsValid(d.button) and (d.directTried or pursuitPressure(p,s,now) or p:Team()==TEAM_HS_KILLER) and canRam(p,s,e,now) then
+        local v=p:GetVelocity(); v.z=0
+        local threshold=HS2_KmhToU and HS2_KmhToU(cvnum("hs2_door_bust_kmh",20)) or math.huge
+        if v:Dot(d.dir)>=threshold*0.85 then
+            d.phase="ram_run"; d.ramUntil=now+2.5
+            s.doorPhase="sprint into door"; s.doorRam=true; s.duckUntil=0; s.stairUntil=0
+            s.detour=nil; s.detourUntil=0
+            doorMove(p,s,d.cross,true); return true
+        end
         -- Need space to accelerate. The HS2 Tick hook checks actual velocity and Shift.
         local back
         for _,distance in ipairs({120,90,64}) do
-            local q=groundPoint(p,d.entry-d.dir*distance)
+            local q=groundPoint(p,pos-d.dir*distance)
             if q and clearWay(p,q) then back=q; break end
         end
         if back then d.back=back; d.phase="ram_back"; d.ramUntil=now+4; s.doorPhase="run-up"; doorMove(p,s,back,false); return true end

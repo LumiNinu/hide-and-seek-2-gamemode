@@ -81,7 +81,7 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
                     local ok,err=xpcall(function()
                         if not updateRecovery(p,s,now) then decide(p,s,now) end
                     end,debug.traceback)
-                    local urgent=s.unstuck or s.stop or s.doorPlan or (s.blockedSince and now-s.blockedSince>0.25)
+                    local urgent=s.unstuck or s.stop or s.doorPlan or s.lookYaw or pursuitPressure(p,s,now) or (s.blockedSince and now-s.blockedSince>0.25)
                     s.nextThink=now+(urgent and math.min(aiThinkInterval:GetFloat(),0.20) or aiThinkInterval:GetFloat())+math.Rand(0,urgent and 0.06 or 0.12)
                     if not ok then
                         clearDoorPlan(s); s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; s.stop=true

@@ -45,26 +45,56 @@ hook.Add("EntityEmitSound","HS2_AI_HearingV19",function(data)
         end
     end
 end)
+function pursuitPressure(p,s,now)
+    return (s.musicPhase or 0)>=4 or GetGlobalBool("HS2_LMS",false) or IsValid(s.enemy) or (s.seenUntil or 0)>now
+end
 function updateSenses(p,s,enemy,now)
-    local phase=0
-    if cvnum("hs2_chase_enabled",1)~=0 and not GetGlobalBool("HS2_LMS",false) then phase=tonumber(p.HS2_LastChaseLvl) or 0 end
+    local lms=GetGlobalBool("HS2_LMS",false)
+    local killer=p:Team()==TEAM_HS_KILLER
+    local phase=cvnum("hs2_chase_enabled",1)~=0 and not lms and (tonumber(p.HS2_LastChaseLvl) or 0) or 0
+    local was=s.musicPhase or 0
     s.musicPhase=phase
-    if IsValid(enemy) then s.alertUntil=0; s.lookYaw=nil; return end
+    if lms and not s.lmsAlert then
+        s.lmsAlert=true; s.lmsBurstUntil=now+3; s.scanLookAt=0
+        s.patrol=nil; s.patrolAt=0; s.task=nil; s.taskAt=nil; s.hideUntil=nil; s.pauseUntil=nil
+    elseif not lms then s.lmsAlert=nil; s.lmsBurstUntil=nil end
+    if phase>=4 and was<4 then s.musicLost=nil; s.scanLookAt=0 end
+    if phase<4 then s.musicLost=nil end
+    if IsValid(enemy) then
+        s.musicLost=nil; s.lookYaw=nil; s.lookReached=nil; s.alertUntil=now+1.2
+        return
+    end
     local heard=hearingEnabled:GetBool() and (s.heardUntil or 0)>now and s.heardPos
     if heard and (s.heardAt or 0)>(s.usedHearingAt or 0) then
-        s.usedHearingAt=s.heardAt
+        s.usedHearingAt=s.heardAt; s.musicLost=nil
         if (s.seenUntil or 0)<=now or not s.lastSeen then
-            s.lastSeen=heard; s.seenUntil=now+3.0; s.searchGoal=nil; s.memoryLead=nil; s.memoryEnemy=nil
+            s.lastSeen=heard; s.seenUntil=now+3; s.searchGoal=nil; s.memoryLead=nil; s.memoryEnemy=nil
             s.perception="heard step (estimated)"
         end
-        s.lookYaw=(heard-p:GetPos()):Angle().y; s.lookUntil=now+0.7
-    elseif phase>=3 and (s.scanLookAt or 0)<=now then
-        -- Music gives threat intensity only, not the enemy's position.
-        s.scanLookAt=now+math.Rand(2,3.2)
-        s.lookYaw=p:EyeAngles().y+(s.lookSide or 1)*145; s.lookSide=-(s.lookSide or 1)
-        s.lookUntil=now+0.75
+        s.lookYaw=(heard-p:GetPos()):Angle().y; s.lookUntil=now+0.9; s.lookReached=nil; s.lookKind="sound"
+    elseif s.lookReached and now-s.lookReached>=0.18 then
+        -- findEnemy has already sampled the actual turned view.
+        if not killer and s.lookKind=="rear" and phase>=4 then
+            s.musicLost=true
+            if (s.heardAt or 0)<s.lookReached-0.8 then
+                s.seenUntil=0; s.lastSeen=nil; s.fleeGoal=nil; s.escapePlan=nil; s.fleeAt=0
+                s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
+            end
+        end
+        s.lookYaw=nil; s.lookReached=nil; s.lookKind=nil
+    elseif not s.lookYaw or now>(s.lookUntil or 0) then
+        s.lookYaw=nil; s.lookReached=nil
+        if (phase>=3 or lms) and now>=(s.scanLookAt or 0) then
+            local moving=s.lookRoute or s.goal
+            local dir=moving and moving-p:GetPos() or p:GetVelocity()
+            local yaw=dir:Length2D()>12 and dir:Angle().y or p:EyeAngles().y
+            s.scanLookAt=now+((phase>=4 or lms) and math.Rand(0.95,1.55) or math.Rand(2,3))
+            s.lookYaw=yaw+(s.lookSide or 1)*(killer and 125 or 165)
+            s.lookSide=-(s.lookSide or 1); s.lookUntil=now+1.15; s.lookKind=killer and "search" or "rear"
+        end
     end
-    if phase>=4 then s.alertUntil=now+0.9
-    elseif not heard then s.alertUntil=0 end
-    if phase>=3 and not s.perception then s.perception="chase music "..phase end
+    if phase>=4 or lms then s.alertUntil=now+1.2 elseif not heard then s.alertUntil=0 end
+    if (phase>=3 or lms) and not s.perception then
+        s.perception=lms and "LMS alert" or (s.musicLost and "chase lost / checking" or "chase music "..phase)
+    end
 end

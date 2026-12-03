@@ -339,7 +339,7 @@ function fastPortalAdvance(p,s,now)
     if not p:OnGround() or math.abs(pos.z-plan.goal.z)>p:GetStepSize()+3 then return false end
     local speed=p:GetVelocity():Length2D()
     if not plan.cross then
-        local reach=math.Clamp(speed*0.10+10,12,28)
+        local reach=math.Clamp(speed*0.14+12,14,44)
         if (pos-plan.goal):Length2D()<=reach and now>=(plan.switchAt or 0) then
             plan.switchAt=now+0.10
             if doorSegment(p,pos,plan.exit,plan.duck) then
@@ -352,7 +352,7 @@ function fastPortalAdvance(p,s,now)
     end
     -- Do not finish until the rear of the actual hull clears the doorway.
     if (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+4
-        or (pos-plan.exit):Length2D()>math.Clamp(speed*0.10+14,18,30) then return false end
+        or ((pos-plan.exit):Length2D()>math.Clamp(speed*0.14+14,18,44) and (pos-plan.exit):Dot(pair.dir)<0) then return false end
     local j=i
     if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
     local nextQ=path[j+1]
@@ -366,7 +366,7 @@ function fastPortalAdvance(p,s,now)
         and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
             or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then clear,duck=navShortcut(p,nextQ) end
     s.stop=not clear
-    if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0 end
+    if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0; s.sprint=not duck and pursuitPressure(p,s,now) end
     return true
 end
 
@@ -413,7 +413,7 @@ function steerPortal(p,s,now)
         plan.checkAt=now+0.25
         if not doorSegment(p,pos,plan.goal,plan.duck) then s.portalSteer=nil; return false end
     end
-    s.steer=plan.goal; s.stop=false; s.sprint=false; s.duck=plan.duck
+    s.steer=plan.goal; s.stop=false; s.sprint=plan.cross and not plan.duck and pursuitPressure(p,s,now); s.duck=plan.duck
     s.duckUntil=plan.duck and now+0.5 or 0
     s.detour=nil; s.detourUntil=0; s.moveIntent=now+0.8
     s.waypointDetail=plan.duck and "portal duck" or "portal center"; s.waypointDetailUntil=now+0.6

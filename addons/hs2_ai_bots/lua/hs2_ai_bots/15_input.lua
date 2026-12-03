@@ -128,7 +128,7 @@ function inputTick(p,cmd)
     if hop and hop.dir and not hop.prep and delta:Dot(hop.dir)<0 then delta=Vector(0,0,0) end
     local old=p:EyeAngles()
     local desired=delta:Length2D()>8 and delta:Angle().y or old.y
-    if not hop and not drop and not s.doorPlan and not s.unstuck and not IsValid(s.enemy) and (s.lookUntil or 0)>now and s.lookYaw then desired=s.lookYaw end
+    if not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch and not IsValid(s.enemy) and (s.lookUntil or 0)>now and s.lookYaw then desired=s.lookYaw end
     local step=math.max(1,engine.TickInterval()*480)
     local ang=Angle(0,old.y+math.Clamp(math.AngleDifference(desired,old.y),-step,step),0)
     local function inputSight(target)
@@ -190,12 +190,18 @@ function inputTick(p,cmd)
         if math.abs(math.AngleDifference(yaw,ang.y))<=12 then ang=Angle(0,yaw,0) end
     end
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
-    local sprint=not doorway and s.sprint and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
+    if s.lookYaw and (s.lookUntil or 0)>now and math.abs(math.AngleDifference(ang.y,s.lookYaw))<12 then
+        if not s.lookReached then s.lookReached=now; s.nextThink=0 end
+    end
+    local hot=pursuitPressure(p,s,now) and (p:Team()==TEAM_HS_KILLER or not s.musicLost)
+    local portalRun=activePortal and s.portalSteer.cross and not s.portalSteer.duck
+    local doorRun=s.doorPlan and s.doorPhase=="cross" and not s.duck and not s.doorAim
+    local sprint=(not doorway or hot and (portalRun or doorRun)) and (s.sprint or hot and (portalRun or doorRun)) and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
     local duck=not s.doorRam and canDuck(p) and (s.duck or (s.duckUntil or 0)>now or (not hop and personality(p)=="sneaky" and (s.hideUntil or 0)>now))
     if drop then duck=drop.duck and canDuck(p) end
     if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
     if duck then cmd:AddKey(IN_DUCK) end
-    sprint=not drop and not duck and not s.stop and delta:Length2D()>32 and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
+    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or hot and (portalRun or doorRun) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
     if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or (s.stairUntil or 0)>now or s.detour and (s.detourUntil or 0)>now) then sprint=false end
     -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
     if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and (staminaFraction(p)<=0.65 or (s.roamRunUntil or 0)<=now) then sprint=false end
@@ -212,7 +218,7 @@ function inputTick(p,cmd)
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
         if hop and hop.short then speed=math.min(speed,math.max(45,delta:Length2D()*4),hop.onTop and 125 or 165) end
-        if doorway or activePatch then speed=math.min(speed,170,math.max(65,delta:Length2D()*7)) end
+        if (doorway or activePatch) and not (hot and sprint and (portalRun or doorRun)) then speed=math.min(speed,170,math.max(65,delta:Length2D()*7)) end
         if not s.doorRam and not hop then
             local path,index=s.path,s.pathIndex
             local nextPoint=path and index and s.way==path[index] and (not s.steer or s.steer==s.way) and not s.doorPlan and path[index+1]
@@ -222,14 +228,14 @@ function inputTick(p,cmd)
                 local height=turn.z
                 turn.z=0
                 straight=math.abs(height)<=p:GetStepSize() and turn:Dot(delta)>0.85*turn:Length2D()*delta:Length2D()
-                if straight and path.tight and (path.tight[index] or path.tight[index+1]) then
+                if straight and path.tight and (path.tight[index] or path.tight[index+1]) and not (hot and sprint) then
                     speed=math.min(speed,180)
                 end
             end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
             if not straight and not close and not doorway and not activePatch and s.doorPhase~="cross" then
                 if not s.unstuck then
-                    speed=math.min(speed,math.max(nextPoint and 85 or 24,delta:Length2D()*(nextPoint and 8 or 5)))
+                    speed=math.min(speed,math.max(nextPoint and (hot and sprint and 145 or 85) or 24,delta:Length2D()*(nextPoint and 8 or 5)))
                 end
             end
         end

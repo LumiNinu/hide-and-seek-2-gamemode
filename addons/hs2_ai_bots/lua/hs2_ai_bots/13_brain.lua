@@ -17,6 +17,7 @@ function decide(p,s,now)
     s.perception=reason
     local previous=s.enemy
     local oldWay=s.way
+    s.lookRoute=s.steer or oldWay
     if not IsValid(enemy) or s.aimTarget~=enemy then s.aimTarget=nil; s.aimMode=nil; s.aimUntil=nil end
     s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
     updateSenses(p,s,enemy,now)
@@ -62,7 +63,7 @@ function decide(p,s,now)
             if s.attack then goal=enemy:GetPos() end
         else
             goal=fleeGoalV17(p,s,s.lastSeen,now)
-            s.sprint=distance<800
+            s.sprint=lms or s.musicPhase>=4 or distance<800
         end
     elseif killer and (s.seenUntil or 0)>now and s.lastSeen then
         goal=lostSearchGoal(p,s,now) or s.lastSeen; s.sprint=true
@@ -73,10 +74,10 @@ function decide(p,s,now)
     elseif not killer and (s.seenUntil or 0)>now and s.lastSeen then
         local threat=s.lastSeen
         s.ritualGoal=nil; s.hideUntil=nil; s.task=nil; s.taskAt=nil
-        goal=fleeGoalV17(p,s,threat,now); s.sprint=pos:DistToSqr(threat)<650^2
+        goal=fleeGoalV17(p,s,threat,now); s.sprint=lms or (s.musicPhase>=4 and not s.musicLost) or pos:DistToSqr(threat)<650^2
     else
         s.fleeGoal=nil; s.escapePlan=nil; s.fleeThreat=nil; s.fleeVisited=nil; s.escapeInfo=nil
-        if not killer and not forcedExplore(s,now) and abilities:GetBool() and p:GetNWString("HS2_CharID","")=="survivor_angel"
+        if not killer and not lms and (s.alertUntil or 0)<=now and not forcedExplore(s,now) and abilities:GetBool() and p:GetNWString("HS2_CharID","")=="survivor_angel"
             and not p:GetNWBool("HS2_AngelRitOn",false) then
             if (s.ritualTry or 0)<now and (not s.ritualGoal or (s.ritualUntil or 0)<now) then
                 s.ritualGoal=ritualSafe(p,s,pos,now) and pos or patrol(p,nil,now,false,"ritual")
@@ -100,7 +101,7 @@ function decide(p,s,now)
                 s.patrol=nil; s.goal=nil; s.path=nil; s.lastPos=nil; return
             end
         end
-        s.task=not goal and not killer and (s.alertUntil or 0)<=now and chooseTask(p,s) or nil
+        s.task=not goal and not killer and not lms and (s.alertUntil or 0)<=now and chooseTask(p,s) or nil
         if s.task then
             goal=s.task.pos
             s.goal=goal; s.goalUntil=now+1.5
@@ -119,7 +120,7 @@ function decide(p,s,now)
         s.taskAt=nil
         if not goal and not killer and not lms and not forcedExplore(s,now) then goal=exploreDoor(p,s,now) end
         if not goal then
-            local patrolMode=killer and "hunt" or (style=="sneaky" and "hide" or nil)
+            local patrolMode=killer and "hunt" or ((lms or style=="sneaky") and "hide" or nil)
             if patrolExpired(p,s,now) and (s.patrolTry or 0)<now then
                 s.patrolTry=now+1.5
                 local nextPatrol=takePatrolPreview(s,now) or patrol(p,nil,now,false,patrolMode)
@@ -137,7 +138,13 @@ function decide(p,s,now)
         end
     end
     if not killer and not IsValid(enemy) and (s.seenUntil or 0)<=now then
-        s.sprint=((s.alertUntil or 0)>now and goal~=nil) or roamingSprint(p,s,goal,now)
+        if lms then
+            s.sprint=goal~=nil and ((s.lmsBurstUntil or 0)>now or staminaFraction(p)>0.78 and roamingSprint(p,s,goal,now))
+        elseif s.musicPhase>=4 then
+            s.sprint=goal~=nil and not s.musicLost
+        else
+            s.sprint=((s.alertUntil or 0)>now and goal~=nil) or roamingSprint(p,s,goal,now)
+        end
     end
     s.goal=goal; s.goalUntil=now+1.5
     s.sprint=manageSprint(p,s,s.sprint,distance,now)
