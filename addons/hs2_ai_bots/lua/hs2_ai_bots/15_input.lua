@@ -1,0 +1,199 @@
+-- HS2 AI Bots V13 | private module environment
+function inputTick(p,cmd)
+    if not owned(p) or not enabled:GetBool() then return end
+    cmd:ClearButtons(); cmd:ClearMovement()
+    if not ready() or not allowed(p) then if states[p] then states[p].hop=nil; states[p].drop=nil; states[p].way=nil; states[p].steer=nil; states[p].nextThink=0 end; return end
+    local s=states[p]
+    if not s then return end
+    if p:GetNWString("HS2_CharID","")=="Michael_Myers" and IsValid(p:GetNW2Entity("HK.ActionWeapon")) then return end
+    local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
+    if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then s.hop=nil; s.drop=nil; clearDoorPlan(s); return end
+    local now=CurTime()
+    local pos=p:GetPos()
+    local hop=s.hop
+    local drop=s.drop
+    if drop then
+        if not p:OnGround() then drop.airborne=true end
+        if now>=drop.untilTime or (drop.airborne and p:OnGround()) or p:GetMoveType()~=MOVETYPE_WALK then
+            if not drop.airborne then s.dropFailedUntil=now+4; s.dropProbeAt=now+4; s.repathAt=0 end
+            if p:OnGround() then rememberLanding(p,s,drop,now) end
+            s.drop=nil; drop=nil; s.nextThink=0
+        end
+    end
+    if hop then
+        if now>=hop.untilTime or p:GetMoveType()~=MOVETYPE_WALK then
+            s.jumpDetail="jump timeout"; s.hop=nil; hop=nil; s.repathAt=0
+        elseif hop.started then
+            if not p:OnGround() then hop.airborne=true end
+            if (hop.airborne and p:OnGround()) or (not hop.airborne and now-hop.started>0.30) then
+                if hop.airborne and p:OnGround() then
+                    local progress=(pos-hop.origin):Dot(hop.dir)
+                    if progress>=(hop.minProgress or math.min(32,(hop.goal-hop.origin):Length2D()*0.55)) then
+                        rememberLanding(p,s,hop,now); s.jumpDetail="landed"
+                        if s.path then followPath(p,s,now); s.steer=nil end
+                    else s.jumpDetail="short jump / blocked"; s.nextJump=now+2.8 end
+                else s.jumpDetail="jump input blocked"; s.nextJump=now+1.4 end
+                s.hop=nil; hop=nil; s.repathAt=0; s.nextThink=0
+            end
+        elseif not p:OnGround() or not jumpAllowed(p,now) then
+            s.jumpDetail="jump unavailable"; s.hop=nil; hop=nil; s.nextThink=0
+        elseif hop.prep then
+            if hop.prep=="back" and (pos-hop.back):Length2D()<=10 then hop.prep="run"; s.jumpDetail="jump accelerating" end
+            if hop.prep=="run" and (hop.origin-pos):Dot(hop.dir)<=8 then
+                hop.prep=nil; s.jumpDetail="jump takeoff"
+            end
+        end
+    end
+    -- Same radius and progression rules as the decision loop, no point-level braking.
+    if not hop and not drop and not s.stop and not s.doorPlan and not s.unstuck
+        and s.path and s.pathIndex and s.way==s.path[s.pathIndex]
+        and now>=(s.advanceAt or 0) then
+        s.advanceAt=now+0.10
+        local oldWay=s.way
+        followPath(p,s,now)
+        if oldWay~=s.way then s.steer=nil end
+        if not s.way then s.nextThink=0 end
+    end
+    if not hop and not drop and not s.doorPlan and not s.unstuck and s.patrol and s.goal==s.patrol and not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
+        if patrolArrived(p,s,now) then
+            s.patrol=nil; s.patrolAt=0; s.patrolTry=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.way=nil; s.steer=nil; s.nextThink=0
+        end
+    end
+    if not hop and not drop and s.doorPlan then fastDoorCross(p,s,now) end
+    local hopGoal=hop and (hop.prep=="back" and hop.back or hop.goal)
+    local moveGoal=hopGoal or drop and drop.goal or (not s.stop and s.way and (s.steer or s.way) or nil)
+    s.resting=false
+    if not hop and not drop and s.recover and p:OnGround() and cvnum("hs2_stamina_enabled",1)~=0 and HS2_KmhToU then
+        local threshold=HS2_KmhToU(cvnum("hs2_stamina_drain_kmh",45))
+        -- When an ability forces speed above the threshold, waiting is the only normal way to slow down.
+        if threshold>0 and p:GetNWFloat("HS2_FxSetUntil",0)>now and p:GetNWFloat("HS2_FxSetU",0)>=threshold then
+            moveGoal=nil; s.resting=true
+        end
+    end
+    local delta=moveGoal and moveGoal-pos or Vector(0,0,0)
+    if hop and hop.dir and not hop.prep and delta:Dot(hop.dir)<0 then delta=Vector(0,0,0) end
+    local old=p:EyeAngles()
+    local desired=delta:Length2D()>8 and delta:Angle().y or old.y
+    if not hop and not drop and not s.doorPlan and not s.unstuck and not IsValid(s.enemy) and (s.lookUntil or 0)>now and s.lookYaw then desired=s.lookYaw end
+    local step=math.max(1,engine.TickInterval()*480)
+    local ang=Angle(0,old.y+math.Clamp(math.AngleDifference(desired,old.y),-step,step),0)
+    local function inputSight(target)
+        if not IsValid(target) then return false end
+        if s.inputSightTarget~=target or now>=(s.inputSightAt or 0) then
+            s.inputSightTarget=target; s.inputSightAt=now+0.10; s.inputSightResult=sight(p,target)
+            if s.inputSightResult then
+                s.inputSeenPos=target:GetPos(); s.inputSeenCenter=target:WorldSpaceCenter()
+                if p:Team()==TEAM_HS_KILLER and target==s.enemy then rememberEnemy(p,s,target,now) end
+            else s.inputSeenPos=nil; s.inputSeenCenter=nil end
+        end
+        return s.inputSightResult
+    end
+    local pursuing=p:Team()==TEAM_HS_KILLER and not hop and not drop and not s.doorPlan and not s.unstuck and playing(s.enemy,TEAM_HS_SURVIVOR)
+    local visible=pursuing and inputSight(s.enemy)
+    local attackVisible=false
+    if visible then
+        local enemy=s.enemy
+        local observed=s.inputSeenPos or s.lastSeen
+        local gap=(observed-pos):Length2D()
+        local reach=meleeReach(p,enemy)
+        attackVisible=not s.stop and gap<reach+12 and math.abs(observed.z-pos.z)<100
+        if now>=(s.closeProbeAt or 0) then
+            s.closeProbeAt=now+0.14
+            s.closeFollow=gap<reach+100 and (clearWay(p,observed,enemy) or (canDuck(p) and clearWay(p,observed,enemy,true)))
+            if s.closeFollow then s.closeEnemy=enemy else s.closeEnemy=nil end
+        end
+        if s.closeFollow and s.closeEnemy==enemy and not s.stop then
+            delta=observed-pos
+            if gap<=combatContact(p,enemy) then delta=Vector(0,0,0) end
+            if not attackVisible and delta:Length2D()>8 then ang=Angle(0,old.y+math.Clamp(math.AngleDifference(delta:Angle().y,old.y),-step,step),0) end
+        end
+    end
+    if attackVisible then
+        local aim=(s.inputSeenCenter-p:EyePos()):Angle()
+        ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
+    end
+    if not hop and not s.doorPlan and (s.aimUntil or 0)>now and IsValid(s.aimTarget) and inputSight(s.aimTarget) then
+        local aim=(body(s.aimTarget):WorldSpaceCenter()-p:EyePos()):Angle()
+        ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
+    end
+    if not hop and s.doorAim and IsValid(s.useTarget) then
+        local aim=(s.doorAim-p:EyePos()):Angle()
+        ang=Angle(math.Clamp(aim.p,-80,80),aim.y,0)
+    end
+    cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    local sprint=s.sprint and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
+    local duck=not s.doorRam and canDuck(p) and (s.duck or (s.duckUntil or 0)>now or (not hop and personality(p)=="sneaky" and (s.hideUntil or 0)>now))
+    if drop then duck=drop.duck and canDuck(p) end
+    if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
+    if duck then cmd:AddKey(IN_DUCK) end
+    sprint=not drop and not duck and not s.stop and delta:Length2D()>32 and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
+    if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or (s.stairUntil or 0)>now or s.detour and (s.detourUntil or 0)>now) then sprint=false end
+    -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
+    if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and (staminaFraction(p)<=0.65 or (s.roamRunUntil or 0)<=now) then sprint=false end
+    if sprint then cmd:AddKey(IN_SPEED) end
+    if delta:Length2D()>((hop or drop) and 5 or 10)  then
+        local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
+        speed=math.max(0,speed)
+        -- HS2 drains stamina even without Shift above its configured velocity threshold.
+        if not sprint and not hop and cvnum("hs2_stamina_enabled",1)~=0 and HS2_KmhToU then
+            local threshold=HS2_KmhToU(cvnum("hs2_stamina_drain_kmh",45))
+            if threshold>0 then speed=math.min(speed,threshold*0.80) end
+        end
+        if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
+        if not s.doorRam and not hop then
+            local onward=s.path and s.pathIndex and s.path[s.pathIndex+1] and s.way==s.path[s.pathIndex] and not s.doorPlan
+            local close=visible and s.closeFollow and s.closeEnemy==s.enemy
+            if not close and s.doorPhase~="cross" then speed=math.min(speed,math.max(onward and 85 or 24,delta:Length2D()*(onward and 8 or 5))) end
+        end
+        local doorPursuit=p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now and not s.stop and (s.doorPhase=="use door" or s.doorPhase=="approach door" or s.doorPhase=="touch door")
+        if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or s.unstuck or (s.stairUntil or 0)>now) then speed=math.min(speed,100) end
+        local relative=math.rad(math.AngleDifference(delta:Angle().y,ang.y))
+        local forward,side=math.cos(relative)*speed,-math.sin(relative)*speed
+        cmd:SetForwardMove(forward); cmd:SetSideMove(side)
+        if forward>10 then cmd:AddKey(IN_FORWARD) elseif forward< -10 then cmd:AddKey(IN_BACK) end
+        if side>10 then cmd:AddKey(IN_MOVERIGHT) elseif side< -10 then cmd:AddKey(IN_MOVELEFT) end
+    end
+    local usingSkill=not hop and not drop and not s.unstuck and not s.doorPlan and abilities:GetBool() and (p.HS2_NoAbilityUntil or 0)<=now and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p))
+    local heavy=usingSkill and (s.secondaryUntil or 0)>now and playing(s.enemy,TEAM_HS_SURVIVOR) and inputSight(s.enemy)
+    if heavy then cmd:AddKey(IN_ATTACK2) end
+    local leap=usingSkill and not s.leapIssued and (s.leapUntil or 0)>now
+        and playing(s.enemy,TEAM_HS_SURVIVOR) and inputSight(s.enemy) and clearCharge(p,s.enemy)
+        and p:OnGround() and jumpAllowed(p,now)
+    if leap then
+        local aim=(s.enemy:WorldSpaceCenter()-p:EyePos()):Angle()
+        cmd:SetViewAngles(Angle(0,aim.y,0)); p:SetEyeAngles(Angle(0,aim.y,0))
+        cmd:AddKey(IN_JUMP); s.leapIssued=true
+    end
+    if p:Team()==TEAM_HS_KILLER and attackVisible and not heavy and not leap and not (p:GetNWString("HS2_CharID","")=="Sonic_EYX" and p.isInvisible)
+        and not (IsValid(pill) and pill:GetNWBool("FakePuppet_witheredbon_gentoi",false)) then
+        -- Pulse M1; HS2 and the pill pack own actual cooldown, damage and hitboxes.
+        if now>=(s.nextMeleeProbe or 0) and now>=(s.nextAttack or 0) and m1Available(p,now) then
+            s.nextMeleeProbe=now+0.12
+            if meleeReady(p,s.enemy) then
+                cmd:AddKey(IN_ATTACK)
+                -- One press, no repeated held input. The mode owns the real cooldown.
+                s.nextAttack=now+math.max(0.20,IsValid(pill) and cvnum("hs2_pill_m1_cd",1.5) or 0.25)
+            end
+        end
+    end
+    if hop and not hop.prep then
+        if not hop.started then
+            hop.started=now
+            s.jumpDetail="jump input sent"
+            cmd:AddKey(IN_JUMP)
+        elseif now-hop.started<0.045 and p:OnGround() and jumpAllowed(p,now) then
+            cmd:AddKey(IN_JUMP)
+        end
+        -- Source crouch-jump: start from standing, then hold crouch through the flight.
+        if canDuck(p) and (not p:OnGround() or now-hop.started>=0.045) then cmd:AddKey(IN_DUCK) end
+    end
+    if not hop then doorInput(p,s,cmd,now) end
+end
+-- V21: measured, so hs2_ai_perf shows the per-tick input cost as well.
+hook.Add("StartCommand","HS2_StandaloneAI_Input",function(p,cmd)
+    if not owned(p) then return end
+    local t0=SysTime()
+    inputTick(p,cmd)
+    aiPerf=aiPerf or {avg=0,peak=0}
+    aiPerf.inputAcc=(aiPerf.inputAcc or 0)+(SysTime()-t0)
+end)

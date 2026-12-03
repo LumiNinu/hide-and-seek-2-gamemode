@@ -1,0 +1,43 @@
+local function serverCheckbox(panel,label,key)
+ local cv=GetConVar("halloween_knife_"..key);local item=panel:CheckBox(label,"");item:SetValue(cv and cv:GetBool() and 1 or 0)
+ function item:OnChange(value)local p=LocalPlayer();if IsValid(p) and p:IsAdmin()then RunConsoleCommand("halloween_knife_server_setting",key,value and "1" or "0")end end
+end
+local function serverSlider(panel,label,key,low,high,decimals)
+ local cv=GetConVar("halloween_knife_"..key);local item=panel:NumSlider(label,"",low,high,decimals);item:SetValue(cv and cv:GetFloat() or low)
+ local pending;local name="myers/knife/menu/"..key
+ function item:OnValueChanged(value)
+  pending=value;timer.Create(name,.15,1,function()local p=LocalPlayer();if IsValid(p) and p:IsAdmin()then RunConsoleCommand("halloween_knife_server_setting",key,tostring(pending))end end)
+ end
+end
+local function combo(panel,label,choices,current,select)
+ panel:Help(label);local item=vgui.Create("DComboBox",panel);item:SetTall(28);item:SetValue(choices[current+1])
+ for index,name in ipairs(choices)do item:AddChoice(name,index-1)end
+ function item:OnSelect(_,_,value)select(value)end;panel:AddItem(item)
+end
+hook.Add("PopulateToolMenu","myers/knife/new-options",function()
+ spawnmenu.AddToolMenuOption("Options","Halloween Knife","HalloweenKnifeServerGameplay","6. Server Gameplay","","",function(panel)
+  panel:Help("Server settings: host/admin only. Defaults keep fixed hit counts and normal ability cooldowns.")
+  serverCheckbox(panel,"Allow killing friendly NPCs","kill_friendlies")
+  panel:Help("Applies to Myers SWEP attacks, throws, grabs and executions. Does not change other weapons.")
+  serverCheckbox(panel,"Disable ability cooldowns","no_cooldowns")
+  combo(panel,"Knife hit mode",{"Fixed hit count (independent of HP)","Damage"},GetConVar("halloween_knife_damage_mode"):GetInt(),function(value)RunConsoleCommand("halloween_knife_server_setting","damage_mode",tostring(value))end)
+  serverSlider(panel,"Light knife damage (default 35)","light_damage",0,5000,0)
+  serverSlider(panel,"Heavy knife damage (default 50)","heavy_damage",0,5000,0)
+  panel:Help("Damage sliders apply in Damage mode and to non-character objects. Fixed hit mode keeps three light hits or two heavy hits per unprotected victim.")
+  serverSlider(panel,"Blood amount multiplier","blood_scale",0,5,2)
+  serverSlider(panel,"Chase exit delay (seconds)","chase_grace",0,30,1)
+  combo(panel,"Who hears chase music",{"Owner only","All players","Players within radius"},GetConVar("halloween_knife_chase_audience"):GetInt(),function(value)RunConsoleCommand("halloween_knife_server_setting","chase_audience",tostring(value))end)
+  serverSlider(panel,"Chase music radius","chase_radius",128,20000,0)
+  serverCheckbox(panel,"Allow executions to clip into walls","execution_clipping")
+  panel:Help("Clipping disables actor collision only during the execution, then restores it. Surviving actors return to their previous position.")
+ end)
+ spawnmenu.AddToolMenuOption("Options","Halloween Knife","HalloweenKnifePersonalOptions","7. Camera & Personal Options","","",function(panel)
+  panel:CheckBox("Hide Myers health HUD","halloween_knife_hide_health")
+  panel:CheckBox("Show knife reticle","halloween_knife_reticle")
+  panel:CheckBox("Mute chase music for me","halloween_knife_chase_mute")
+  panel:NumSlider("Chase music volume multiplier","halloween_knife_chase_volume",0,1,2)
+  combo(panel,"Execution camera",{"First person","Third person","Cinematic"},GetConVar("halloween_knife_execution_camera"):GetInt(),function(value)RunConsoleCommand("halloween_knife_execution_camera",tostring(value))end)
+  panel:Help("Third person keeps the original mouse-controlled orbit. Cinematic selects clear views of both actors and cuts between wide, medium and close shots.")
+  panel:Help("For exact placement: Tools > Halloween > Execution Placement. Enable Manual placement to see the translucent preview.")
+ end)
+end)

@@ -1,0 +1,137 @@
+-- V17: a bounded weighted search, with the selected path retained (no second A*).
+-- Uses only observed/aura/memorized threat positions.
+function fleeEdgeRisk(a,b,threat)
+    local d=b-a; local e=threat-a
+    local t=math.Clamp(e:Dot(d)/math.max(1,d:LengthSqr()),0,1)
+    local closest=(e-d*t):Length()
+    local start=e:Length(); local finish=b:Distance(threat)
+    local approach=math.max(0,start-finish)
+    local risk=math.max(0,1-closest/440)*a:Distance(b)*3+approach*2
+    -- Leaving a close attacker is preferable to crossing directly in front of it.
+    if t<0.08 and finish>start then risk=risk*0.22 end
+    if closest<110 and t>0.08 and finish<start+90 then risk=risk+650 end
+    return risk,closest
+end
+function planEscape(p,s,threat,now)
+    local pos=p:GetPos(); local start=nearest(pos)
+    if not navValid(start) then return nil end
+    local sid=start:GetID(); local open={[sid]={a=start,cost=0,len=0,risk=0,pos=pos}}
+    local nodes={}; local seen={}; local graph={}; local candidates={}
+    local rise,step,duck=navRise(p),p:GetStepSize(),canDuck(p)
+    local drop=math.max(32,maxDrop:GetFloat()); local f=filter(p)
+    local checked=0; local maxLen=1450
+    while checked<100 do
+        local n,id
+        for k,v in pairs(open) do if not n or v.cost<n.cost then n,id=v,k end end
+        if not n then break end
+        open[id]=nil; seen[id]=true; nodes[id]=n; checked=checked+1; graph[id]={}
+        local center=n.pos
+        if n.len>=130 and id~=sid then
+            local progress=center:Distance(threat)-pos:Distance(threat)
+            local score=progress*1.65+math.min(n.len,650)*0.20-n.len*0.28-n.risk*0.72
+            if s.badGoal and (s.badGoalUntil or 0)>now and center:DistToSqr(s.badGoal)<180^2 then score=score-1600 end
+            if s.fleeVisited and s.fleeVisited[id] then score=score-math.max(0,1-(now-s.fleeVisited[id])/12)*220 end
+            if s.visited and s.visited[id] then score=score-70*math.max(0,1-(now-s.visited[id])/10) end
+            candidates[#candidates+1]={n=n,id=id,score=score}
+        end
+        if n.len<maxLen then
+            for _,a in ipairs(n.a:GetAdjacentAreas()) do
+                if navValid(a) then
+                    local k=a:GetID(); local h=n.a:ComputeAdjacentConnectionHeightChange(a)
+                    local noJump=navAttr(n.a,NAV_MESH_NO_JUMP or 8) or navAttr(a,NAV_MESH_NO_JUMP or 8)
+                    if h<=(noJump and step or rise) and h>=-drop and (duck or not navAttr(a,NAV_MESH_CROUCH or 1))
+                        and (not s.badEdges or (s.badEdges[id..":"..k] or 0)<=now) then
+                        local q=portal(n.a,a); local door=false; local pass=not a:IsBlocked()
+                        if not pass then
+                            local tr=util.TraceLine({start=center+Vector(0,0,32),endpos=q+Vector(0,0,32),mask=MASK_PLAYERSOLID,filter=f})
+                            door=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
+                            pass=door
+                        end
+                        if pass then
+                            local dest=a:GetCenter(); local len=center:Distance(q)+q:Distance(dest)
+                            local risk=fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)
+                            local cost=n.cost+len+risk+(door and 140 or 0)+(h>step and 65 or 0)
+                            graph[id][#graph[id]+1]=k
+                            if not seen[k] and (not open[k] or cost<open[k].cost) and n.len+len<=maxLen+180 then
+                                open[k]={a=a,pos=dest,q=q,parent=id,len=n.len+len,risk=n.risk+risk,cost=cost}
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    -- Evaluate continuation without retracing the selected escape corridor.
+    local function continuation(c)
+        local avoid={}; local k=c.n.parent
+        while k do avoid[k]=true; k=nodes[k] and nodes[k].parent end
+        avoid[c.id]=true
+        local queue={{id=c.id,depth=0}}; local far=0; local i=1
+        while i<=#queue and i<=18 do
+            local item=queue[i]; i=i+1
+            for _,nextId in ipairs(graph[item.id] or {}) do
+                local n=nodes[nextId]
+                if n and not avoid[nextId] then
+                    avoid[nextId]=true
+                    local from=nodes[item.id].pos
+                    local _,closest=fleeEdgeRisk(from,n.pos,threat)
+                    if closest>=math.min(160,from:Distance(threat)*0.8) then
+                        far=math.max(far,n.pos:Distance(c.n.pos))
+                        if item.depth<4 and #queue<22 then queue[#queue+1]={id=nextId,depth=item.depth+1} end
+                    end
+                end
+            end
+        end
+        return far
+    end
+    table.sort(candidates,function(a,b) return a.score>b.score end)
+    local best,value,outlet
+    for i=1,math.min(#candidates,24) do
+        local c=candidates[i]; local far=continuation(c)
+        local v=c.score+(far<100 and -1250 or math.min(far,400)*1.3)
+        if not value or v>value then best,value,outlet=c,v,far end
+    end
+    if not best then return nil end
+    local rev={}; local n=best.n
+    while n and n.parent do rev[#rev+1]=n; n=nodes[n.parent] end
+    local path={}
+    for i=#rev,1,-1 do
+        local parent=nodes[rev[i].parent]
+        if not (parent and appendAligned(path,parent.a,rev[i].a,p:GetStepSize())) then path[#path+1]=rev[i].q end
+        path[#path+1]=rev[i].pos
+    end
+    if #path==0 then return nil end
+    return best.n.pos,path,outlet,best.n.risk
+end
+function fleeGoalV17(p,s,threat,now)
+    local pos=p:GetPos(); local area=s.currentArea
+    s.fleeVisited=s.fleeVisited or {}
+    if navValid(area) then s.fleeVisited[area:GetID()]=now end
+    for id,t in pairs(s.fleeVisited) do if now-t>18 then s.fleeVisited[id]=nil end end
+    local goal=s.fleeGoal
+    local path=s.path and s.path[s.pathIndex or 1]
+    local threatChanged=not s.fleeThreat or threat:DistToSqr(s.fleeThreat)>240^2
+    local unsafe=path and not escapeSegmentSafe(pos,path,threat)
+    local invalid=not goal or navReached(p,goal,65) or (s.badGoal and (s.badGoalUntil or 0)>now and goal:DistToSqr(s.badGoal)<100^2)
+    if (invalid or not path or threatChanged or unsafe or (s.fleeAt or 0)<=now) and (s.fleeTry or 0)<=now then
+        if now>=nextPath then
+            nextPath=now+0.20; s.fleeTry=now+1.6
+            local q,chosen,outlet,risk=planEscape(p,s,threat,now)
+            if q then
+                s.fleeGoal=q; s.fleeThreat=threat; s.fleeAt=now+7
+                s.path=chosen; s.pathIndex=1; s.pathGoal=q; s.pathPartial=false; s.repathAt=now+7
+                s.escapePlan=q; s.escapeInfo=string.format("escape: %d nodes / exit %.0f / risk %.0f",#chosen,outlet,risk)
+                return q
+            end
+            s.escapePlan=nil; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.escapeInfo="escape: local fallback"
+            s.fleeGoal=patrol(p,threat,now,true); s.fleeAt=now+2; s.fleeThreat=threat
+            return s.fleeGoal
+        end
+    end
+    if (invalid or unsafe) and (not path or unsafe) then
+        -- Budget wait: a short safe segment, not a random patrol route.
+        if (s.fleeLocalAt or 0)<=now then s.fleeLocalAt=now+0.9; s.fleeLocal=patrol(p,threat,now,true) end
+        return s.fleeLocal
+    end
+    return goal
+end

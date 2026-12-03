@@ -1,0 +1,55 @@
+-- V19: bounded per-bot and weak shared team exploration heat. No combat cost.
+heatEnabled=CreateConVar("hs2_ai_nav_heat","1",FCVAR_ARCHIVE,"Exploration heat",0,1)
+heatRadius=CreateConVar("hs2_ai_heat_radius","180",FCVAR_ARCHIVE,"Heat footprint radius",64,320)
+heatHalfLife=CreateConVar("hs2_ai_heat_halflife","100",FCVAR_ARCHIVE,"Heat half-life seconds",20,300)
+local shared={}; local roundToken
+local function cooled(entry,now)
+    if not entry then return 0 end
+    return entry.value*2^(-math.max(0,now-entry.at)/heatHalfLife:GetFloat())
+end
+local function warm(t,id,amount,now)
+    t[id]={value=math.min(8,cooled(t[id],now)+amount),at=now}
+end
+function heatCombat(p,s,now)
+    return IsValid(s.enemy) or (s.seenUntil or 0)>now or (s.alertUntil or 0)>now
+end
+function heatValue(p,s,a,now)
+    if not heatEnabled:GetBool() or not navValid(a) then return 0 end
+    local id=a:GetID()
+    return cooled(s.navHeat and s.navHeat[id],now)+0.30*cooled(shared[p:Team()] and shared[p:Team()][id],now)
+end
+function heatCost(p,s,a,now)
+    if heatCombat(p,s,now) then return 0 end
+    return heatValue(p,s,a,now)
+end
+function recordNavHeat(p,s,now)
+    if roundToken~=HS2.RoundStartTime then roundToken=HS2.RoundStartTime; shared={} end
+    if not heatEnabled:GetBool() or heatCombat(p,s,now) or not p:OnGround() or now<(s.heatAt or 0) then return end
+    s.heatAt=now+1.0
+    local a=s.currentArea
+    if not navValid(a) then return end
+    local pos=p:GetPos(); local radius=heatRadius:GetFloat()
+    local closest=a:GetClosestPointOnArea(pos)
+    if math.abs(closest.z-pos.z)>32 or closest:DistToSqr(pos)>64^2 then return end
+    s.navHeat=s.navHeat or {}; shared[p:Team()]=shared[p:Team()] or {}
+    local teamHeat=shared[p:Team()]; local traceFilter=filter(p); local queue={a}; local seen={[a:GetID()]=true}; local i=1
+    while i<=#queue and i<=24 do
+        local n=queue[i]; i=i+1
+        local q=n:GetClosestPointOnArea(pos); local dist=(q-pos):Length2D()
+        if math.abs(q.z-pos.z)<=32 and dist<=radius and not n:IsBlocked() then
+            -- Do not heat through a solid wall or closed door, even if areas touch.
+            local visible=n==a or not util.TraceLine({start=pos+Vector(0,0,24),endpos=q+Vector(0,0,24),mask=MASK_PLAYERSOLID,filter=traceFilter}).Hit
+            if visible then
+                local amount=0.65+0.65*(1-dist/radius)
+                warm(s.navHeat,n:GetID(),amount,now); warm(teamHeat,n:GetID(),amount*0.5,now)
+                for _,b in ipairs(n:GetAdjacentAreas()) do
+                    if #queue<24 and navValid(b) and not seen[b:GetID()] then seen[b:GetID()]=true; queue[#queue+1]=b end
+                end
+            end
+        end
+    end
+    if now>=(s.heatCleanAt or 0) then
+        s.heatCleanAt=now+30
+        for _,t in ipairs({s.navHeat,teamHeat}) do for id,e in pairs(t) do if cooled(e,now)<0.08 then t[id]=nil end end end
+    end
+end

@@ -1,0 +1,88 @@
+-- V16: opt-in, administrator-only snapshots. No traffic without subscribers.
+local channel="HS2_AI_VisualV19"
+util.AddNetworkString(channel)
+AddCSLuaFile("autorun/client/cl_hs2_ai_visual.lua")
+local subscribers=setmetatable({}, {__mode="k"})
+local function label(p,s,now)
+    if not enabled:GetBool() then return "AI disabled" end
+    if not active() then return "waiting for round" end
+    if not p:Alive() then return "dead" end
+    if not allowed(p) then
+        if p:IsFrozen() then return "frozen" end
+        if GetGlobalFloat("HS2_LockUntil",0)>now or (HS2.RoundLockUntil or 0)>now then return "round lock" end
+        for _,k in ipairs({"HS2_RootUntil","HS2_StunUntil","HS2_SpinUntil","HS2_BlindUntil","HS2_InvertUntil","HS2_IntroStunAbilityUntil"}) do
+            if p:GetNWFloat(k,0)>now then return k end
+        end
+        if p.HS2_TaskChannel then return "task channel" end
+        if HS2_IsEmoting and HS2_IsEmoting(p) then return "emote lock" end
+        return "HS2 movement lock"
+    end
+    local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
+    if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then return "pill animation lock" end
+    if s.unstuck then return "unstuck" end
+    if s.doorPlan then return "door: "..tostring(s.doorPhase or s.doorPlan.phase) end
+    if s.hop then return "jump" end
+    if s.drop then return "drop" end
+    if s.taskAt then return "task" end
+    if (s.hideUntil or 0)>now then return "hiding" end
+    if (s.pauseUntil or 0)>now then return "ability pause" end
+    if s.resting then return "stamina rest" end
+    if s.stop then return "blocked" end
+    if IsValid(s.enemy) then return p:Team()==TEAM_HS_KILLER and "chase" or "flee" end
+    if (s.seenUntil or 0)>now then return "enemy memory" end
+    if s.ritualGoal then return "ritual search" end
+    if not s.way then return "no waypoint" end
+    if forcedExplore(s,now) then return "explore (reset)" end
+    return s.sprint and "roam sprint" or "roam"
+end
+concommand.Add("hs2_ai_visual",function(p,_,args)
+    if not IsValid(p) or not p:IsPlayer() or not p:IsAdmin() then return end
+    local on=tonumber(args[1] or "1")~=0
+    subscribers[p]=on and true or nil
+    if not on then net.Start(channel); net.WriteUInt(0,4); net.Send(p) end
+    tell(p,on and "Visual debug ON (admin only)" or "Visual debug OFF")
+end)
+hook.Add("PlayerDisconnected","HS2_AI_VisualDisconnect",function(p) subscribers[p]=nil end)
+local function writePoint(q)
+    net.WriteBool(isvector(q))
+    if isvector(q) then net.WriteVector(q) end
+end
+timer.Create("HS2_AI_VisualV19",0.35,0,function()
+    local recipients={}
+    for p in pairs(subscribers) do
+        if IsValid(p) and p:IsAdmin() then recipients[#recipients+1]=p else subscribers[p]=nil end
+    end
+    if #recipients==0 or not ready() then return end
+    local bots={}
+    for _,p in ipairs(player.GetBots()) do if owned(p) and p:Alive() and #bots<12 then bots[#bots+1]=p end end
+    local now=CurTime()
+    net.Start(channel)
+    net.WriteUInt(#bots,4)
+    for _,p in ipairs(bots) do
+        local s=states[p] or {}; local pos=p:GetPos()
+        net.WriteEntity(p); net.WriteVector(pos); net.WriteString(string.sub(p:Nick(),1,64))
+        net.WriteString(label(p,s,now)); net.WriteString(personality(p))
+        net.WriteUInt(math.Clamp(math.floor(staminaFraction(p)*100),0,100),7)
+        net.WriteUInt(math.Clamp(math.floor(p:GetVelocity():Length2D()),0,4095),12)
+        net.WriteString(navValid(s.currentArea) and tostring(s.currentArea:GetID()) or "none")
+        net.WriteString(tostring(s.perception or "none").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now)))
+        local d=s.doorPlan
+        net.WriteString(d and IsValid(d.ent) and (d.ent:GetClass().." #"..d.ent:MapCreationID()) or "-")
+        net.WriteString(tostring((d and s.doorDetail) or (s.hop and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
+        net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
+        net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
+        net.WriteFloat(waypointRadius:GetFloat())
+        net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
+        writePoint(s.goal); writePoint(s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
+        local path={}; local first=s.pathIndex or 1
+        if s.path then for i=first,math.min(#s.path,first+11) do path[#path+1]=s.path[i] end end
+        net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end
+        local bypass={}
+        if d and d.openPlan then
+            for i=d.openPlan.index,#d.openPlan.points do bypass[#bypass+1]=d.openPlan.points[i] end
+        elseif d and IsValid(d.button) then bypass[1]=d.buttonGoal or d.button:WorldSpaceCenter(); if d.cross then bypass[2]=d.cross end
+        elseif d and d.cross then bypass[1]=d.cross end
+        net.WriteUInt(math.min(#bypass,3),2); for i=1,math.min(#bypass,3) do net.WriteVector(bypass[i]) end
+    end
+    net.Send(recipients)
+end)

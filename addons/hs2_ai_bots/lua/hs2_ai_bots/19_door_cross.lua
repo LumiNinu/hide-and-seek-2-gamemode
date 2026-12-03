@@ -1,0 +1,124 @@
+-- V14: one-way crossing commitment, collision-checked steering only.
+function crossProgress(d,pos) return (pos-d.entry):Dot(d.dir) end
+function crossingDone(p,d)
+    local pos=p:GetPos()
+    local delta=pos-d.cross
+    local along=delta:Dot(d.dir)
+    local side=Vector(-d.dir.y,d.dir.x,0)
+    return math.abs(delta.z)<24 and (delta:Length2D()<20 or (along>=-8 and along<75 and math.abs(delta:Dot(side))<25))
+end
+function finishDoorCross(p,s,d,now)
+    local pos=p:GetPos(); local path=d.route; local idx=d.routeIndex or 1
+    if path then
+        -- Skip only near doorway nodes which are already behind us, never a distant turn.
+        for _=1,3 do
+            local q,nextQ=path[idx],path[idx+1]
+            if not q then break end
+            if navReached(p,q) and navShortcut(p,q) then idx=idx+1
+            elseif nextQ and (q-pos):Length2D()<110 and (q-pos):Dot(d.dir)<8 and navShortcut(p,nextQ) then idx=idx+1
+            else break end
+        end
+    end
+    if IsValid(d.ent) then
+        s.passedDoors=s.passedDoors or setmetatable({}, {__mode="k"})
+        s.passedDoors[d.ent]={untilTime=now+2.2,dir=d.dir,point=pos}
+    end
+    clearDoorPlan(s)
+    s.detour=nil; s.detourUntil=0; s.steer=nil; s.stop=false
+    s.roamDoorGoal=nil; s.path=path; s.pathIndex=idx; s.pathGoal=d.routeGoal
+    s.way=path and path[idx] or nil
+    if not s.way then
+        s.path=nil; s.pathGoal=nil; s.repathAt=0
+        if s.goal and not navReached(p,s.goal) and (clearWay(p,s.goal) or (canDuck(p) and clearWay(p,s.goal,nil,true))) then s.way=s.goal end
+    end
+    s.nextThink=0
+end
+function crossDoor(p,s,d,now)
+    local pos=p:GetPos(); local e=d.ent
+    if d.openPlan or (IsValid(e) and doorOpen(e)) then
+        local result=followOpenDoor(p,s,d,now)
+        if result~=nil then return result end
+    end
+    if crossingDone(p,d) then finishDoorCross(p,s,d,now); return false end
+    s.doorPhase="cross"; s.doorAim=nil; s.useTarget=nil; s.doorRam=false
+    local function usable(q)
+        if not q or (q-pos):Dot(d.dir)<-5 then return false end
+        local stand=clearWay(p,q)
+        local duck=not stand and canDuck(p) and clearWay(p,q,nil,true)
+        return stand or duck,duck
+    end
+    local function move(q,duck)
+        s.way=q; s.steer=q; s.stop=false; s.duck=duck or false
+        s.detour=nil; s.detourUntil=0; s.stairUntil=0
+        s.duckUntil=duck and now+0.65 or 0
+        s.sprint=(p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now or p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now) and not duck and manageSprint(p,s,true,s.danger,now) or false
+        s.moveIntent=now+1.2
+        return true
+    end
+    if d.crossSteer and (d.crossSteer-pos):Length2D()>18 then
+        local ok,duck=usable(d.crossSteer)
+        if ok then return move(d.crossSteer,duck) end
+    end
+    d.crossSteer=nil
+    -- Prefer a clear point immediately beyond the threshold, not a point
+    -- inside the next wall. Only choose this endpoint once before commitment.
+    if not d.crossCommitted and not d.shortExitChecked and d.hit and (not IsValid(e) or doorOpen(e)) then
+        d.shortExitChecked=true
+        local mn,mx=hullFor(p,false)
+        local radius=math.max(math.abs(mn.x),math.abs(mn.y),mx.x,mx.y)
+        local depth=crossProgress(d,d.hit)+2*radius+18
+        if depth<crossProgress(d,d.cross)-12 then
+            local side=Vector(-d.dir.y,d.dir.x,0)
+            for _,off in ipairs({0,24,-24,42,-42}) do
+                local q=groundPoint(p,d.entry+d.dir*depth+side*off)
+                if q and (q-pos):Dot(d.dir)>20 and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
+                    local valid=usable(q)
+                    if valid then d.cross=q; break end
+                end
+            end
+        end
+    end
+    local ok,duck=usable(d.cross)
+    if ok then d.crossCommitted=true; return move(d.cross,duck) end
+    -- A closed door again: resume interaction, but never toggle an open leaf.
+    if IsValid(e) and not doorOpen(e) and not doorMoving(e) then
+        local tr=passage(p,pos,d.cross,false)
+        if tr.Entity==e and not d.crossCommitted and not (canDuck(p) and not blocked(passage(p,pos,d.cross,true))) then
+            d.phase="approach"; d.usedAt=nil; d.directTried=false; d.nextUse=now+0.3
+            s.stop=true; s.way=d.cross; s.moveIntent=now+1.3; return true
+        end
+    end
+    -- The open leaf or the next wall can intersect the original ray. Find a
+    -- short forward/lateral waypoint, retaining the original crossing plane.
+    if now>=(d.crossScanAt or 0) then
+        d.crossScanAt=now+0.55
+        local side=Vector(-d.dir.y,d.dir.x,0)
+        local remaining=math.max(24,crossProgress(d,d.cross)-crossProgress(d,pos))
+        local best,bestDuck,score
+        for _,forward in ipairs({math.min(remaining,64),24,0}) do
+            for _,off in ipairs({0,28,-28,48,-48}) do
+                if forward>0 or off~=0 then
+                    local q=groundPoint(p,pos+d.dir*forward+side*off)
+                    if q and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
+                        local valid,crouch=usable(q)
+                        if valid then
+                            local v=forward*2-math.abs(off)*0.45-(crouch and 8 or 0)
+                            if d.crossSide and off*d.crossSide<0 then v=v-55 end
+                            if not score or v>score then best,bestDuck,score=q,crouch,v end
+                        end
+                    end
+                end
+            end
+        end
+        if best then
+            local lateral=(best-pos):Dot(side)
+            if math.abs(lateral)>10 then d.crossSide=lateral>0 and 1 or -1 end
+            d.crossSteer=best; d.crossCommitted=true
+            return move(best,bestDuck)
+        end
+    end
+    -- No safe forward point: leave the recovery watchdog active instead of
+    -- returning to entry or recalculating a route through the same leaf.
+    s.way=d.cross; s.steer=nil; s.stop=true; s.sprint=false; s.moveIntent=now+1.3
+    return true
+end
