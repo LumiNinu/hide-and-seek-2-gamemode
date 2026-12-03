@@ -110,8 +110,13 @@ function planEscape(p,s,threat,now)
     local path={}
     for i=#rev,1,-1 do
         local parent=nodes[rev[i].parent]
-        if not (parent and appendAligned(path,parent.a,rev[i].a,p:GetStepSize())) then path[#path+1]=rev[i].q end
-        path[#path+1]=rev[i].pos
+        local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize())
+        if not aligned then path[#path+1]=rev[i].q end
+        local pair=aligned and path.portalPairs[#path]
+        local q=rev[i].pos
+        -- Keep the actual escape endpoint, but avoid redundant intermediate
+        -- centres behind a portal just crossed, as in the normal route.
+        if i==1 or not pair or (q-pair.post):Dot(pair.dir)>8 then path[#path+1]=q end
     end
     if #path==0 then return nil end
     return best.n.pos,path,outlet,best.n.risk
