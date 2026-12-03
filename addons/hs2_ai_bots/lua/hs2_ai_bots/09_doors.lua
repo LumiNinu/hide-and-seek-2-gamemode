@@ -135,7 +135,7 @@ function groundPoint(p,point)
     if tr.Hit and not tr.StartSolid and tr.HitNormal.z>0.6 then return tr.HitPos end
 end
 -- Choose a reachable standing position in front of a button rather than its origin inside a brush.
-function buttonStand(p,e)
+function buttonStand(p,e,avoid)
     local pos=p:GetPos(); local near=e:NearestPoint(pos+Vector(0,0,36)); local center=e:WorldSpaceCenter()
     local best,score,bestPath
     local mn,mx=hullFor(p,false); local radius=math.max(math.abs(mn.x),math.abs(mx.x),math.abs(mn.y),math.abs(mx.y))
@@ -144,7 +144,7 @@ function buttonStand(p,e)
             local dir=Angle(0,i*45,0):Forward()
             local q=groundPoint(p,Vector(base.x,base.y,pos.z)+dir*(radius+26))
             if not q then q=groundPoint(p,base+dir*(radius+26)-Vector(0,0,36)) end
-            if q then
+            if q and (not avoid or (q-avoid):Length2D()>18) then
                 local duck=canDuck(p) and not freeSpot(p,q)
                 local hmin,hmax=hullFor(p,duck)
                 local tr=util.TraceHull({start=q+Vector(0,0,1),endpos=q+Vector(0,0,1),mins=hmin,maxs=hmax,mask=MASK_PLAYERSOLID,filter=filter(p)})
@@ -279,7 +279,8 @@ function updateDoor(p,s,now)
     if (d.lastDoorPos and ep:DistToSqr(d.lastDoorPos)>1) or (d.lastDoorAng and math.abs(math.AngleDifference(ea.y,d.lastDoorAng.y))>1) then d.movingUntil=now+0.65; d.motionAt=now end
     d.lastDoorPos=ep; d.lastDoorAng=ea
     if e.HS2_BustLock or (d.movingUntil or 0)>now or (doorMoving(e) and now-(d.motionAt or d.started)<2.0) then doorWait(s,"opening"); return true end
-    if d.usedAt and now-d.usedAt< (e.stealthopen and 5 or 2.8) then doorWait(s,"waiting for use"); return true end
+    local useWait=e.stealthopen and 5 or (brushGate(e) and 1.1 or 2.8)
+    if d.usedAt and now-d.usedAt<useWait then doorWait(s,"waiting for use"); return true end
     -- A pressed button may have unlocked the gate; try it normally before repeating I/O.
     if d.usedAt then
         if d.usedTarget==e then d.directTried=true else d.triedButtons[d.usedTarget]=true; d.directTried=false; d.button=nil end
@@ -314,6 +315,7 @@ function updateDoor(p,s,now)
     local target=IsValid(d.button) and d.button or e
     if target==e and alignDoorEntry(p,s,d) then return true end
     local point=usePoint(p,target,target==e and d.hit or nil,d.attempt or 0)
+    if target~=e and d.buttonReposition and (not d.buttonGoal or (pos-d.buttonGoal):Length2D()>12) then point=nil end
     if point and (target~=e or (not nearTask(p) and not doorLocked(e) and not d.directTried)) then
         if p:EyePos():DistToSqr(point)<78^2 or p:GetUseEntity()==target then
             s.doorAim=point; s.useTarget=target; doorWait(s,target==e and "use door" or "use button")
@@ -322,20 +324,21 @@ function updateDoor(p,s,now)
         end
     end
     if target~=e then
-        if not point and not p:Crouching() and buttonCrouchPoint(p,target,pos) then
+        if not d.buttonReposition and not point and not p:Crouching() and buttonCrouchPoint(p,target,pos) then
             doorWait(s,"crouch to button"); s.duck=true; s.duckUntil=now+0.9; return true
         end
         s.doorPhase="approach button"
         if not d.buttonGoal then
             if (d.nextButtonProbe or 0)>now then doorWait(s,"button scan cooldown"); return true end
             d.nextButtonProbe=now+0.7
-            d.buttonGoal,d.path=buttonStand(p,target); d.pathIndex=1; d.pathAt=0
+            d.buttonGoal,d.path=buttonStand(p,target,d.buttonReposition); d.pathIndex=1; d.pathAt=0
         end
-        if d.buttonGoal and pos:DistToSqr(d.buttonGoal)>10^2 and doorRouteMove(p,s,d,d.buttonGoal,now) then return true end
-        if d.buttonGoal and pos:DistToSqr(d.buttonGoal)<=10^2 and (d.buttonAimRetry or 0)<2 then
+        if d.buttonGoal and (pos-d.buttonGoal):Length2D()>12 and doorRouteMove(p,s,d,d.buttonGoal,now) then return true end
+        if d.buttonGoal and (pos-d.buttonGoal):Length2D()<=12 then d.buttonReposition=nil end
+        if d.buttonGoal and (pos-d.buttonGoal):Length2D()<=12 and (d.buttonAimRetry or 0)<2 then
             d.buttonAimRetry=(d.buttonAimRetry or 0)+1; d.buttonGoal=nil; d.path=nil; doorWait(s,"adjust button aim"); return true
         end
-        d.buttonAimRetry=0
+        d.buttonAimRetry=0; d.buttonReposition=nil; d.buttonAimMoves=0
         d.triedButtons[target]=true; d.button=nil; d.buttonGoal=nil; d.path=nil
         doorWait(s,"button unreachable"); return true
     end
@@ -375,12 +378,28 @@ function doorInput(p,s,cmd,now)
     if p:GetUseEntity()==target and (target~=d.ent or not doorLocked(target)) and (not doorMoving(d.ent) or now-(d.motionAt or d.started)>=2) and (d.movingUntil or 0)<=now then
         cmd:AddKey(IN_USE); d.usedAt=now; d.usedTarget=target; d.nextUse=now+0.5; d.attempt=0
         s.doorUsedAt=now; s.doorDetail="E sent: "..target:GetClass().." #"..target:MapCreationID()
+        if target~=d.ent then
+            d.buttonReposition=nil; d.buttonAimMoves=0
+            if d.buttonSource=="nearby unverified" and s.guessedGateAt then s.guessedGateAt[d.ent]=now+20 end
+        end
     else
-        d.attempt=(d.attempt or 0)+1; d.nextUse=now+0.20
-        s.doorDetail="use aim "..d.attempt.."/8: "..target:GetClass()
-        if d.attempt>=8 then
-            if target~=d.ent then d.buttonGoal=nil; d.triedButtons[target]=true; d.button=nil else d.directTried=true end
-            d.attempt=0; d.path=nil; s.doorAim=nil; s.useTarget=nil
+        d.attempt=(d.attempt or 0)+1; d.nextUse=now+0.12
+        s.doorDetail="use aim "..d.attempt.."/5: "..target:GetClass()
+        if d.attempt>=5 then
+            if target~=d.ent then
+                d.buttonGoal=nil
+                if (d.buttonAimMoves or 0)<2 then
+                    d.buttonAimMoves=(d.buttonAimMoves or 0)+1
+                    d.buttonReposition=p:GetPos()
+                    d.nextButtonProbe=0
+                    s.doorDetail="reposition to button"
+                else
+                    d.triedButtons[target]=true; d.button=nil; d.buttonReposition=nil; d.buttonAimMoves=0
+                end
+            else
+                d.directTried=true; d.nextLinkScan=0
+            end
+            d.attempt=0; d.path=nil; s.doorAim=nil; s.useTarget=nil; s.nextThink=0
         end
     end
 end

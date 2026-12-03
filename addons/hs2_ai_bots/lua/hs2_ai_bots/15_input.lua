@@ -28,10 +28,15 @@ function inputTick(p,cmd)
             if (hop.airborne and p:OnGround()) or (not hop.airborne and now-hop.started>0.30) then
                 if hop.airborne and p:OnGround() then
                     local progress=(pos-hop.origin):Dot(hop.dir)
-                    if progress>=(hop.minProgress or math.min(32,(hop.goal-hop.origin):Length2D()*0.55)) then
-                        rememberLanding(p,s,hop,now); s.jumpDetail="landed"
+                    if progress>=(hop.minProgress or math.min(32,(hop.goal-hop.origin):Length2D()*0.55)) or (pos:DistToSqr(hop.goal)<24^2 and progress>12) then
+                        s.jumpDetail="landed"; rememberLanding(p,s,hop,now)
                         if s.path then followPath(p,s,now); s.steer=nil end
-                    else s.jumpDetail="short jump / blocked"; s.nextJump=now+2.8 end
+                    else
+                        s.jumpDetail="short jump / blocked"; s.nextJump=now+1.2
+                        if hop.short then s.shortHopFailedUntil=now+5 end
+                        -- Even an imperfect jump may land past a route point.
+                        if progress>16 then rememberLanding(p,s,hop,now) end
+                    end
                 else s.jumpDetail="jump input blocked"; s.nextJump=now+1.4 end
                 s.hop=nil; hop=nil; s.repathAt=0; s.nextThink=0
             end
@@ -44,7 +49,7 @@ function inputTick(p,cmd)
             end
         end
     end
-    local following=(not hop or not hop.started) and not drop and not s.doorPlan and not s.unstuck and s.way
+    local following=not hop and not drop and not s.doorPlan and not s.unstuck and s.way
     if following then
         local path,index=s.path,s.pathIndex
         local onPath=path and index and s.way==path[index]
@@ -194,6 +199,7 @@ function inputTick(p,cmd)
             if threshold>0 then speed=math.min(speed,threshold*0.80) end
         end
         if hop and hop.prep=="back" then speed=math.min(speed,math.max(35,delta:Length2D()*6)) end
+        if hop and hop.short then speed=math.min(speed,math.max(45,delta:Length2D()*4)) end
         if doorway then speed=math.min(speed,170,math.max(45,delta:Length2D()*7)) end
         if not s.doorRam and not hop then
             local path,index=s.path,s.pathIndex

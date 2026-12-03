@@ -21,7 +21,14 @@ function nearbyGateButton(p,d,now)
             local gateDist=point:Distance(door:NearestPoint(point))
             if dist<=240 and gateDist<=128 and math.abs(point.z-pos.z)<=112 then
                 local ray=util.TraceLine({start=eye,endpos=point+(point-eye):GetNormalized()*6,mask=MASK_SOLID,filter=filter(p)})
-                if (ray.Entity==e and not ray.StartSolid) or buttonCrouchPoint(p,e,pos) then
+                local visible=ray.Entity==e and not ray.StartSolid
+                if not visible and canDuck(p) and p.GetViewOffsetDucked then
+                    local low=pos+p:GetViewOffsetDucked()
+                    local lowPoint=e:NearestPoint(low)
+                    local lowRay=util.TraceLine({start=low,endpos=lowPoint+(lowPoint-low):GetNormalized()*6,mask=MASK_SOLID,filter=filter(p)})
+                    visible=lowRay.Entity==e and not lowRay.StartSolid
+                end
+                if visible or buttonCrouchPoint(p,e,pos) then
                     local v=gateDist*2+dist
                     if not score or v<score then score=v; best=e end
                 end
@@ -30,7 +37,8 @@ function nearbyGateButton(p,d,now)
     end
     if best then
         d.nearbyTried=true; d.buttonSource="nearby unverified"
-        if s then s.guessedGateAt=s.guessedGateAt or setmetatable({}, {__mode="k"}); s.guessedGateAt[door]=now+20 end
+        -- Reserve briefly while approaching; the longer cooldown starts on actual E.
+        if s then s.guessedGateAt=s.guessedGateAt or setmetatable({}, {__mode="k"}); s.guessedGateAt[door]=now+3 end
         return best
     end
 end
@@ -68,6 +76,13 @@ function makeHopPlan(p,s,landing,obstacle,dir,now)
     h.minProgress=math.max(12,(obstacle-pos):Dot(dir)+radius+2)
     local speed=p:GetVelocity():Dot(dir)
     local walk=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,false,false) or p:GetWalkSpeed()
+    local distance=(landing-pos):Length2D()
+    if distance<=88 and (s.shortHopFailedUntil or 0)<=now then
+        -- Precision hop: no reverse run-up and no sprint on narrow props.
+        -- The engine still owns jump velocity and air acceleration.
+        h.run=false; h.short=true
+        return h
+    end
     local desired=math.Clamp(walk*0.8,45,115)
     if wantRun then desired=math.max(desired,110) end
     if speed<desired then

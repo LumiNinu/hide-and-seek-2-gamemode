@@ -15,14 +15,14 @@ local function circlePoints(radius)
     return points
 end
 local function readPoint() if net.ReadBool() then return net.ReadVector() end end
-net.Receive("HS2_AI_VisualV23",function()
+net.Receive("HS2_AI_VisualV24",function()
     local out={}
     for i=1,net.ReadUInt(4) do
         local r={}
         r.ent=net.ReadEntity(); r.pos=net.ReadVector(); r.name=net.ReadString()
         r.action=net.ReadString(); r.style=net.ReadString(); r.stamina=net.ReadUInt(7); r.speed=net.ReadUInt(12)
         r.nav=net.ReadString(); r.perception=net.ReadString(); r.door=net.ReadString(); r.reset=net.ReadString()
-        r.idle=net.ReadUInt(8); r.sector=net.ReadUInt(8); r.radius=net.ReadFloat(); r.heatRadius=net.ReadFloat()
+        r.idle=net.ReadUInt(8); r.sector=net.ReadUInt(8); r.radius=net.ReadFloat(); r.heatRadius=net.ReadFloat(); r.bodyRadius=net.ReadFloat(); r.heatHeight=net.ReadFloat()
         r.goal=readPoint(); r.way=readPoint(); r.seen=readPoint()
         r.path={}; for j=1,net.ReadUInt(4) do r.path[j]=net.ReadVector() end
         r.bypass={}; for j=1,net.ReadUInt(2) do r.bypass[j]=net.ReadVector() end
@@ -30,7 +30,7 @@ net.Receive("HS2_AI_VisualV23",function()
             r.scanOrigin=net.ReadVector(); r.scanRadius=net.ReadUInt(8); r.scan={}
             for j=1,12 do r.scan[j]=net.ReadUInt(4)/15 end
         end
-        r.circle=circlePoints(r.radius); r.heatCircle=circlePoints(r.heatRadius)
+        r.circle=circlePoints(r.radius); r.heatCircle=circlePoints(r.heatRadius); r.bodyCircle=circlePoints(r.bodyRadius)
         r.labels={r.name.." | "..r.action.." | "..r.style,
             "STA "..r.stamina.."% | "..r.speed.." u/s | NAV "..r.nav.." | "..r.perception,
             "idle "..r.idle.."s / sector "..r.sector.."s | "..r.reset}
@@ -74,7 +74,17 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
                 line(p,r.way,green)
                 if r.circle then circle(r.way,r.circle,r.radius<=32 and purple or green) end
             end
-            if r.heatCircle then circle(p,r.heatCircle,orange) end
+            if r.bodyCircle then circle(p,r.bodyCircle,white) end
+            if r.heatCircle then
+                circle(p,r.heatCircle,orange)
+                -- Sparse top/bottom markers show the actual vertical tolerance,
+                -- not a promise that every NAV area in this volume is warmed.
+                local h=Vector(0,0,r.heatHeight)
+                for j=1,#r.heatCircle,4 do
+                    local v=p+r.heatCircle[j]
+                    line(v-h,v+h,orange)
+                end
+            end
             if r.scan then
                 for i,fraction in ipairs(r.scan) do
                     local a=(i-1)*math.pi/6

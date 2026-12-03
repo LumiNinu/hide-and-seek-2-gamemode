@@ -19,7 +19,7 @@ function beginHop(p,s,way,now)
     s.hop=makeHopPlan(p,s,landing,obstacle,dir,now)
     if not s.hop then return false end
     s.stop=false
-    s.jumpDetail=s.hop.prep and "jump run-up" or "planned "..math.floor(landing.z-p:GetPos().z).."u rise"
+    s.jumpDetail=s.hop.prep and "jump run-up" or s.hop.short and "precision hop" or "planned "..math.floor(landing.z-p:GetPos().z).."u rise"
     s.nextJump=now+2.2
     s.steer=nil
     return true

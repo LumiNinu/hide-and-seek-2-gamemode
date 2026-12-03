@@ -51,6 +51,22 @@ local waypointProps={
     prop_dynamic=true, prop_dynamic_override=true, func_physbox=true, func_physbox_multiplayer=true,
 }
 
+function waypointBodyRadius(p)
+    local mn,mx=hullFor(p,p:Crouching())
+    return math.Clamp(math.max(math.abs(mn.x),math.abs(mx.x),math.abs(mn.y),math.abs(mx.y))+6,16,36)
+end
+local function wallEdgeArrival(p,from,q,ray)
+    if not p:OnGround() or ray.StartSolid or ray.AllSolid or isDoor(ray.Entity) or not ray.HitWorld then return false end
+    local body=waypointBodyRadius(p)
+    if not inWaypointCircle(from,q,body) then return false end
+    local a,b=standingNavArea(from),standingNavArea(q)
+    if not navValid(a) or not navValid(b) or a:GetID()~=b:GetID() then return false end
+    if math.abs(a:GetClosestPointOnArea(q).z-q.z)>p:GetStepSize()+3 then return false end
+    local endpos=Vector(q.x,q.y,ray.HitPos.z)
+    -- Accept only a wall at the very end of a sample on the same NAV area,
+    -- never a point separated by an entire obstacle or different floor.
+    return (ray.HitPos-endpos):Length2D()<=6
+end
 local function arrivalAt(p,from,q,radius,strict,allowProp)
     if not inWaypointCircle(from,q,radius) then return false end
     local dz=q.z-from.z
@@ -111,6 +127,7 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     end
     local ray=util.TraceLine(sample)
     if not blocked(ray) then return true end
+    if math.abs(dz)<=tolerance and wallEdgeArrival(p,from,q,ray) then return true end
     -- A table can obscure its own centre. Accept only the same verified prop,
     -- never a different prop, world wall or door, and never during combat.
     if support and ray.Entity==support and not ray.StartSolid and not ray.AllSolid then
@@ -246,9 +263,9 @@ end
 function rememberLanding(p,s,move,now)
     if not move or not move.airborne or not move.origin then return end
     local pos=p:GetPos(); local dz=pos.z-move.origin.z
-    if math.abs(dz)<p:GetStepSize()+4 then return end
-    s.lastVertical={from=move.origin,to=pos,untilTime=now+9}
-    if not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
+    local vertical=math.abs(dz)>=p:GetStepSize()+4
+    if vertical then s.lastVertical={from=move.origin,to=pos,untilTime=now+9} end
+    if vertical and not IsValid(s.enemy) and (s.seenUntil or 0)<=now then
         -- A completed elevation change is exploration, not a reason to return to the takeoff point.
         rememberRoam(s,move.origin,now); rememberRoam(s,pos,now)
         if s.patrol and (s.patrol-move.origin):Length2D()<100 and math.abs(s.patrol.z-move.origin.z)<36 then
@@ -258,19 +275,41 @@ function rememberLanding(p,s,move,now)
     if s.path then
         -- A landing may already be beyond the portal we jumped from. Consume
         -- only nearby, actually reached nodes, never a distant higher floor.
+        local path=s.path
         local i=s.pathIndex or 1
-        local last=math.min(#s.path,i+3)
-        if s.path.tight then
+        local last=math.min(#path,i+4)
+        local travel=pos-move.origin; travel.z=0
+        local forward=travel:Length2D()>16 and travel:GetNormalized() or nil
+        local old=path[i]
+        if path.tight then
             for j=i,last do
-                if s.path.tight[j] then last=j; break end
+                if path.tight[j] then last=j; break end
             end
         end
         for j=last,i,-1 do
-            local radius=s.path.tight and s.path.tight[j] and pointRadius(s.path,j) or 48
-            if navReached(p,s.path[j],radius) and navShortcut(p,s.path[j]) then s.pathIndex=j; break end
+            local q=path[j]
+            local strict=path.tight and path.tight[j]
+            local radius=strict and pointRadius(path,j) or 48
+            local close=navReached(p,q,radius)
+            local improved=not strict and j>i and forward and old
+                and (old-pos):Dot(forward)<0 and (q-pos):Dot(forward)>=-8
+                and q:DistToSqr(pos)+16^2<q:DistToSqr(move.origin)
+            if (close or improved) and navShortcut(p,q)
+                and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now or escapeSegmentSafe(pos,q,s.lastSeen)) then
+                s.pathIndex=j; break
+            end
         end
         followPath(p,s,now)
-        s.steer=nil
+        -- If the remaining node is now behind us, ask the budgeted planner
+        -- for a fresh route from the landing, rather than running back.
+        local q=s.way
+        local goal=s.pathGoal or s.goal
+        if q and forward and goal and not (path.tight and path.tight[s.pathIndex or 1])
+            and (q-pos):Dot(forward)<-12 and goal:DistToSqr(pos)+24^2<goal:DistToSqr(move.origin) then
+            s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0; s.way=nil
+            s.jumpDetail="landing replan"
+        end
+        s.nextThink=0; s.repathAt=0; s.steer=nil
     end
 end
 function reverseElevation(p,s,q,now)

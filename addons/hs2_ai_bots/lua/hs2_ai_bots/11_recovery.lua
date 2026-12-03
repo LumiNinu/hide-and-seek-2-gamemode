@@ -98,7 +98,7 @@ end
 local function recoveryChoice(p,s,u,now)
     local pos=p:GetPos()
     local age=now-u.stalledSince
-    local stage=age>=3 and 3 or age>=1.5 and 2 or 1
+    local stage=age>=1.8 and 3 or age>=0.95 and 2 or 1
     local radius=stage==1 and 144 or 176
     local facing=Angle(0,u.eyeYaw,0):Forward()
     local routeDir=Angle(0,u.yaw,0):Forward()
@@ -185,12 +185,16 @@ function updateRecovery(p,s,now)
         local goal=s.steer or s.way
         local wants=(s.moveIntent or 0)>now or (goal and ((goal-pos):Length2D()>10 or s.stop))
         if not p:OnGround() then s.stuckPos=nil; s.stuckAt=nil; return false end
+        if not wants and s.path and s.path[s.pathIndex or 1] then
+            local q=s.path[s.pathIndex or 1]
+            wants=s.way~=nil and not navReached(p,q,pointRadius(s.path,s.pathIndex or 1))
+        end
         if (s.doorAim and IsValid(s.door)) or (IsValid(s.door) and doorMoving(s.door)) or (s.attack and not s.stop and IsValid(s.enemy) and s.inputSightTarget==s.enemy and s.inputSightResult and s.inputSeenPos and (s.inputSeenPos-pos):Length2D()<=combatContact(p,s.enemy)) or not wants then
             s.stuckAt=nil; s.stuckPos=nil; return false
         end
         if not s.stuckPos or pos:DistToSqr(s.stuckPos)>16^2 then s.stuckPos=pos; s.stuckAt=now; return false end
         local age=now-(s.stuckAt or now)
-        if age<0.7 then return false end
+        if age<0.45 then return false end
         u=newRecovery(p,s,now,goal,age)
         s.unstuck=u
     end
@@ -238,7 +242,7 @@ function updateRecovery(p,s,now)
         if distance<(u.bestDistance or distance+12)-10 then
             u.bestDistance=distance; u.progressAt=now
         end
-        if now-(u.progressAt or now)>=0.8 then
+        if now-(u.progressAt or now)>=0.55 then
             u.failedDir=u.dir; u.goal=nil
         elseif distance<=14 then
             u.goal=nil
@@ -246,7 +250,7 @@ function updateRecovery(p,s,now)
     end
     if not u.goal and now>=u.nextTry then
         u.attempt=u.attempt+1
-        u.nextTry=now+0.65+(p:EntIndex()%4)*0.035
+        u.nextTry=now+0.45+(p:EntIndex()%4)*0.035
         u.goal,u.duck,u.dir,u.stage=recoveryChoice(p,s,u,now)
         if u.goal then
             u.bestDistance=(u.goal-pos):Length2D(); u.progressAt=now
