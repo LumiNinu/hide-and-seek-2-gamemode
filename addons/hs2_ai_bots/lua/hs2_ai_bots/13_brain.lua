@@ -161,8 +161,13 @@ function decide(p,s,now)
         if (s.localAt or 0)<now or (s.localGoal and approachingWaypoint(p,s.localGoal)) then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
         s.way=s.localGoal; navigateLocal(p,s,now); return
     end
-    if killer and goal.z>pos.z+p:GetStepSize()+3 and (goal-pos):Length2D()<=120
-        and not nearNarrowPortal(p,s) and (beginHop(p,s,goal,now) or beginClimb(p,s,goal,now)) then return end
+    -- A visible/aura-confirmed high target may not be connected by the NAV.
+    -- Commit to a checked approach before A* diverts to a distant ground path.
+    if killer and goal.z>pos.z+p:GetStepSize()+3 and (goal-pos):Length2D()<=240
+        and not s.doorPlan and not nearNarrowPortal(p,s) then
+        if (goal-pos):Length2D()<=120 and beginHop(p,s,goal,now) then return end
+        if beginClimb(p,s,goal,now) then return end
+    end
     -- Route commitment: keep a usable route while another bot holds the global
     -- path budget. A moving chase target must not force a random local goal each think.
     local chase=killer and (IsValid(enemy) or (s.seenUntil or 0)>now)

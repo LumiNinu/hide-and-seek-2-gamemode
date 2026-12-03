@@ -9,7 +9,7 @@ function inputTick(p,cmd)
     if p:GetNWString("HS2_CharID","")=="Michael_Myers" and IsValid(p:GetNW2Entity("HK.ActionWeapon")) then return end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if IsValid(pill) and (pill.locked or pill:GetNWBool("EnterPortal_redrawn",false) or pill:GetNWBool("locust_indomain_gen",false)) then return end
-    if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then s.hop=nil; s.drop=nil; clearDoorPlan(s); return end
+    if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then s.climb=nil; s.hop=nil; s.drop=nil; clearDoorPlan(s); return end
     local now=CurTime()
     local pos=p:GetPos()
     if s.climb and climbInput(p,s,cmd,now) then return end

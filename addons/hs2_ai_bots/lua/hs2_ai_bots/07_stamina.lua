@@ -44,43 +44,98 @@ local function climbHull(p,a,b)
     return util.TraceHull({start=a,endpos=b,mins=mn,maxs=mx,mask=MASK_PLAYERSOLID,
         collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
 end
+local function climbActor(e)
+    return IsValid(e) and (e:IsPlayer() or e:IsNPC() or e:IsNextBot())
+end
+local function climbDebug(s,now,detail)
+    s.jumpDetail=detail; s.jumpProbeUntil=now+2
+end
+-- Match the native RMB contact range (32-unit sweep, 8-unit half hull).
+-- During planning we must not turn the actual player's view.
+local function climbContact(p,point,dir,kind)
+    if kind=="mantle" then
+        local h=Vector(0,0,20)
+        local tr=util.TraceLine({start=point+h,endpos=point+h+dir*48,mask=MASK_SOLID,filter=p})
+        return tr.Hit and not tr.StartSolid and math.abs(tr.HitNormal.z)<0.5 and not isDoor(tr.Entity) and not climbActor(tr.Entity)
+    end
+    local h=Vector(0,0,10)
+    local tr=util.TraceHull({start=point+h,endpos=point+h+dir*32,
+        mins=Vector(-8,-8,-8),maxs=Vector(8,8,8),filter={p,p.pk_pill_ent}})
+    return tr.Hit and not tr.AllSolid and math.abs(tr.HitNormal.z)<0.5 and not isDoor(tr.Entity) and not climbActor(tr.Entity)
+end
+local function climbApproachClear(p,pos,q)
+    if math.abs(q.z-pos.z)>p:GetStepSize()+3 or not clearWay(p,q) then return false end
+    local lift=Vector(0,0,2)
+    return not blocked(climbHull(p,q+lift,q+lift))
+end
+local function climbVerticalClear(p,base,top)
+    local up=Vector(base.x,base.y,top.z)
+    return not blocked(climbHull(p,base+Vector(0,0,2),up)) and not blocked(climbHull(p,up,top))
+end
 function beginClimb(p,s,way,now)
     if not way or s.climb or s.hop or s.drop or s.doorPlan or s.unstuck or not p:OnGround()
         or now<(s.climbProbeAt or 0) or s.recover then return false end
     local kind=climbKind(p,now)
     if not kind then return false end
-    s.climbProbeAt=now+0.65
-    local pos=p:GetPos(); local dir=way-pos; dir.z=0
-    local len=dir:Length2D()
-    if len<8 or len>180 then return false end
-    dir:Normalize()
+    s.climbProbeAt=now+0.55
+    local pos=p:GetPos(); local toward=way-pos; toward.z=0
+    local len=toward:Length2D()
+    if len<8 or len>240 then return false end
+    toward:Normalize()
     local mn,mx=p:GetHull()
     local radius=math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))
-    local reach=kind=="mantle" and 48 or radius+40
     local h=Vector(0,0,20)
-    local wall=util.TraceLine({start=pos+h,endpos=pos+h+dir*math.min(reach,len+radius),mask=MASK_SOLID,filter=filter(p)})
-    if not wall.Hit or wall.StartSolid or math.abs(wall.HitNormal.z)>0.5 or isDoor(wall.Entity) then return false end
-    local distance=(wall.HitPos-pos):Dot(dir)
-    if kind=="wall" and distance>radius+12 then return false end
+    local wall=util.TraceLine({start=pos+h,endpos=pos+h+toward*math.min(220,len+radius),mask=MASK_SOLID,filter=filter(p)})
+    if not wall.Hit or wall.StartSolid or math.abs(wall.HitNormal.z)>0.5 or isDoor(wall.Entity) or climbActor(wall.Entity) then
+        climbDebug(s,now,"climb: no wall"); return false
+    end
+    -- Face perpendicular to the wall instead of climbing diagonally into its corner.
+    local dir=-wall.HitNormal; dir.z=0
+    if dir:Length2D()<0.5 then return false end
+    dir:Normalize()
+    if dir:Dot(toward)<0.45 then return false end
+    local half=math.max(math.abs(mn.x),math.abs(mx.x))*math.abs(dir.x)
+        +math.max(math.abs(mn.y),math.abs(mx.y))*math.abs(dir.y)
     local maxHeight=kind=="mantle" and 96 or 180
-    local beyond=kind=="mantle" and 18 or radius+12
+    -- Myers' native mantle checks exactly 18 units beyond the face.
+    local beyond=kind=="mantle" and 18 or half+12
     local above=Vector(wall.HitPos.x,wall.HitPos.y,pos.z+maxHeight+4)+dir*beyond
     local floor=util.TraceLine({start=above,endpos=above-Vector(0,0,maxHeight+8),mask=MASK_SOLID,filter=filter(p)})
-    if not floor.Hit or floor.StartSolid or floor.HitNormal.z<0.7 or isDoor(floor.Entity) then return false end
+    if not floor.Hit or floor.StartSolid or floor.HitNormal.z<0.7 or isDoor(floor.Entity) or climbActor(floor.Entity)
+        or (not wall.HitWorld and floor.Entity~=wall.Entity) then
+        climbDebug(s,now,"climb: no ledge"); return false
+    end
     local q=floor.HitPos; local rise=q.z-pos.z
     if rise<=p:GetStepSize()+3 or rise>maxHeight or reverseElevation(p,s,q,now) then return false end
     if way.z<q.z-24 and (way-q):Length2D()<radius then return false end
+    if way.z>pos.z+p:GetStepSize()+3 and math.abs(way.z-q.z)>48 then return false end
     local top=q+Vector(0,0,4)
-    if not util.IsInWorld(top) or blocked(climbHull(p,top,top)) then return false end
-    if kind=="wall" then
-        local up=Vector(pos.x,pos.y,top.z)
-        if blocked(climbHull(p,pos+Vector(0,0,2),up)) or blocked(climbHull(p,up,top)) then return false end
+    if not util.IsInWorld(top) or blocked(climbHull(p,top,top)) then
+        climbDebug(s,now,"climb: top blocked"); return false
     end
-    s.climb={kind=kind,origin=pos,goal=q,dir=dir,untilTime=now+math.Clamp(rise/math.max(60,p:GetNWFloat("HS2_ClimbSpeed",100))+1.2,1.4,4),
-        started=now,progressAt=now,bestZ=pos.z,phase="rise"}
-    s.way=q; s.steer=q; s.stop=false; s.sprint=false; s.attack=false; s.detour=nil; s.detourUntil=0
-    s.portalSteer=nil; s.localPathPatch=nil; s.duckUntil=0
-    s.jumpDetail=kind=="wall" and "climb wall" or "native mantle"; s.jumpProbeUntil=now+3
+    -- Plan a real standing point outside the obstacle, within the native
+    -- climb contact distance. No dependency on already touching the wall.
+    local base
+    for _,pad in ipairs({5,9,2}) do
+        local seed=Vector(wall.HitPos.x,wall.HitPos.y,pos.z)-dir*(half+pad)
+        local candidate=groundPoint(p,seed)
+        if candidate and climbApproachClear(p,pos,candidate) and climbContact(p,candidate,dir,kind)
+            and (kind~="wall" or climbVerticalClear(p,candidate,top)) then base=candidate; break end
+    end
+    if not base then
+        climbDebug(s,now,"climb: approach blocked"); return false
+    end
+    local travel=(base-pos):Length2D()
+    s.climb={kind=kind,origin=pos,goal=q,approach=base,dir=dir,phase="approach",
+        untilTime=now+math.Clamp(travel/100+1.4,1.5,4),started=now,
+        progressAt=now,bestZ=pos.z,bestDistance=travel,wall=wall.Entity,
+        wallPos=IsValid(wall.Entity) and not wall.HitWorld and wall.Entity:GetPos() or nil,
+        wallAng=IsValid(wall.Entity) and not wall.HitWorld and wall.Entity:GetAngles() or nil,
+        riseTime=math.Clamp(rise/math.max(60,p:GetNWFloat("HS2_ClimbSpeed",100))+1.5,1.5,4.5)}
+    s.way=base; s.steer=base; s.stop=false; s.sprint=false; s.attack=false; s.duck=false
+    s.detour=nil; s.detourUntil=0; s.portalSteer=nil; s.localPathPatch=nil; s.duckUntil=0
+    s.moveIntent=now+2; s.blockedSince=nil
+    climbDebug(s,now,"climb approach")
     return true
 end
 local function finishClimb(p,s,now,ok)
@@ -101,20 +156,59 @@ function climbInput(p,s,cmd,now)
     if p:OnGround() and pos.z-c.origin.z>p:GetStepSize()+2 and math.abs(pos.z-c.goal.z)<12 and (pos-c.goal):Length2D()<36 then
         finishClimb(p,s,now,true); return true
     end
+    if c.wallPos and (not IsValid(c.wall) or c.wall:GetPos():DistToSqr(c.wallPos)>12^2
+        or math.abs(math.AngleDifference(c.wall:GetAngles().y,c.wallAng.y))>12
+        or math.abs(math.AngleDifference(c.wall:GetAngles().p,c.wallAng.p))>12
+        or math.abs(math.AngleDifference(c.wall:GetAngles().r,c.wallAng.r))>12) then
+        finishClimb(p,s,now,false); climbDebug(s,now,"climb: obstacle moved"); return true
+    end
     if pos.z>c.bestZ+5 then c.bestZ=pos.z; c.progressAt=now end
-    if now>c.untilTime or (c.phase=="rise" and now-c.progressAt>0.65) then
+    if now>c.untilTime or (c.phase=="rise" and now-c.progressAt>0.85) then
         finishClimb(p,s,now,false); return true
     end
     local ang=Angle(0,c.dir:Angle().y,0)
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    if c.phase=="approach" then
+        local delta=c.approach-pos; delta.z=0
+        local distance=delta:Length2D()
+        if distance<c.bestDistance-4 then c.bestDistance=distance; c.progressAt=now end
+        if now>=(c.approachCheckAt or 0) then
+            c.approachCheckAt=now+0.12
+            if p:OnGround() and distance<=8 and climbContact(p,pos,c.dir,c.kind)
+                and (c.kind~="wall" or climbVerticalClear(p,pos,c.goal+Vector(0,0,4))) then
+                c.phase="rise"; c.untilTime=now+c.riseTime; c.progressAt=now; c.bestZ=pos.z
+                s.way=c.goal; s.steer=c.goal
+                climbDebug(s,now,c.kind=="wall" and "climb wall" or "native mantle")
+            elseif now-c.progressAt>0.85 or not climbApproachClear(p,pos,c.approach) then
+                finishClimb(p,s,now,false); climbDebug(s,now,"climb: cannot reach wall"); return true
+            end
+        end
+        if c.phase=="approach" then
+            if distance>2 then
+                local relative=math.rad(math.AngleDifference(delta:Angle().y,ang.y))
+                local speed=math.Clamp(distance*6,35,180)
+                cmd:SetForwardMove(math.cos(relative)*speed); cmd:SetSideMove(-math.sin(relative)*speed)
+                if math.cos(relative)>0.1 then cmd:AddKey(IN_FORWARD) end
+            else
+                -- Close the last few units rather than stop outside the contact sweep.
+                cmd:SetForwardMove(45); cmd:AddKey(IN_FORWARD)
+            end
+            return true
+        end
+    end
     if c.kind=="mantle" then
         if not c.issued then c.issued=true; cmd:AddKey(IN_JUMP) end
         cmd:SetForwardMove(90); cmd:AddKey(IN_FORWARD)
         return true
     end
-    if pos.z>=c.goal.z+2 then c.phase="across" end
+    if pos.z>=c.goal.z+2 then
+        if c.phase~="across" then
+            c.phase="across"; c.untilTime=now+1.6
+            climbDebug(s,now,"climb crest")
+        end
+    end
     if c.phase=="rise" then
-        cmd:AddKey(IN_ATTACK2); cmd:SetForwardMove(85); cmd:AddKey(IN_FORWARD)
+        cmd:AddKey(IN_ATTACK2); cmd:SetForwardMove(120); cmd:AddKey(IN_FORWARD)
     else
         local delta=c.goal-pos; delta.z=0
         if delta:Dot(c.dir)>4 then

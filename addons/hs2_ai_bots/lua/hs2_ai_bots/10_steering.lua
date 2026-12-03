@@ -213,6 +213,7 @@ function failRoute(p,s,now)
 end
 function navigateLocal(p,s,now)
     s.duck=false; s.doorAim=nil; s.useTarget=nil; s.stop=false
+    if s.climb then return end
     if not s.way then return end
     local pos=p:GetPos()
     if steerPortal(p,s,now) then return end
