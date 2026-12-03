@@ -183,7 +183,9 @@ function inputTick(p,cmd)
     -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
     if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and (staminaFraction(p)<=0.65 or (s.roamRunUntil or 0)<=now) then sprint=false end
     if sprint then cmd:AddKey(IN_SPEED) end
-    if delta:Length2D()>((hop or drop) and 5 or 10)  then
+    local tightMove=not hop and not drop and not s.doorPlan and s.path and s.pathIndex
+        and s.way==s.path[s.pathIndex] and (not s.steer or s.steer==s.way) and s.path.tight and s.path.tight[s.pathIndex]
+    if delta:Length2D()>((hop or drop or tightMove) and 5 or 10) then
         local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
         speed=math.max(0,speed)
         -- HS2 drains stamina even without Shift above its configured velocity threshold.
@@ -197,11 +199,14 @@ function inputTick(p,cmd)
             local path,index=s.path,s.pathIndex
             local nextPoint=path and index and s.way==path[index] and (not s.steer or s.steer==s.way) and not s.doorPlan and path[index+1]
             local straight=false
-            if nextPoint and not (path.tight and (path.tight[index] or path.tight[index+1])) then
+            if nextPoint then
                 local turn=nextPoint-s.way
                 local height=turn.z
                 turn.z=0
                 straight=math.abs(height)<=p:GetStepSize() and turn:Dot(delta)>0.85*turn:Length2D()*delta:Length2D()
+                if straight and path.tight and (path.tight[index] or path.tight[index+1]) then
+                    speed=math.min(speed,180)
+                end
             end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
             if not straight and not close and s.doorPhase~="cross" then

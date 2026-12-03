@@ -17,6 +17,9 @@ function isButton(e)
     return c=="func_button" or c=="func_rot_button" or c=="momentary_rot_button" or c=="gmod_button"
 end
 function hullFor(p,duck)
+    duck=duck==true
+    -- Match the active movement bounds; use the configured hull for the other stance.
+    if duck==p:Crouching() then return p:GetCollisionBounds() end
     if duck then return p:GetHullDuck() end
     return p:GetHull()
 end
@@ -28,7 +31,7 @@ function passage(p,a,b,duck,target,shrink)
     local sh=shrink or 0
     return util.TraceHull({start=a+Vector(0,0,lift),endpos=b+Vector(0,0,lift),
         mins=Vector(mins.x+sh,mins.y+sh,0),maxs=Vector(maxs.x-sh,maxs.y-sh,math.max(8,maxs.z-lift)),
-        mask=MASK_PLAYERSOLID,filter=filter(p,target)})
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p,target)})
 end
 function blocked(tr) return tr.Hit or tr.StartSolid or tr.AllSolid end
 -- Probe stairs as a sequence of engine-sized steps, not a diagonal hull through
@@ -43,7 +46,7 @@ function stepWay(p, dest, duck, target)
     local mins,maxs=hullFor(p,duck)
     local f=filter(p,target)
     local function trace(a,b)
-        return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+        return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     end
     local n=math.Clamp(math.ceil(len/18),1,9)
     local at=pos+Vector(0,0,1)
@@ -74,12 +77,12 @@ function dropWay(p,dest,duck,target)
     if maxDrop:GetFloat()<=0 or drop<=p:GetStepSize()+2 or drop>maxDrop:GetFloat() or len<8 or len>150 then return false end
     local mins,maxs=hullFor(p,duck); local f=filter(p,target)
     local a=start+Vector(0,0,2); local b=Vector(dest.x,dest.y,a.z)
-    local across=util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+    local across=util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     if blocked(across) then return false end
-    local down=util.TraceHull({start=b,endpos=dest-Vector(0,0,6),mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+    local down=util.TraceHull({start=b,endpos=dest-Vector(0,0,6),mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     if down.StartSolid or down.AllSolid or not down.Hit or down.HitNormal.z<0.65 or math.abs(down.HitPos.z-dest.z)>12 then return false end
     local landing=down.HitPos+Vector(0,0,2)
-    return not blocked(util.TraceHull({start=landing,endpos=landing,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f}))
+    return not blocked(util.TraceHull({start=landing,endpos=landing,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f}))
 end
 -- NAV may be below a table but not contain an actual connection off its edge.
 -- Look for a nearby lower floor in the desired direction before giving up.
@@ -93,7 +96,7 @@ function localDrop(p,s,dest,now)
         local dir=Angle(0,yaw+off,0):Forward()
         for _,len in ipairs({64,112}) do
             local q=pos+dir*len
-            local floor=util.TraceLine({start=q+Vector(0,0,8),endpos=q-Vector(0,0,maxDrop:GetFloat()+4),mask=MASK_PLAYERSOLID,filter=f})
+            local floor=util.TraceLine({start=q+Vector(0,0,8),endpos=q-Vector(0,0,maxDrop:GetFloat()+4),mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
             if floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65 and (dropWay(p,floor.HitPos,false) or (canDuck(p) and dropWay(p,floor.HitPos,true))) then return floor.HitPos end
         end
     end
@@ -109,7 +112,7 @@ function clearWay(p, dest, target, duck)
     for i=1,n do
         local point=start+delta*(i/n)
         local ground=util.TraceLine({start=point+Vector(0,0,24),endpos=point-Vector(0,0,64),
-            mask=MASK_PLAYERSOLID,filter=filter(p,target)})
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p,target)})
         if not ground.Hit or ground.HitNormal.z<0.6 then return dropWay(p,dest,duck,target) end
     end
     return true
@@ -154,7 +157,7 @@ function probeHop(p,dest)
     local mins,maxs=p:GetHullDuck()
     local f=filter(p)
     local function hull(a,b)
-        return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+        return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     end
     local base=pos+Vector(0,0,step+2)
     local front=hull(base,base+dir*math.min(52,length+12))
@@ -164,7 +167,7 @@ function probeHop(p,dest)
     if up.Hit or up.StartSolid then return nil end
     if not p:Crouching() then
         local standMin,standMax=p:GetHull()
-        local first=util.TraceHull({start=pos+Vector(0,0,2),endpos=pos+Vector(0,0,math.min(12,rise)),mins=standMin,maxs=standMax,mask=MASK_PLAYERSOLID,filter=f})
+        local first=util.TraceHull({start=pos+Vector(0,0,2),endpos=pos+Vector(0,0,math.min(12,rise)),mins=standMin,maxs=standMax,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
         if first.Hit or first.StartSolid then return nil end
     end
     for _,dist in ipairs({48,64,80,96,112}) do

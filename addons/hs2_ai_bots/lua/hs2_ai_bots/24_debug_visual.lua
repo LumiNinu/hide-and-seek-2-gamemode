@@ -1,5 +1,5 @@
 -- V16: opt-in, administrator-only snapshots. No traffic without subscribers.
-local channel="HS2_AI_VisualV19"
+local channel="HS2_AI_VisualV22"
 util.AddNetworkString(channel)
 AddCSLuaFile("autorun/client/cl_hs2_ai_visual.lua")
 local subscribers=setmetatable({}, {__mode="k"})
@@ -81,6 +81,13 @@ local function sendSnapshot(bots,recipients,now)
         elseif d and IsValid(d.button) then bypass[1]=d.buttonGoal or d.button:WorldSpaceCenter(); if d.cross then bypass[2]=d.cross end
         elseif d and d.cross then bypass[1]=d.cross end
         net.WriteUInt(math.min(#bypass,3),2); for i=1,math.min(#bypass,3) do net.WriteVector(bypass[i]) end
+        local scan=s.radialScan
+        local show=scan and scan.untilTime>now
+        net.WriteBool(show==true)
+        if show then
+            net.WriteVector(scan.origin); net.WriteUInt(math.floor(scan.radius),7)
+            for i=1,12 do net.WriteUInt(math.Clamp(math.floor(scan.fractions[i]*15+0.5),0,15),4) end
+        end
     end
     net.Send(recipients)
 end

@@ -1,7 +1,62 @@
 -- HS2 AI Bots V13 | private module environment
+local radialEnabled=CreateConVar("hs2_ai_radial_avoid","1",FCVAR_ARCHIVE,"Cached local obstacle steering",0,1)
+local radialDirs={}
+for i=0,11 do radialDirs[i+1]=Angle(0,i*30,0):Forward() end
+local function radialAvoid(p,s,dir,now,target)
+    if not radialEnabled:GetBool() or not p:OnGround() or s.doorPlan then return false end
+    local pos=p:GetPos()
+    local scan=s.radialScan
+    if not scan or now>=scan.untilTime or pos:DistToSqr(scan.pos)>36^2 then
+        -- At most one 12-ray scan per bot per 0.4 s, only when blocked.
+        if now<(s.radialNext or 0) then return false end
+        s.radialNext=now+0.4+(p:EntIndex()%5)*0.025
+        local mn,mx=hullFor(p,p:Crouching())
+        local radius=math.Clamp(math.max(math.abs(mn.x),math.abs(mx.x),math.abs(mn.y),math.abs(mx.y))+48,60,112)
+        local origin=pos+Vector(0,0,math.min(28,mx.z*0.5))
+        scan={pos=pos,origin=origin,radius=radius,fractions={},untilTime=now+0.55}
+        local f=filter(p,target)
+        for i,d in ipairs(radialDirs) do
+            local tr=util.TraceLine({start=origin,endpos=origin+d*radius,mask=MASK_PLAYERSOLID,
+                collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+            scan.fractions[i]=tr.StartSolid and 0 or tr.Fraction
+        end
+        s.radialScan=scan
+    end
+    local candidates={}
+    local minForward=nearNarrowPortal(p,s) and 0.65 or 0.25
+    for i,d in ipairs(radialDirs) do
+        local forward=d:Dot(dir)
+        if forward>minForward and scan.fractions[i]>0.48 then
+            local left=scan.fractions[(i+10)%12+1]
+            local right=scan.fractions[i%12+1]
+            local score=forward*1.6+scan.fractions[i]+math.min(left,right)*0.5
+            if s.radialDir then score=score+d:Dot(s.radialDir)*0.25 end
+            candidates[#candidates+1]={dir=d,score=score}
+        end
+    end
+    table.sort(candidates,function(a,b) return a.score>b.score end)
+    -- Ray results are hints: validate up to three candidates with the real hull
+    -- and supported ground. Never use a backward steering candidate.
+    for i=1,math.min(3,#candidates) do
+        local d=candidates[i].dir
+        local q=groundPoint(p,pos+d*54)
+        if q and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
+            local duck=p:Crouching() and canDuck(p)
+            local tr=passage(p,pos,q,duck,target)
+            if not blocked(tr) and clearWay(p,q,target,duck) then
+                s.radialDir=d; s.detour=q; s.detourUntil=now+0.65
+                s.steer=q; s.duck=duck; s.stop=false
+                return true
+            end
+        end
+    end
+    return false
+end
+
 function localDetour(p,s,dir,now)
     local pos=p:GetPos()
-    if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) then
+    if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour)
+        and (s.detour-pos):Dot(dir)>0 then
         local stand=clearWay(p,s.detour)
         if stand or (canDuck(p) and clearWay(p,s.detour,nil,true)) then
             s.steer=s.detour; s.duck=not stand; s.sprint=false; return true
@@ -10,7 +65,7 @@ function localDetour(p,s,dir,now)
     if now<(s.nextDetourProbe or 0) then return false end
     s.nextDetourProbe=now+0.55
     local best,score,duck
-    for _,off in ipairs({35,-35,65,-65,90,-90,135,-135,180}) do
+    for _,off in ipairs({30,-30,55,-55,80,-80}) do
         local d=Angle(0,dir:Angle().y+off,0):Forward()
         local point=groundPoint(p,pos+d*84)
         if point then
@@ -60,6 +115,10 @@ function navigateLocal(p,s,now)
         end
     end
     if len<8 then
+        if math.abs(dest.z-pos.z)<=p:GetStepSize()+3 then
+            -- A failed strict arrival at point-blank range is still movement intent.
+            s.moveIntent=now+0.9
+        end
         if math.abs(dest.z-pos.z)>p:GetStepSize()+3 then
             if beginHop(p,s,dest,now) then return end
             s.stop=true; s.moveIntent=now+1.5
@@ -148,8 +207,10 @@ function navigateLocal(p,s,now)
             end
         end
     end
+    local toward=s.way-pos; toward.z=0
+    if toward:Length2D()>8 and radialAvoid(p,s,toward:GetNormalized(),now,target) then return end
     if beginHop(p,s,dest,now) then return end
-    if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then
+    if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) and (s.detour-pos):Dot(dir)>0 and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then
         s.steer=s.detour; s.duck=not clearWay(p,s.detour); return
     end
     if alignRetry(p,s,now) then return end

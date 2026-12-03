@@ -14,22 +14,22 @@ function recoveryPoint(p,pos,dir,dist,duck,teleport)
     point=point+Vector(0,0,1)
     local mins,maxs=hullFor(p,duck)
     local f=filter(p)
-    local tr=util.TraceHull({start=point,endpos=point,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+    local tr=util.TraceHull({start=point,endpos=point,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     if blocked(tr) or not util.IsInWorld(point) then return end
     if teleport then
         -- Do not skip a locked door, wall or narrow obstacle even if the destination is free.
         -- A small sweep permits escape from an overlapped player hull, not from solid world.
         local offset=Vector(0,0,math.min(24,maxs.z*0.5))
-        local ray=util.TraceHull({start=pos+offset,endpos=point+offset,mins=Vector(-4,-4,-4),maxs=Vector(4,4,4),mask=MASK_PLAYERSOLID,filter=f})
+        local ray=util.TraceHull({start=pos+offset,endpos=point+offset,mins=Vector(-4,-4,-4),maxs=Vector(4,4,4),mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
         if blocked(ray) then return end
         -- A second trace checks for thin walls at body height as well as closed doors.
         local bodyZ=Vector(0,0,math.min(34,maxs.z-4))
-        local bodyRay=util.TraceLine({start=pos+bodyZ,endpos=point+bodyZ,mask=MASK_PLAYERSOLID,filter=f})
+        local bodyRay=util.TraceLine({start=pos+bodyZ,endpos=point+bodyZ,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
         if blocked(bodyRay) then return end
         local start=pos+Vector(0,0,1)
-        local initial=util.TraceHull({start=start,endpos=start,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+        local initial=util.TraceHull({start=start,endpos=start,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
         if not blocked(initial) then
-            local sweep=util.TraceHull({start=start,endpos=point,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=f})
+            local sweep=util.TraceHull({start=start,endpos=point,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
             if blocked(sweep) and (isDoor(sweep.Entity) or not stepWay(p,point,duck)) then return end
         end
         local a=nearest(pos); local b=nearest(point)

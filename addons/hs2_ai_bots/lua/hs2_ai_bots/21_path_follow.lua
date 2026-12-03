@@ -15,7 +15,7 @@ local function waypointFloor(p,from,q,step)
     if math.abs(q.z-from.z)>36 or not p:OnGround() then return end
     local flat=Vector(q.x,q.y,from.z)
     local height=Vector(0,0,step+4)
-    local floor=util.TraceLine({start=flat+height,endpos=flat-height,mask=MASK_PLAYERSOLID,filter=filter(p)})
+    local floor=util.TraceLine({start=flat+height,endpos=flat-height,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
     if floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.7
         and math.abs(floor.HitPos.z-from.z)<=step and math.abs(floor.HitPos.z-q.z)<=32 then return floor.HitPos end
 end
@@ -68,7 +68,15 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     end
 
     local _,maxs=hullFor(p,p:Crouching())
-    local sample={mask=MASK_PLAYERSOLID,filter=filter(p)}
+    local sample={mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)}
+    local support
+    -- Only final exploration targets can credit the near side of a tabletop.
+    if allowProp and p:OnGround() and dz>=-step and dz<=maxs.z+math.min(step,8) then
+        local top=util.TraceLine({start=q+Vector(0,0,12),endpos=q-Vector(0,0,12),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=sample.filter})
+        if top.Hit and not top.StartSolid and top.HitNormal.z>=0.7 and IsValid(top.Entity)
+            and waypointProps[top.Entity:GetClass()] then support=top.Entity end
+    end
     if math.abs(dz)<=tolerance then
         if math.abs(dz)<=step and inWaypointCircle(from,q,2) and p:OnGround() then return true end
         -- Only verify the line to the point. The player's hull need not fit at the exact center.
@@ -91,7 +99,7 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
             local offset=dir:GetNormalized()*22
             for _,side in ipairs({q-offset,q+offset}) do
                 local floor=util.TraceLine({start=side+Vector(0,0,10),endpos=Vector(side.x,side.y,from.z-10),
-                    mask=MASK_PLAYERSOLID,filter=sample.filter})
+                    mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=sample.filter})
                 if not floor.Hit or floor.StartSolid or floor.HitNormal.z<0.7 or math.abs(floor.HitPos.z-from.z)>10 then return false end
             end
         end
@@ -101,7 +109,21 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     else
         return false
     end
-    return not blocked(util.TraceLine(sample))
+    local ray=util.TraceLine(sample)
+    if not blocked(ray) then return true end
+    -- A table can obscure its own centre. Accept only the same verified prop,
+    -- never a different prop, world wall or door, and never during combat.
+    if support and ray.Entity==support and not ray.StartSolid and not ray.AllSolid then
+        local height=Vector(0,0,math.min(28,maxs.z*0.5))
+        local near=support:NearestPoint(from+height)
+        local gap=near-from; gap.z=0
+        if gap:Length2D()<=math.min(radius,48) then
+            local side=util.TraceLine({start=from+height,endpos=near,mask=MASK_PLAYERSOLID,
+                collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=sample.filter})
+            return not side.StartSolid and not side.AllSolid and (not side.Hit or side.Entity==support)
+        end
+    end
+    return false
 end
 
 function sweptArrival(p,q,previous,radius,strict,allowProp)
@@ -147,6 +169,8 @@ function alignRetry(p,s,now)
     if navReached(p,q,alignRadius:GetFloat()) then return false end
     local ok,duck=navShortcut(p,q)
     if not ok then return false end
+    if s.alignRetryPath==path and s.alignRetryIndex==i then return false end
+    s.alignRetryPath=path; s.alignRetryIndex=i
     s.alignRetryAt=now+1.5; s.pathIndex=i-1; s.way=q; s.steer=nil; s.detour=nil; s.detourUntil=0
     s.duck=duck or false; s.stop=false; s.blockedSince=nil; s.lastUnstuck="door realign"
     if duck then s.duckUntil=now+1.4 end
@@ -170,7 +194,17 @@ function followPath(p,s,now)
         local strict=path.tight and path.tight[index]
         local radius=pointRadius(path,index)
         local propGoal=not strict and index==#path and q==s.patrol and s.goal==s.patrol and not heatCombat(p,s,now)
-        if sweptArrival(p,q,previous,radius,strict,propGoal) then
+        local aligned=false
+        if strict=="pre" and path.tight[index+1]=="post" and inWaypointCircle(pos,q,radius+8)
+            and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
+            local axis=path[index+1]-q; axis.z=0
+            local ahead=path[index+1]-pos; ahead.z=0
+            if axis:Length2D()>8 and ahead:Dot(axis)>0 then
+                local clear,crouch=safeNext(path[index+1])
+                if clear then aligned=true; duck=crouch end
+            end
+        end
+        if aligned or sweptArrival(p,q,previous,radius,strict,propGoal) then
             index=index+1
         elseif not strict and inWaypointCircle(pos,q,radius) then
             -- Fit through the corridor, even when a NAV sample is on a rail or embedded in a prop.

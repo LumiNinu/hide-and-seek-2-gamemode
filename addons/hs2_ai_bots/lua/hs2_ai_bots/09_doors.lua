@@ -131,7 +131,7 @@ function nearTask(p)
     return false
 end
 function groundPoint(p,point)
-    local tr=util.TraceLine({start=point+Vector(0,0,24),endpos=point-Vector(0,0,64),mask=MASK_PLAYERSOLID,filter=filter(p)})
+    local tr=util.TraceLine({start=point+Vector(0,0,24),endpos=point-Vector(0,0,64),mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
     if tr.Hit and not tr.StartSolid and tr.HitNormal.z>0.6 then return tr.HitPos end
 end
 -- Choose a reachable standing position in front of a button rather than its origin inside a brush.
