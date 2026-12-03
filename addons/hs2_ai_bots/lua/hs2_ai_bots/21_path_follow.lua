@@ -55,6 +55,95 @@ function waypointBodyRadius(p)
     local mn,mx=hullFor(p,p:Crouching())
     return math.Clamp(math.max(math.abs(mn.x),math.abs(mx.x),math.abs(mn.y),math.abs(mx.y))+6,16,36)
 end
+-- The personal registration circle is now a cylinder spanning the actual
+-- movement hull, including a small tolerance at the feet and head. This
+-- is not a new physics hull and must not be used for door alignment.
+function waypointBodyHeight(p)
+    local mn,mx=hullFor(p,p:Crouching())
+    return mn.z-math.Clamp(p:GetStepSize()+2,8,24),mx.z+4
+end
+function waypointBodyContains(p,from,q,radius)
+    local bottom,top=waypointBodyHeight(p)
+    local dz=q.z-from.z
+    return dz>=bottom and dz<=top
+        and inWaypointCircle(from,q,math.min(radius or normalWaypointRadius(),waypointBodyRadius(p)))
+end
+
+-- Full-height credit is intentionally limited to a point on our own NAV
+-- surface or a verified nearby prop. A different BSP floor is not a prop.
+-- Keep these traces out of the ordinary long-range arrival checks.
+local function probeBodyVolume(p,from,q)
+    local a=standingNavArea(from)
+    local same=false
+    if navValid(a) then
+        local near=a:GetClosestPointOnArea(q)
+        same=(near-q):Length2D()<=8 and math.abs(near.z-q.z)<=p:GetStepSize()+3
+            and math.abs(near.z-from.z)<=p:GetStepSize()+3
+    end
+    local f=filter(p)
+    local mn,mx=hullFor(p,p:Crouching())
+    local sampleZ=math.Clamp(q.z+2,from.z+mn.z+3,from.z+mx.z-2)
+    local start=Vector(from.x,from.y,sampleZ)
+    local dest=Vector(q.x,q.y,sampleZ)
+    local function ray(a,b)
+        return util.TraceLine({start=a,endpos=b,mask=MASK_PLAYERSOLID,
+            collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    end
+    -- Check the height inside our own body, so a floor/ceiling between
+    -- the feet and the sample cannot be treated as an arrival.
+    local body=ray(from+Vector(0,0,math.max(mn.z+3,3)),start)
+    if blocked(body) then return false end
+    local tr=ray(start,dest)
+    if isDoor(tr.Entity) then return false end
+    if not blocked(tr) and same then return true end
+
+    local ent=tr.Entity
+    local prop=IsValid(ent) and waypointProps[ent:GetClass()]
+    if blocked(tr) then
+        local at=util.TraceHull({start=dest,endpos=dest,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        -- Only credit the actual prop containing the endpoint, not an
+        -- unrelated obstacle between the bot and the waypoint.
+        if prop and blocked(at) and at.Entity==ent then
+            if same then return true end
+            if q.z>from.z+p:GetStepSize() then
+                local upper=ray(q+Vector(0,0,10),q-Vector(0,0,10))
+                return upper.Hit and not upper.StartSolid and upper.Entity==ent and upper.HitNormal.z>=0.65
+            end
+        end
+        -- Static BSP/prop geometry is more ambiguous. Require the same
+        -- walkable surface and an endpoint within six units of the hit.
+        if same and tr.HitWorld and not tr.StartSolid and not tr.AllSolid
+            and (tr.HitPos-dest):Length2D()<=6 then return true end
+        return false
+    end
+
+    -- A clear sample at tabletop height may be above a different NAV
+    -- surface. Confirm actual prop support, not a ceiling or other storey.
+    if q.z>from.z+p:GetStepSize() then
+        local upper=ray(q+Vector(0,0,10),q-Vector(0,0,10))
+        return upper.Hit and not upper.StartSolid and upper.HitNormal.z>=0.65
+            and IsValid(upper.Entity) and waypointProps[upper.Entity:GetClass()]==true
+    end
+    return false
+end
+
+function waypointBodyArrived(p,s,q,radius,now)
+    local pos=p:GetPos()
+    if not q or not p:OnGround() or not waypointBodyContains(p,pos,q,radius) then return false end
+    local duck=p:Crouching()
+    local bottom,top=waypointBodyHeight(p)
+    local cache=s.bodyArrivalCache
+    if cache and cache.q==q and cache.duck==duck and cache.bottom==bottom and cache.top==top
+        and now<cache.untilTime and pos:DistToSqr(cache.pos)<=4^2 then return cache.ok end
+    -- Throttle expensive fallback checks even if several adjacent nodes fail.
+    if now<(s.bodyArrivalNext or 0) then return false end
+    s.bodyArrivalNext=now+0.15
+    local ok=probeBodyVolume(p,pos,q)==true
+    s.bodyArrivalCache={q=q,pos=pos,duck=duck,bottom=bottom,top=top,ok=ok,untilTime=now+0.15}
+    return ok
+end
+
 local function wallEdgeArrival(p,from,q,ray)
     if not p:OnGround() or ray.StartSolid or ray.AllSolid or isDoor(ray.Entity) or not ray.HitWorld then return false end
     local body=waypointBodyRadius(p)
@@ -193,7 +282,13 @@ function patrolArrived(p,s,now)
     if s.path and s.path.tight and s.path.tight[s.pathIndex or 1] then return false end
     local pos=p:GetPos(); local prev=s.patrolSampleGoal==q and now-(s.patrolSampleAt or 0)<0.6 and s.patrolSample or nil
     s.patrolSampleGoal=q; s.patrolSample=pos; s.patrolSampleAt=now
-    return sweptArrival(p,q,prev,normalWaypointRadius(),false,not heatCombat(p,s,now))
+    local exploring=not heatCombat(p,s,now)
+    if sweptArrival(p,q,prev,normalWaypointRadius(),false,exploring) then return true end
+    if exploring and waypointBodyArrived(p,s,q,normalWaypointRadius(),now) then
+        s.waypointDetail="body volume -> patrol"; s.waypointDetailUntil=now+2
+        return true
+    end
+    return false
 end
 -- V20: doorway alignment points must really be reached, otherwise the next
 -- segment starts 44 units off-axis and clips the jamb.
@@ -254,7 +349,22 @@ function followPath(p,s,now)
                 if clear then aligned=true; duck=crouch end
             end
         end
-        if aligned or sweptArrival(p,q,previous,radius,strict,propGoal) then
+        local arrived=aligned or sweptArrival(p,q,previous,radius,strict,propGoal)
+        if not arrived and not strict and waypointBodyArrived(p,s,q,radius,now) then
+            -- Do not skip a necessary climb or portal: a reachable next
+            -- segment must exist, or this must be the final patrol goal.
+            local nextQ=path[index+1]
+            if nextQ and not (path.tight and path.tight[index+1]) then
+                local clear,crouch=safeNext(nextQ)
+                if clear then arrived=true; duck=crouch end
+            elseif not nextQ and propGoal then
+                arrived=true
+            end
+            if arrived then
+                s.waypointDetail="body volume -> next"; s.waypointDetailUntil=now+2
+            end
+        end
+        if arrived then
             index=index+1
         elseif not strict and inWaypointCircle(pos,q,radius) then
             -- Contact with an embedded node must not pull the bot back into

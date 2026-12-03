@@ -1,5 +1,5 @@
 -- V16: opt-in, administrator-only snapshots. No traffic without subscribers.
-local channel="HS2_AI_VisualV24"
+local channel="HS2_AI_VisualV25"
 util.AddNetworkString(channel)
 AddCSLuaFile("autorun/client/cl_hs2_ai_visual.lua")
 local subscribers=setmetatable({}, {__mode="k"})
@@ -73,6 +73,8 @@ local function sendSnapshot(bots,recipients,now)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
         net.WriteFloat(waypointBodyRadius(p))
         net.WriteFloat(heatHeight:GetFloat())
+        local bodyBottom,bodyTop=waypointBodyHeight(p)
+        net.WriteFloat(bodyBottom); net.WriteFloat(bodyTop)
         writePoint(s.goal); writePoint((radius>0 and s.way) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
         if s.path then for i=first,math.min(#s.path,first+7) do path[#path+1]=s.path[i] end end

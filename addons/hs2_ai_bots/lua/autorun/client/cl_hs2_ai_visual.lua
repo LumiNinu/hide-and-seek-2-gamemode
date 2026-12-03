@@ -15,7 +15,7 @@ local function circlePoints(radius)
     return points
 end
 local function readPoint() if net.ReadBool() then return net.ReadVector() end end
-net.Receive("HS2_AI_VisualV24",function()
+net.Receive("HS2_AI_VisualV25",function()
     local out={}
     for i=1,net.ReadUInt(4) do
         local r={}
@@ -23,6 +23,7 @@ net.Receive("HS2_AI_VisualV24",function()
         r.action=net.ReadString(); r.style=net.ReadString(); r.stamina=net.ReadUInt(7); r.speed=net.ReadUInt(12)
         r.nav=net.ReadString(); r.perception=net.ReadString(); r.door=net.ReadString(); r.reset=net.ReadString()
         r.idle=net.ReadUInt(8); r.sector=net.ReadUInt(8); r.radius=net.ReadFloat(); r.heatRadius=net.ReadFloat(); r.bodyRadius=net.ReadFloat(); r.heatHeight=net.ReadFloat()
+        r.bodyBottom=net.ReadFloat(); r.bodyTop=net.ReadFloat()
         r.goal=readPoint(); r.way=readPoint(); r.seen=readPoint()
         r.path={}; for j=1,net.ReadUInt(4) do r.path[j]=net.ReadVector() end
         r.bypass={}; for j=1,net.ReadUInt(2) do r.bypass[j]=net.ReadVector() end
@@ -74,7 +75,16 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
                 line(p,r.way,green)
                 if r.circle then circle(r.way,r.circle,r.radius<=32 and purple or green) end
             end
-            if r.bodyCircle then circle(p,r.bodyCircle,white) end
+            if r.bodyCircle then
+                local bottom=p+Vector(0,0,r.bodyBottom)
+                local top=p+Vector(0,0,r.bodyTop)
+                circle(bottom,r.bodyCircle,white)
+                circle(top,r.bodyCircle,white)
+                for j=1,#r.bodyCircle,4 do
+                    local v=r.bodyCircle[j]
+                    line(bottom+v,top+v,white)
+                end
+            end
             if r.heatCircle then
                 circle(p,r.heatCircle,orange)
                 -- Sparse top/bottom markers show the actual vertical tolerance,
@@ -100,7 +110,7 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
 end)
 hook.Add("HUDPaint","HS2_AI_VisualLabels",function()
     if not activeRows() then return end
-    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door/alignment  red: enemy memory  orange: heat footprint | radial: red blocked / green clear", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
+    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door/alignment  red: enemy memory  orange: heat | white: body volume | radial: red blocked / green clear", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
     local eye=EyePos()
     for _,r in ipairs(rows) do
         local p=pos(r)
