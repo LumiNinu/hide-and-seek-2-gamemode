@@ -175,6 +175,7 @@ function meleeReady(p,v)
     end
     return p:GetPos():DistToSqr(v:GetPos())<meleeReach(p,v)^2
 end
+local specialSkills=CreateConVar("hs2_ai_special_abilities","1",FCVAR_ARCHIVE,"Allow bot portal travel and native special movement",0,1)
 local function travelTarget(p,s,now)
     -- Only current perception or the last legitimately observed position.
     if playing(s.enemy,TEAM_HS_SURVIVOR) and (s.perception=="LOS" or auraReason(p,s.enemy,now)) then
@@ -183,7 +184,7 @@ local function travelTarget(p,s,now)
     if (s.seenUntil or 0)>now then return s.lastSeen end
 end
 local function chooseTravel(p,s,pill,id,now)
-    if not p:OnGround() or s.doorPlan or s.hop or s.drop or s.unstuck or nearNarrowPortal(p,s) then return false end
+    if not specialSkills:GetBool() or not p:OnGround() or s.doorPlan or s.hop or s.drop or s.unstuck or nearNarrowPortal(p,s) then return false end
     local target=travelTarget(p,s,now)
     if not target then return false end
     local pos=p:GetPos(); local distance=pos:Distance(target)
@@ -235,7 +236,10 @@ local function abilityRoom(p,q)
     return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
 end
 local function modeSegment(p,a,b)
-    if blocked(passage(p,a,b,false)) then return false end
+    local mn,mx=p:GetHull()
+    local lift=Vector(0,0,2)
+    if blocked(util.TraceHull({start=a+lift,endpos=b+lift,mins=mn,maxs=mx,filter=filter(p),
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})) then return false end
     local n=math.Clamp(math.ceil((b-a):Length2D()/80),1,9)
     for i=1,n do
         if not abilityRoom(p,a+(b-a)*(i/n)) then return false end
@@ -286,7 +290,7 @@ function abilityMoveTick(p,s,now)
     local pos=p:GetPos()
     local safe=abilityRoom(p,pos)
     if safe then m.safe=pos end
-    local interrupted=not enabled:GetBool() or not abilities:GetBool() or not active() or p:IsFrozen()
+    local interrupted=not enabled:GetBool() or not abilities:GetBool() or not specialSkills:GetBool() or not active() or p:IsFrozen()
         or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p))
     local delta=m.goal-pos; delta.z=0
     local distance=delta:Length2D()
@@ -339,7 +343,7 @@ end
 function abilityMoveInput(p,s,cmd,now)
     local m=s and s.abilityMove
     if not m or not specialActive(p,m) then return false end
-    if not m.move or not enabled:GetBool() or not abilities:GetBool() or not active() or p:IsFrozen()
+    if not m.move or not enabled:GetBool() or not abilities:GetBool() or not specialSkills:GetBool() or not active() or p:IsFrozen()
         or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(p)) then return true end
     if m.kind=="shape" and p:GetNW2Int("HK.ShapePhase",0)~=2 then return true end
     local delta=m.goal-p:GetPos(); delta.z=0
@@ -347,8 +351,19 @@ function abilityMoveInput(p,s,cmd,now)
     if d<18 then return true end
     local ang=Angle(0,delta:Angle().y,0)
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    if m.kind=="cloak" and now>=(m.commandTraceAt or 0) then
+        -- NOCLIP itself does not collide. Predict a braking margin using
+        -- actual current velocity; no attempt to fly through solid objects.
+        m.commandTraceAt=now+0.06
+        local pos=p:GetPos()
+        local v=p:GetVelocity(); v.z=0
+        local ahead=pos+delta:GetNormalized()*math.min(d,math.max(70,v:Length2D()*0.22+30))
+        m.commandClear=modeSegment(p,pos,ahead)
+        if not m.commandClear then m.move=false; m.exit=true end
+    end
+    if m.kind=="cloak" and m.commandClear==false then return true end
     -- Native FLY/NOCLIP owns actual speed. Limit requested movement near exit.
-    cmd:SetForwardMove(math.min(m.kind=="shape" and 210 or 85,math.max(15,d*0.65)))
+    cmd:SetForwardMove(math.min(m.kind=="shape" and 210 or 65,math.max(10,d*0.40)))
     cmd:AddKey(IN_FORWARD)
     return true
 end
@@ -401,7 +416,7 @@ function killerSkills(p,s,enemy,d,now)
             end
         end
         local rs=realitySlot(p,now)
-        if rs and chase(540,1150) and frac>0.4 and not p:GetNW2Bool("HK.Sense",false)
+        if specialSkills:GetBool() and rs and chase(540,1150) and frac>0.4 and not p:GetNW2Bool("HK.Sense",false)
             and not s.doorPlan and not nearNarrowPortal(p,s) and can("Myers shape")
             and HalloweenKnifeShapeReady and HalloweenKnifeToggleShape and HalloweenKnifeShapeReady(p,false) then
             local q=modeGoal(p,enemy,250)
@@ -586,7 +601,7 @@ function killerSkills(p,s,enemy,d,now)
             input("Withered drop",KEY_V,5)
         end
     elseif id=="Herobrine" then
-        if chase(480,1100) and frac>0.35 and not s.doorPlan and not nearNarrowPortal(p,s)
+        if specialSkills:GetBool() and chase(480,1100) and frac>0.35 and not s.doorPlan and not nearNarrowPortal(p,s)
             and not pill:GetNWBool("HerobrineCloaked",false) and (pill._rpp_inviscd or 0)<=now
             and (pill.durcdHerobrine_r or 0)<=now and (p._rpp_standstilldur or 0)<=now
             and (not pill.GetCloakLeft or pill:GetCloakLeft()>10) and can("Herobrine cloak") then

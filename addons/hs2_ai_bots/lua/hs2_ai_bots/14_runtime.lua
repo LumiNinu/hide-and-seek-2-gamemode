@@ -40,6 +40,16 @@ end
 -- Decisions are staggered and traces/pathfinding do not run on every user command.
 local cursor=0
 local lastError=setmetatable({}, {__mode="k"})
+local function updateAbilityMove(p,s,now)
+    local ok,result=xpcall(function() return abilityMoveTick(p,s,now) end,debug.traceback)
+    if ok then return result end
+    if s.abilityMove then s.abilityMove.move=false; s.abilityMove.exit=true end
+    if (lastError[p] or 0)<=now then
+        lastError[p]=now+10
+        ErrorNoHalt("[HS2 AI] Special movement: "..tostring(result).."\n")
+    end
+    return true
+end
 timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
     if not ready() then return end
     local now=CurTime()
@@ -56,7 +66,7 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
         local p=bots[cursor]
         if owned(p) then
             if enabled:GetBool() and not active() and not p.HS2_AIClassPrepared and HS2.GetProfile and HS2_CHARACTERS then prepareClasses(p) end
-            if states[p] and states[p].abilityMove and abilityMoveTick(p,states[p],now) then
+            if states[p] and states[p].abilityMove and updateAbilityMove(p,states[p],now) then
                 -- Special native movement must run before allowed() rejects FLY/NOCLIP.
             elseif myersHeld(p,now) then
                 local s=state(p); s.way=nil; s.steer=nil; s.hop=nil; s.attack=false; s.sprint=false

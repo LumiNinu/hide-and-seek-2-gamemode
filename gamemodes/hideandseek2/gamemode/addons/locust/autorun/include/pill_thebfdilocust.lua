@@ -170,7 +170,10 @@ if SERVER then
     LocustBotFinish=function(ply,ent)
         local tv=ent.HS2_AIBotTV
         ent.HS2_AIBotTV=nil
-        local q,ang=HS2_LocustBotExitPoint(ply,tv)
+        local q,ang
+        if HS2 and HS2.GetState and HS2.GetState()==HS2.State.ACTIVE and ent.HS2_AIBotTravelRound==HS2.RoundStartTime
+            and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then q,ang=HS2_LocustBotExitPoint(ply,tv) end
+        ent.HS2_AIBotTravelRound=nil
         if q then
             tv:SetBodygroup(1,2)
             if tv.LocusTVUse then tv:LocusTVUse() end
@@ -193,7 +196,7 @@ if SERVER then
         local ent=ply.pk_pill_ent
         if ent.locked or ent:GetNWBool("locust_indomain_gen",false) or (ent.teleportcooldown or 0)>CurTime()
             or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then return false end
-        ent.HS2_AIBotTV=tv
+        ent.HS2_AIBotTV=tv; ent.HS2_AIBotTravelRound=HS2.RoundStartTime
         ent.formTable.locustkeybinds(ply,ent,KEY_2)
         if not ent:GetNWBool("locust_indomain_gen",false) then ent.HS2_AIBotTV=nil; return false end
         return true

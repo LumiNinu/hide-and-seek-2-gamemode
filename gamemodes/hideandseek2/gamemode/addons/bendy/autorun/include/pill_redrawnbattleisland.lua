@@ -773,8 +773,13 @@ if SERVER then
     BendyBotFinish=function(ply,ent)
         local portal=ent.HS2_AIBotPortal
         ent.HS2_AIBotPortal=nil
-        local q,ang=HS2_BendyBotExitPoint(ply,portal)
-        if not q then q,ang=HS2_BendyBotExitPoint(ply,ent.HS2_AIBotEntry) end
+        local q,ang
+        if HS2 and HS2.GetState and HS2.GetState()==HS2.State.ACTIVE and ent.HS2_AIBotTravelRound==HS2.RoundStartTime
+            and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then
+            q,ang=HS2_BendyBotExitPoint(ply,portal)
+            if not q then q,ang=HS2_BendyBotExitPoint(ply,ent.HS2_AIBotEntry) end
+        end
+        ent.HS2_AIBotTravelRound=nil
         if q then BendyNativeExit(ply,q,ang)
         else
             ent:SetNWBool("EnterPortal_redrawn",false); ent.locked=false
@@ -795,7 +800,13 @@ if SERVER then
             if IsValid(v) and v:GetPos():Distance(ent:GetPos())<160 then entry=v; break end
         end
         if not IsValid(entry) or entry==portal or not HS2_BendyBotExitPoint(ply,entry) then return false end
-        ent.HS2_AIBotPortal=portal; ent.HS2_AIBotEntry=entry
+        local entryPos=entry:GetPos()-entry:GetForward()*80
+        local mn,mx=ply:GetHull()
+        local lift=Vector(0,0,2)
+        local tr=util.TraceHull({start=ply:GetPos()+lift,endpos=entryPos+lift,mins=mn,maxs=mx,
+            filter={ply,ent,ent:GetPuppet(),entry},mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})
+        if tr.Hit or tr.StartSolid or tr.AllSolid then return false end
+        ent.HS2_AIBotPortal=portal; ent.HS2_AIBotEntry=entry; ent.HS2_AIBotTravelRound=HS2.RoundStartTime
         ent.formTable.noodles_redrawn_gentoi_keybinds(ply,ent,KEY_E)
         if not ent:GetNWBool("EnterPortal_redrawn",false) then ent.HS2_AIBotPortal=nil; ent.HS2_AIBotEntry=nil; return false end
         return true
