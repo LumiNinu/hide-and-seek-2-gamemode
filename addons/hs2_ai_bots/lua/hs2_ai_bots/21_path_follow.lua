@@ -406,6 +406,13 @@ function followPath(p,s,now)
         local q=path[index]
         if not q then break end
         local strict=path.tight and path.tight[index]
+        if path.mustLand and path.mustLand[index] then
+            -- Do not credit a raised replacement using body-volume arrival.
+            if p:OnGround() and math.abs(pos.z-q.z)<=8 and inWaypointCircle(pos,q,waypointBodyRadius(p)) then
+                index=index+1
+            end
+            break
+        end
         local radius=pointRadius(path,index)
         local propGoal=not strict and index==#path and q==s.patrol and s.goal==s.patrol and not heatCombat(p,s,now)
         local aligned=false
@@ -468,7 +475,7 @@ function followPath(p,s,now)
                         break
                     end
                 end
-                if (path.tight and path.tight[j]) or not inWaypointCircle(pos,candidate,normalWaypointRadius()+16) then break end
+                if (path.tight and path.tight[j]) or (path.mustLand and path.mustLand[j]) or not inWaypointCircle(pos,candidate,normalWaypointRadius()+16) then break end
             end
             if not nextIndex then break end
             index=nextIndex
@@ -482,7 +489,7 @@ function followPath(p,s,now)
     -- Do not skip height transitions or a corner toward a point behind the bot.
     for _=1,(probe and 2 or 0) do
         local q,nextQ=path[index],path[index+1]
-        if not q or not nextQ or (path.tight and path.tight[index]) then break end
+        if not q or not nextQ or (path.tight and path.tight[index]) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) then break end
         if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
         local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
         if a:Dot(b)<0 and a:Length2D()>12 then break end
@@ -515,17 +522,18 @@ function rememberLanding(p,s,move,now)
         local travel=pos-move.origin; travel.z=0
         local forward=travel:Length2D()>16 and travel:GetNormalized() or nil
         local old=path[i]
-        if path.tight then
+        if path.tight or path.mustLand then
             for j=i,last do
-                if path.tight[j] then last=j; break end
+                if (path.tight and path.tight[j]) or (path.mustLand and path.mustLand[j]) then last=j; break end
             end
         end
         for j=last,i,-1 do
             local q=path[j]
             local strict=path.tight and path.tight[j]
             local radius=strict and pointRadius(path,j) or 48
-            local close=navReached(p,q,radius)
-            local improved=not strict and j>i and forward and old
+            local mustLand=path.mustLand and path.mustLand[j]
+            local close=mustLand and p:OnGround() and math.abs(pos.z-q.z)<=8 and inWaypointCircle(pos,q,waypointBodyRadius(p)) or not mustLand and navReached(p,q,radius)
+            local improved=not strict and not mustLand and j>i and forward and old
                 and (old-pos):Dot(forward)<0 and (q-pos):Dot(forward)>=-8
                 and q:DistToSqr(pos)+16^2<q:DistToSqr(move.origin)
             if (close or improved) and navShortcut(p,q)
@@ -538,7 +546,7 @@ function rememberLanding(p,s,move,now)
         -- for a fresh route from the landing, rather than running back.
         local q=s.way
         local goal=s.pathGoal or s.goal
-        if q and forward and goal and not (path.tight and path.tight[s.pathIndex or 1])
+        if q and forward and goal and not (path.tight and path.tight[s.pathIndex or 1]) and not (path.mustLand and path.mustLand[s.pathIndex or 1])
             and (q-pos):Dot(forward)<-12 and goal:DistToSqr(pos)+24^2<goal:DistToSqr(move.origin) then
             s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0; s.way=nil
             s.jumpDetail="landing replan"

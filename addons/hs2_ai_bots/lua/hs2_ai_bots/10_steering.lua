@@ -96,6 +96,8 @@ function navigateLocal(p,s,now)
     if not s.way then return end
     local pos=p:GetPos()
     if steerPortal(p,s,now) then return end
+    if repairActiveWaypoint(p,s,now) then return end
+    if not s.way then return end
     if s.detour and now<(s.detourUntil or 0) and not navReached(p,s.detour,24)
         and (s.detour-pos):Dot(s.way-pos)>=0
         and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then s.steer=s.detour end

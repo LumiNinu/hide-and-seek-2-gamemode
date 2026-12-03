@@ -98,28 +98,38 @@ function planEscape(p,s,threat,now)
         return far
     end
     table.sort(candidates,function(a,b) return a.score>b.score end)
-    local best,value,outlet
+    local ranked={}
     for i=1,math.min(#candidates,24) do
         local c=candidates[i]; local far=continuation(c)
-        local v=c.score+(far<100 and -1250 or math.min(far,400)*1.3)
-        if not value or v>value then best,value,outlet=c,v,far end
+        ranked[#ranked+1]={c=c,far=far,value=c.score+(far<100 and -1250 or math.min(far,400)*1.3)}
+    end
+    table.sort(ranked,function(a,b) return a.value>b.value end)
+    local best,outlet,endpoint
+    for i=1,math.min(#ranked,4) do
+        local r=ranked[i]; local c=r.c
+        local point,placement=placeNavPoint(p,c.n.pos,c.n.a,false,nil,false)
+        local parent=nodes[c.n.parent]
+        if point and placement~="door" and point:Distance(threat)>=c.n.pos:Distance(threat)-48
+            and (not parent or escapeSegmentSafe(parent.pos,point,threat)) then
+            best,outlet,endpoint=c,r.far,point; break
+        end
     end
     if not best then return nil end
     local rev={}; local n=best.n
     while n and n.parent do rev[#rev+1]=n; n=nodes[n.parent] end
-    local path={}
+    local path={areas={}}
     for i=#rev,1,-1 do
         local parent=nodes[rev[i].parent]
         local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize())
-        if not aligned then path[#path+1]=rev[i].q end
+        if not aligned then path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
         local pair=aligned and path.portalPairs[#path]
-        local q=rev[i].pos
+        local q=i==1 and endpoint or rev[i].pos
         -- Keep the actual escape endpoint, but avoid redundant intermediate
         -- centres behind a portal just crossed, as in the normal route.
-        if i==1 or not pair or (q-pair.post):Dot(pair.dir)>8 then path[#path+1]=q end
+        if i==1 or not pair or (q-pair.post):Dot(pair.dir)>8 then path[#path+1]=q; path.areas[#path]=rev[i].a end
     end
     if #path==0 then return nil end
-    return best.n.pos,path,outlet,best.n.risk
+    return endpoint,path,outlet,best.n.risk
 end
 function fleeGoalV17(p,s,threat,now)
     local pos=p:GetPos(); local area=s.currentArea

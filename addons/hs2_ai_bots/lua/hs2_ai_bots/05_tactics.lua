@@ -148,10 +148,12 @@ function patrol(p, enemy, now, localOnly, mode)
         local best,score
         for i=1,math.min(#candidates,mode=="ritual" and 12 or 4) do
             local c=candidates[i]
-            if mode~="ritual" or ritualSafe(p,s,c.pos,now) then
-                local v=c.score
-                if not enemy and (mode=="ritual" or mode=="hide") then v=v+cover(p,c.pos)*85 end
-                if not score or v>score then best,score=c.pos,v end
+            local point,placement=placeNavPoint(p,c.pos,c.node.a,false,nil,false)
+            if point and placement~="door" and (mode~="ritual" or ritualSafe(p,s,point,now)) then
+                local v=c.score-(point-c.pos):Length2D()*0.5
+                if enemy and point:DistToSqr(enemy)<c.pos:DistToSqr(enemy) then v=v-120 end
+                if not enemy and (mode=="ritual" or mode=="hide") then v=v+cover(p,point)*85 end
+                if not score or v>score then best,score=point,v end
             end
         end
         if best then return best end

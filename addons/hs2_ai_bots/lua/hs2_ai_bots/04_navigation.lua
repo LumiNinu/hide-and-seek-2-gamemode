@@ -110,6 +110,141 @@ function portal(from,to)
     if not cached[id] then cached[id]=buildPortal(from,to) end
     return cached[id]
 end
+-- Validate only selected goals / the active node, never every A* neighbour.
+-- Keep the static NAV cache unchanged: movable props are not static geometry.
+local placeEnabled=CreateConVar("hs2_ai_waypoint_placement","1",FCVAR_ARCHIVE,"Collision-aware NAV waypoint placement",0,1)
+local placementDirs={}
+for i=0,7 do placementDirs[i+1]=Angle(0,i*45,0):Forward() end
+local function placementHull(p,q,duck,f)
+    local mn,mx=hullFor(p,duck)
+    local at=q+Vector(0,0,2)
+    return util.TraceHull({start=at,endpos=at,mins=mn,maxs=mx,mask=MASK_PLAYERSOLID,
+        collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+end
+local function placementGround(p,q,f)
+    local step=math.Clamp(p:GetStepSize(),8,32)
+    local tr=util.TraceLine({start=q+Vector(0,0,step+4),endpos=q-Vector(0,0,step+5),
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    if tr.Hit and not tr.StartSolid and not tr.AllSolid and tr.HitNormal.z>=0.65
+        and not isDoor(tr.Entity) and math.abs(tr.HitPos.z-q.z)<=step+3 then return tr.HitPos end
+end
+function placeNavPoint(p,q,a,localCheck,threat,allowHop)
+    if not q or not placeEnabled:GetBool() then return q,"original" end
+    local f=filter(p)
+    local pos=p:GetPos()
+    local step=p:GetStepSize()
+    local duck=canDuck(p)
+    local function fit(point)
+        local tr=placementHull(p,point,false,f)
+        if not blocked(tr) then return true,false,tr end
+        if isDoor(tr.Entity) then return false,false,tr end
+        if duck then
+            local dt=placementHull(p,point,true,f)
+            if not blocked(dt) then return true,true,dt end
+        end
+        return false,false,tr
+    end
+    local ok,_,hit=fit(q)
+    -- An interactive door is not an ordinary invalid prop. Keep the route
+    -- through it for the existing button/use state machine.
+    if not ok and isDoor(hit.Entity) then return q,"door" end
+    local ground=placementGround(p,q,f)
+    if ok and ground and math.abs(ground.z-q.z)<=4 then return q,"clear" end
+    -- Do not silently relocate points across walls, onto another floor or
+    -- into another NAV polygon. A known area is required for correction.
+    if not navValid(a) then return nil,"no area" end
+    local function safe(point)
+        if threat and not escapeSegmentSafe(pos,point,threat) then return false end
+        if not localCheck then return true end
+        return clearWay(p,point) or (duck and clearWay(p,point,nil,true))
+    end
+    local function onArea(point)
+        local near=a:GetClosestPointOnArea(point)
+        return (near-point):Length2D()<=3 and math.abs(near.z-point.z)<=step+3
+    end
+    -- Prefer a genuinely reachable surface at the original XY.
+    if ground and onArea(ground) and fit(ground) and safe(ground) then return ground,"surface" end
+    -- Sample only eight nearby positions, ordered by proximity to the
+    -- current approach. No traces in the graph expansion loop.
+    local mn,mx=hullFor(p,false)
+    local radius=math.Clamp(math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))+18,34,72)
+    local nearSide=pos-q; nearSide.z=0
+    if nearSide:Length2D()>1 then nearSide:Normalize() end
+    local dirs={}
+    for _,d in ipairs(placementDirs) do dirs[#dirs+1]={d=d,score=d:Dot(nearSide)} end
+    table.sort(dirs,function(x,y) return x.score>y.score end)
+    local seen={}
+    for _,v in ipairs(dirs) do
+        local seed=a:GetClosestPointOnArea(q+v.d*radius)
+        local key=math.floor(seed.x/4)..":"..math.floor(seed.y/4)
+        if not seen[key] and (seed-q):Length2D()>=8 and (seed-q):Length2D()<=radius+4
+            and math.abs(seed.z-q.z)<=step+3 then
+            seen[key]=true
+            local floor=placementGround(p,seed,f)
+            if floor and onArea(floor) and fit(floor) and safe(floor) then return floor,"side" end
+        end
+    end
+    -- A raised destination is valid only when the ordinary jump planner can
+    -- identify an actual reachable top. Never guess a distant jump or jump
+    -- through a door. The path follower will require physical landing.
+    if localCheck and allowHop and p:OnGround() and (q-pos):Length2D()<=112
+        and not navAttr(a,NAV_MESH_NO_JUMP or 8) and not navAttr(standingNavArea(pos),NAV_MESH_NO_JUMP or 8) then
+        local landing,_,onTop=probeHop(p,q)
+        if landing and onTop and landing.z-pos.z>step+2
+            and (landing-q):Length2D()<=radius and (a:GetClosestPointOnArea(landing)-landing):Length2D()<=8
+            and (not threat or escapeSegmentSafe(pos,landing,threat))
+            and fit(landing) then return landing,"top" end
+    end
+    return nil,"no free point"
+end
+
+function repairActiveWaypoint(p,s,now)
+    if not placeEnabled:GetBool() or s.doorPlan or s.portalSteer or s.hop or s.drop or s.unstuck then return false end
+    local path,i=s.path,s.pathIndex
+    local q=path and i and path[i]
+    if not q or s.way~=q or (path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])
+        or (q-p:GetPos()):Length2D()>180 or math.abs(q.z-p:GetPos().z)>navRise(p)+24 then return false end
+    -- A moving enemy, task or button must keep its exact target. Final
+    -- patrol and escape goals are already checked at selection.
+    if i==#path then return false end
+    local cache=s.pointPlacement
+    if cache and cache.path==path and cache.i==i and cache.q==q and now<cache.untilTime then return false end
+    if now<(s.pointPlacementAt or 0) then return false end
+    s.pointPlacementAt=now+0.45+(p:EntIndex()%4)*0.025
+    local area=path.areas and path.areas[i] or standingNavArea(q) or nearest(q)
+    local threat=p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now and s.lastSeen or nil
+    local point,mode=placeNavPoint(p,q,area,true,threat,true)
+    s.pointPlacement={path=path,i=i,q=point or q,untilTime=now+(point and 2 or 0.6)}
+    if not point then
+        -- A clear next leg can replace an invalid ordinary sample, but
+        -- never skip a strict portal, an elevation transition or a final goal.
+        local nextQ=path[i+1]
+        if nextQ and not (path.tight and path.tight[i+1])
+            and not (path.mustLand and path.mustLand[i+1])
+            and (q-p:GetPos()):Length2D()<=normalWaypointRadius()
+            and math.abs(q.z-p:GetPos().z)<=p:GetStepSize()+3
+            and (not threat or escapeSegmentSafe(p:GetPos(),nextQ,threat)) then
+            local clear,duck=navShortcut(p,nextQ)
+            if clear then
+                s.pathIndex=i+1; s.way=nextQ; s.steer=nil; s.detour=nil; s.detourUntil=0
+                s.duck=duck; s.nextThink=0
+                s.waypointDetail="invalid point -> next"; s.waypointDetailUntil=now+2
+                return false
+            end
+        end
+        s.waypointDetail="no free waypoint"; s.waypointDetailUntil=now+1
+        -- Leave the existing recovery watchdog in charge of route failure.
+        s.stop=true; s.sprint=false; s.moveIntent=now+1
+        return true
+    end
+    if point~=q then
+        path[i]=point; s.way=point; s.steer=nil; s.detour=nil; s.detourUntil=0
+        if mode=="top" then path.mustLand=path.mustLand or {}; path.mustLand[i]=true end
+        s.waypointDetail="waypoint "..mode; s.waypointDetailUntil=now+2
+    end
+    return false
+end
+
 function heapPush(h,id,f)
     local n=#h+1; h[n]={f,id}
     while n>1 do
@@ -153,7 +288,7 @@ function route(p, from, goal, danger, allowPartial, useHeat)
     local heap={}
     heur[aid]=closestDist; heapPush(heap,aid,closestDist)
     local function buildPath(id,complete)
-        local reversed,path={},{}
+        local reversed,path={},{areas={}}
         while id and id~=aid do reversed[#reversed+1]=id; id=prev[id] end
         local last=a
         for i=#reversed,1,-1 do
@@ -164,11 +299,11 @@ function route(p, from, goal, danger, allowPartial, useHeat)
                 if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
             end
             local aligned=appendAligned(p,path,last,nextArea,stepSize)
-            if not aligned then path[#path+1]=q end
+            if not aligned then path[#path+1]=q; path.areas[#path]=nextArea end
             local center=nextArea:GetCenter()
             local pair=aligned and path.portalPairs[#path]
             -- Do not turn back toward an area centre after crossing its edge.
-            if not pair or (center-pair.post):Dot(pair.dir)>8 then path[#path+1]=center end
+            if not pair or (center-pair.post):Dot(pair.dir)>8 then path[#path+1]=center; path.areas[#path]=nextArea end
             last=nextArea
         end
         if complete then path[#path+1]=goal end
