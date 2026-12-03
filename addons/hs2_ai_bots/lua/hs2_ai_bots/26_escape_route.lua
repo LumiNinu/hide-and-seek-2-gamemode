@@ -59,6 +59,7 @@ function planEscape(p,s,threat,now)
                             door=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
                             pass=door
                         end
+                        if pass and id==sid and not escapeSegmentSafe(pos,q,threat) then pass=false end
                         if pass then
                             local dest=neighbor.center; local len=center:Distance(q)+q:Distance(dest)
                             local risk=fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)
@@ -138,11 +139,16 @@ function fleeGoalV17(p,s,threat,now)
     for id,t in pairs(s.fleeVisited) do if now-t>18 then s.fleeVisited[id]=nil end end
     local goal=s.fleeGoal
     local path=s.path and s.path[s.pathIndex or 1]
-    local threatChanged=not s.fleeThreat or threat:DistToSqr(s.fleeThreat)>240^2
+    local threatChanged=not s.fleeThreat or threat:DistToSqr(s.fleeThreat)>140^2
     local unsafe=path and not escapeSegmentSafe(pos,path,threat)
     local nearingEnd=goal and path and s.pathIndex==#s.path and not (s.path.tight and s.path.tight[s.pathIndex])
         and approachingWaypoint(p,goal) and navShortcut(p,goal)
     local invalid=not goal or nearingEnd or navReached(p,goal,65) or (s.badGoal and (s.badGoalUntil or 0)>now and goal:DistToSqr(s.badGoal)<100^2)
+    if unsafe then
+        s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.escapePlan=nil; s.fleeGoal=nil
+        s.portalSteer=nil; s.localPathPatch=nil; s.detour=nil; s.steer=nil
+        path=nil; goal=nil; invalid=true; s.fleeTry=0
+    end
     if (invalid or not path or threatChanged or unsafe or (s.fleeAt or 0)<=now) and (s.fleeTry or 0)<=now then
         if now>=nextPath then
             nextPath=now+0.20; s.fleeTry=now+1.6

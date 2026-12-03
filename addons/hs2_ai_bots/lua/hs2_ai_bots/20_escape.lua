@@ -33,6 +33,12 @@ function escapeSegmentSafe(pos,q,enemy)
     local e=enemy-pos; e.z=0
     local t=math.Clamp(e:Dot(d)/math.max(1,d:LengthSqr()),0,1)
     local near=(e-d*t):Length2D()
-    -- If already close, permit movement that increases distance immediately.
-    return near>=math.min(180,e:Length2D()*0.8) or (t<0.08 and (q-enemy):Length2D()>e:Length2D())
+    local start=e:Length2D()
+    local finish=(q-enemy):Length2D()
+    if math.abs(enemy.z-pos.z)>100 and math.abs(enemy.z-q.z)>100 then return true end
+    -- Reject a crossing through the threat, not merely penalize it. An
+    -- already close survivor may sidestep or move away, but not move inward.
+    if start<180 then return finish>=start+6 and near>=start-8 end
+    if t>0.02 and near<math.min(190,start*0.88) then return false end
+    return near>=math.min(180,start*0.9)
 end

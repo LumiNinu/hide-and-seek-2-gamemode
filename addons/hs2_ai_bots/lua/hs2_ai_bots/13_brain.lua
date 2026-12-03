@@ -19,7 +19,10 @@ function decide(p,s,now)
     local previous=s.enemy
     local oldWay=s.way
     s.lookRoute=s.steer or oldWay
-    if not IsValid(enemy) or s.aimTarget~=enemy then s.aimTarget=nil; s.aimMode=nil; s.aimUntil=nil end
+    local charging=not killer and (p.HS2_NGAim or p.HS2_LuckAiming or (s.shoveUntil or 0)>now)
+    if (not IsValid(enemy) or s.aimTarget~=enemy) and not (charging and playing(s.aimTarget,TEAM_HS_KILLER) and (s.aimUntil or 0)>now) then
+        s.aimTarget=nil; s.aimMode=nil; s.aimUntil=nil
+    end
     s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
     updateSenses(p,s,enemy,now)
     manageSprint(p,s,false,nil,now)
@@ -75,7 +78,7 @@ function decide(p,s,now)
     elseif not killer and (s.seenUntil or 0)>now and s.lastSeen then
         local threat=s.lastSeen
         s.ritualGoal=nil; s.hideUntil=nil; s.task=nil; s.taskAt=nil
-        goal=fleeGoalV17(p,s,threat,now); s.sprint=lms or (s.musicPhase>=4 and not s.musicLost) or pos:DistToSqr(threat)<650^2
+        goal=fleeGoalV17(p,s,threat,now); s.sprint=lms or s.musicPhase>=4 or pos:DistToSqr(threat)<650^2
     else
         s.fleeGoal=nil; s.escapePlan=nil; s.fleeThreat=nil; s.fleeVisited=nil; s.escapeInfo=nil
         if not killer and not lms and (s.alertUntil or 0)<=now and not forcedExplore(s,now) and abilities:GetBool() and p:GetNWString("HS2_CharID","")=="survivor_angel"
@@ -142,7 +145,7 @@ function decide(p,s,now)
         if lms then
             s.sprint=goal~=nil and ((s.lmsBurstUntil or 0)>now or staminaFraction(p)>0.78 and roamingSprint(p,s,goal,now))
         elseif s.musicPhase>=4 then
-            s.sprint=goal~=nil and not s.musicLost
+            s.sprint=goal~=nil
         else
             s.sprint=((s.alertUntil or 0)>now and goal~=nil) or roamingSprint(p,s,goal,now)
         end

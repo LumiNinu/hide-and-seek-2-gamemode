@@ -657,7 +657,12 @@ function skillDecision(p,s,enemy,d,now)
     if not abilities:GetBool() or now<(s.skillAt or 0) then return end
     s.skillAt=now+0.65+math.Rand(0,0.2)
     if p:Team()==TEAM_HS_KILLER then killerSkills(p,s,enemy,d,now); return end
-    if IsValid(enemy) and not sight(p,enemy) then enemy=nil; d=nil end
+    if IsValid(enemy) and not sight(p,enemy) then
+        -- A real WH may guide a turn, but attacks still require clear geometry.
+        if auraReason(p,enemy,now) and lineOfSight(p,enemy) then
+            p:SetEyeAngles((abilityAimPoint(enemy)-p:EyePos()):Angle())
+        else enemy=nil; d=nil end
+    end
     local id=p:GetNWString("HS2_CharID","")
     local frac=staminaFraction(p)
     local function aimAt(e,seconds,mode)
@@ -673,16 +678,19 @@ function skillDecision(p,s,enemy,d,now)
     local quiet=not d and not heatCombat(p,s,now)
     local targetStunned=IsValid(enemy) and HS2_IsStunned and HS2_IsStunned(enemy)
     if id=="survivor_default" then
-        if d and not targetStunned and p:OnGround() and kitSlotReady(p,1) and runnerShoveAim(p,enemy) then
-            use("Runner shove",1)
-        elseif d and not targetStunned and p:OnGround() and d<=cvnum("hs2_runner_shove_range",110) and kitSlotReady(p,1) then
-            aimAt(enemy,0.25)
+        if d and not targetStunned and p:OnGround() and kitSlotReady(p,1)
+            and (body(enemy):GetPos()-p:GetPos()):Length2D()<=cvnum("hs2_runner_shove_range",110)+12 then
+            -- Body yaw can lag the camera until the next movement command.
+            -- Hold real aim briefly and fire only when native geometry passes.
+            s.shoveTarget=enemy; s.shoveUntil=now+0.6
+            aimAt(enemy,0.6)
+            if runnerShoveAim(p,enemy) and use("Runner shove",1) then s.shoveTarget=nil end
         elseif quiet and p:Health()<p:GetMaxHealth()-20 then use("Runner recovery",2)
         elseif d and not targetStunned and d>450 and d<850 and frac>0.35 then use("Runner adrenaline",3) end
     elseif id=="survivor_luck" then
         if p.HS2_LuckAiming then
             if d then aimAt(enemy,math.max(0.1,p:GetNWFloat("HS2_LuckGunUntil",now)-now)) end
-        elseif d and not targetStunned and d>160 and not GetGlobalBool("HS2_LMS",false) and kitSlotReady(p,2)
+        elseif d and not targetStunned and d>100 and (not GetGlobalBool("HS2_LMS",false) or cvnum("hs2_luck_lms",1)~=0) and kitSlotReady(p,2)
             and p:EyePos():DistToSqr(abilityAimPoint(enemy))<=cvnum("hs2_luck_gun_range",1500)^2
             and p:GetNWInt("HS2_LuckCharges",0)>=cvnum("hs2_luck_gun_cost",3)
             and use("Luck pistol",2) then
@@ -720,14 +728,14 @@ function skillDecision(p,s,enemy,d,now)
             local stage1=math.max(0.05,cvnum("hs2_ng_taser_s1",0.5))
             local stage2=math.max(stage1+0.1,cvnum("hs2_ng_taser_s2",1.5))
             local held=now-(p.HS2_NGChargeStart or now)
-            if held>=stage1 and (held>=stage2 or distance<=range*0.4) then
+            if held>=stage1 and (held>=stage2 or distance<=range*0.65) then
                 aimAt(enemy,0.4,"guard")
                 if use("Night Guard taser shot",1) then return end
-            elseif distance>range*0.24 then
+            else
                 aimAt(enemy,0.9,"guard")
                 return
             end
-        elseif not p.HS2_NGAim and taser and distance>range*0.35 then
+        elseif not p.HS2_NGAim and taser and distance>range*0.12 then
             if use("Night Guard taser charge",1) then
                 aimAt(enemy,0.9,"guard")
                 return
@@ -737,6 +745,18 @@ function skillDecision(p,s,enemy,d,now)
             aimAt(enemy,0.4,"guard")
             use("Night Guard flashlight",3)
         end
+    end
+end
+-- A short pending shove is evaluated after view input, not on a slow brain tick.
+function survivorDefenseInput(p,s,now)
+    local v=s.shoveTarget
+    if not v then return end
+    if now>(s.shoveUntil or 0) or not playing(v,TEAM_HS_KILLER) or not kitSlotReady(p,1)
+        or not p:OnGround() or not abilities:GetBool() then s.shoveTarget=nil; return end
+    if now<(s.shoveProbeAt or 0) then return end
+    s.shoveProbeAt=now+0.07
+    if lineOfSight(p,v) and runnerShoveAim(p,v) and useKit(p,1) then
+        s.shoveTarget=nil; s.lastSkill="Runner shove"; s.lastSkillAt=now; s.lastSkillStatus="native shove"
     end
 end
 -- Local steering uses real player hulls. Never force movement into a blocked corridor.

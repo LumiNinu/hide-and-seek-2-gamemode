@@ -195,6 +195,7 @@ function inputTick(p,cmd)
         if math.abs(math.AngleDifference(yaw,ang.y))<=12 then ang=Angle(0,yaw,0) end
     end
     cmd:SetViewAngles(ang); p:SetEyeAngles(ang)
+    if p:Team()==TEAM_HS_SURVIVOR and not hop and not drop and not s.doorPlan then survivorDefenseInput(p,s,now) end
     if not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch
         and s.lookYaw and (s.lookUntil or 0)>now and math.abs(math.AngleDifference(ang.y,s.lookYaw))<12 then
         if not s.lookReached then s.lookReached=now; s.nextThink=0 end

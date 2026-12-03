@@ -171,17 +171,17 @@ function patrol(p, enemy, now, localOnly, mode)
                 local area=heatEnabled:GetBool() and standingNavArea(floor.HitPos)
                 if area then v=v-heatValue(p,s,area,now)*420 else v=v-coveragePenalty(p,s,floor.HitPos,now) end
             end
-            if enemy and not escapeSegmentSafe(pos,floor.HitPos,enemy) then v=v-900 end
+            if enemy and not escapeSegmentSafe(pos,floor.HitPos,enemy) then v=-math.huge end
             if enemy and s.badGoal and (s.badGoalUntil or 0)>now and floor.HitPos:DistToSqr(s.badGoal)<180^2 then v=v-1200 end
-            if not score or v>score then best,score=floor.HitPos,v end
+            if v> -math.huge and (not score or v>score) then best,score=floor.HitPos,v end
         end
     end
     if not best then
         local drop=localDrop(p,s,pos+Angle(0,away,0):Forward()*100,now)
-        if drop then return drop end
+        if drop and (not enemy or escapeSegmentSafe(pos,drop,enemy)) then return drop end
         for _,off in ipairs({0,35,-35,70,-70,110,-110,180}) do
             local point=probeHop(p,pos+Angle(0,away+off,0):Forward()*100)
-            if point then return point end
+            if point and (not enemy or escapeSegmentSafe(pos,point,enemy)) then return point end
         end
         -- A closed door can hide all useful local waypoints on a map without NAV.
         -- Consider only a nearby door actually seen from our side, never a hidden entity.
@@ -304,8 +304,9 @@ function findEnemy(p, teamID, range, previous)
             local visible=d<=range*range and sight(p,other)
             local aura=not visible and auraReason(p,other,now) or nil
             if (visible or aura) and recognizesOni(p,other,visible,aura,now) then
-                local penalty=targetPenalty(p,other,previous,now)
-                local score=d*(other==previous and 0.60 or 1)*(visible and 1 or 1.15)
+                local penalty=p:Team()==TEAM_HS_SURVIVOR and 1 or targetPenalty(p,other,previous,now)
+                local survivor=p:Team()==TEAM_HS_SURVIVOR
+                local score=survivor and d or d*(other==previous and 0.60 or 1)*(visible and 1 or 1.15)
                 if penalty==1 and score<unclaimedDist then unclaimed,unclaimedDist,unclaimedReason=other,score,visible and "LOS" or aura end
                 if score*penalty<dist then best,dist,reason=other,score*penalty,visible and "LOS" or aura end
             end
