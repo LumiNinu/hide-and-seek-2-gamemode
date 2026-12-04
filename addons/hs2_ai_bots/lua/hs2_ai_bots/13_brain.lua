@@ -184,7 +184,7 @@ function decide(p,s,now)
     skillDecision(p,s,enemy,distance,now)
     -- Preserve intent separately from the geometry controller. Special
     -- abilities may intentionally suppress sprint; do not override those.
-    s.pursuitRun=s.sprint and chaseMomentum(s,now)
+    s.pursuitRun=s.sprint and (chaseMomentum(s,now) or (s.seenUntil or 0)>now)
     local skillPill=killer and HS2.GetPillEnt and HS2.GetPillEnt(p)
     if s.abilityMove or (IsValid(skillPill) and (skillPill:GetNWBool("locust_indomain_gen",false) or skillPill:GetNWBool("EnterPortal_redrawn",false))) then
         s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; return
@@ -263,6 +263,7 @@ function decide(p,s,now)
         -- during a budget wait, but only when continuing toward the known target.
         if not s.way and (chase or fleeing or chaseMomentum(s,now)) and oldWay and not navReached(p,oldWay)
             and (not fleeing or escapeSegmentSafe(pos,oldWay,s.lastSeen))
+            and (not chase or oldWay:DistToSqr(goal)<pos:DistToSqr(goal))
             and (clearWay(p,oldWay) or (canDuck(p) and clearWay(p,oldWay,nil,true))) then s.way=oldWay end
     end
     if not s.way then

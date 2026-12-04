@@ -190,7 +190,7 @@ function tryLocalRepath(p,s,now)
                         s.localPathPatch={path=path,index=i,point=sidePoint,rejoin=rejoin,rejoinIndex=i+1,
                             duck=duck,untilTime=now+1.6,checkAt=now+0.25}
                         s.steer=sidePoint; s.duck=duck; s.duckUntil=duck and now+0.6 or 0
-                        s.stop=false; s.sprint=false; s.detour=nil; s.detourUntil=0; s.moveIntent=now+1
+                        s.stop=false; s.sprint=not duck and s.pursuitRun or false; s.detour=nil; s.detourUntil=0; s.moveIntent=now+1
                         s.waypointDetail="local bypass"; s.waypointDetailUntil=now+2
                         return true
                     end

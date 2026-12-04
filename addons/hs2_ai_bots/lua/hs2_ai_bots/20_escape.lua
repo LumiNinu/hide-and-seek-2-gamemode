@@ -27,6 +27,31 @@ function escapeExitScore(p,s,node,graph,enemy,now)
     if far<120 then return -900 end
     return math.min(far,450)*1.5+math.min(outlets,4)*90
 end
+-- A remembered threat across a solid world wall is not an open melee
+-- radius. Only relax the planar test if all sampled points are shielded.
+-- Limit extra brush traces globally; no hidden entity positions are read.
+local wallSafetyCache={}
+local wallSafetyUntil=0
+local wallSafetyBudget=0
+local function wallShielded(pos,q,enemy,t)
+    local now=CurTime()
+    if now>=wallSafetyUntil then wallSafetyCache={}; wallSafetyUntil=now+0.12; wallSafetyBudget=16 end
+    local function key(v) return math.floor(v.x/4)..":"..math.floor(v.y/4)..":"..math.floor(v.z/4) end
+    local k=key(pos).."|"..key(q).."|"..key(enemy)
+    if wallSafetyCache[k]~=nil then return wallSafetyCache[k] end
+    if wallSafetyBudget<=0 then return false end
+    wallSafetyBudget=wallSafetyBudget-1
+    local src=enemy+Vector(0,0,36)
+    local function behindWall(point)
+        local dest=point+Vector(0,0,36)
+        local tr=util.TraceLine({start=src,endpos=dest,mask=MASK_SOLID_BRUSHONLY})
+        return tr.HitWorld and not tr.StartSolid and not tr.AllSolid
+            and tr.HitPos:DistToSqr(dest)>12^2 and tr.HitPos:DistToSqr(src)>8^2
+    end
+    local safe=behindWall(pos) and behindWall(pos+(q-pos)*t) and behindWall(q)
+    wallSafetyCache[k]=safe
+    return safe
+end
 function escapeSegmentSafe(pos,q,enemy)
     if not enemy then return true end
     local d=q-pos; d.z=0
@@ -39,9 +64,15 @@ function escapeSegmentSafe(pos,q,enemy)
     if math.abs(enemy.z-pos.z)>100 and math.abs(enemy.z-q.z)>100 then return true end
     -- Reject a crossing through the threat, not merely penalize it. An
     -- already close survivor may sidestep or move away, but not move inward.
-    if start<180 then return finish>=start+6 and near>=start-8 end
-    if t>0.02 and near<math.min(190,start*0.88) then return false end
-    return near>=math.min(180,start*0.9)
+    local safe
+    if start<180 then
+        -- Permit a genuine lateral step in a corridor, including short nodes.
+        safe=near>=start-6 and finish>=start-3 and (finish>=start+6 or e:Dot(d)<=0)
+    else
+        safe=not (t>0.02 and near<math.min(190,start*0.88)) and near>=math.min(180,start*0.9)
+    end
+    if safe then return true end
+    return wallShielded(pos,q,enemy,t)
 end
 
 local jukes=CreateConVar("hs2_ai_jukes","1",FCVAR_ARCHIVE,"Allow checked survivor feints",0,1)

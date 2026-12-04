@@ -216,7 +216,7 @@ function inputTick(p,cmd)
     if drop then duck=drop.duck and canDuck(p) end
     if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
     if duck then cmd:AddKey(IN_DUCK) end
-    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or hot and (portalRun or doorRun or runNode) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
+    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or hot and (portalRun or doorRun or runNode or s.pursuitRun and (activePatch or s.detour and (s.detourUntil or 0)>now)) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
     if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or (s.stairUntil or 0)>now or s.detour and (s.detourUntil or 0)>now and not s.pursuitRun) then sprint=false end
     -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
     if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and not chaseMomentum(s,now) and (staminaFraction(p)<=0.65 or (s.roamRunUntil or 0)<=now) then sprint=false end
