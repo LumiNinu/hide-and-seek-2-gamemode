@@ -379,7 +379,8 @@ if SERVER then
  timer.Create("HS2_ActiveAttackVolumes",0.05,0,function()
   local now=CurTime()
   for ply,active in pairs(HS2_ACTIVE_VOLUMES) do
-   if not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or now>active.untilTime then
+   if GetGlobalInt("HS2_State",0)~=1 or not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or now>active.untilTime
+    or (active.pill~=nil and (not IsValid(active.pill) or HS2_PillOf(ply)~=active.pill)) then
     HS2_ACTIVE_VOLUMES[ply]=nil
    elseif now>=active.startsAt then
     local targets=HS2_VolumeTargets(ply,active.volume)
@@ -467,10 +468,10 @@ if SERVER then
 
 	local function HS2_RunMelee(ply, fn)
 		local pill=HS2_PillOf(ply)
-		local attack=IsValid(pill) and pill.formTable and pill.formTable.attack or nil
-		local damage=tonumber(attack and attack.damage) or 45
+		local damage=HS2_PillM1Damage and HS2_PillM1Damage() or 30
 		local function trigger(target)
-			if not IsValid(target) then return false end
+			if not IsValid(ply) or not ply:Alive() or not IsValid(pill) or HS2_PillOf(ply)~=pill
+				or not HS2_PillVictimOK(target,ply) then return false end
 			ply:LagCompensation(true)
 			local rawFIS=ents.FindInSphere
 			ents.FindInSphere=function() return {target} end
@@ -479,14 +480,18 @@ if SERVER then
 			ply:LagCompensation(false)
 			return ok,result
 		end
-		HS2_SendAttackVolume(ply,HS2_MeleeVolume(ply),1,damage,DMG_CLUB,0.05,trigger)
+		-- A normal swing can hit only one survivor. Keep the existing
+		-- checked volume and native pack attack for the selected target.
+		HS2_SendAttackVolume(ply,HS2_MeleeVolume(ply),1,damage,DMG_CLUB,0.05,trigger,true)
 		local active=HS2_ACTIVE_VOLUMES[ply]
-		if active then active.pill=pill end
+		if not active then return false end
+		active.pill=pill
 		ply:LagCompensation(true)
 		local box=HS2_VolumeTargets(ply,ply.HS2_LastAttackVolume)
 		ply:LagCompensation(false)
 		if box[1] then
 			active.claimed[box[1]]=true
+			active.consumed=true
 			return trigger(box[1])
 		end
 		return true

@@ -2226,6 +2226,8 @@ function HS2_OpenAdminMenu()
 		Num("Сила прыжка пилла", "hs2_pill_jump_power", 50, 600)
 
 		Group("Удар ЛКМ и камера")
+		Tip(Num(HS2_TR("ЛКМ: урон пиллов", "M1: pill damage", "M1: dano das pílulas", "M1: daño de píldoras"), "hs2_pill_m1_damage", 1, 200),
+			HS2_TR("Урон обычного удара. Если здоровья не больше этого значения — родное добивание пилла. По умолчанию 30.", "Normal hit damage. At or below this health, play the pill's original finisher. Default 30.", "Dano normal. Com vida igual ou inferior, usa a finalização original. Padrão 30.", "Daño normal. Con vida igual o inferior, usa la ejecución original. Predeterminado 30."))
 		Tip(Num("ЛКМ: перезарядка, сек", "hs2_pill_m1_cd", 0, 5, 1),
 			"Пауза между ударами ЛКМ у всех пиллов режима. Оставшееся время показывается внизу экрана. Рекомендуется 1")
 		Tip(Num("ЛКМ: глубина зоны удара", "hs2_pill_melee_range", 30, 300),

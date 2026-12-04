@@ -882,6 +882,7 @@ local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         
         ent.JuumpscareStart = CurTime()
 

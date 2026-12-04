@@ -1026,6 +1026,7 @@ local function bonjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         ent.jumpscare_entity = jumpscare_entity
         jumpscare_entity:SetPos(ply:GetPos() + ent:GetPuppet():GetForward() * 75)
 

@@ -248,6 +248,7 @@ HS2_DEFAULTS_GEAR = {
 	hs2_bendy_pull_height = "120",    -- Bendy: высота фронтального объёма притягивания, юниты
 	hs2_bendy_portal_range = "1500",  -- Bendy Redrawn: дальность установки чернильного порта, юниты (0 = без лимита)
 	hs2_eyx_leap_radius = "80",       -- EYX: радиус урона во время прыжка, юниты
+	hs2_pill_m1_damage = "30",         -- обычный удар пилла; добивание при HP <= урону
 	hs2_pill_m1_cd = "1.5",             -- пиллы: перезарядка ЛКМ, сек
 	hs2_pill_melee_range = "60",      -- пиллы: глубина зоны удара перед киллером, юниты
 	hs2_pill_melee_width = "70",      -- пиллы: ширина зоны удара, юниты
@@ -355,7 +356,7 @@ do
 	-- остальные настройки HS2_DEFAULTS_GEAR без особого описания: одной строкой
 	for _, n in ipairs({ "hs2_flash_fallback", "hs2_nv_range", "hs2_door_bust_kmh", "hs2_exe_boost_chase_kmh",
 		"hs2_bendy_cards_max", "hs2_bendy_slow_time", "hs2_bendy_card_immune", "hs2_bendy_pull_range", "hs2_bendy_pull_width", "hs2_bendy_pull_height", "hs2_bendy_portal_range", "hs2_eyx_leap_radius",
-		"hs2_pill_m1_cd", "hs2_pill_melee_range", "hs2_pill_melee_width", "hs2_pill_melee_height",
+		"hs2_pill_m1_damage", "hs2_pill_m1_cd", "hs2_pill_melee_range", "hs2_pill_melee_width", "hs2_pill_melee_height",
 		"hs2_pill_cam_collide", "hs2_oni_exit_root", "hs2_oni_exit_stun", "hs2_oni_exit_radius",
 		"hs2_bonnie_rush_kmh", "hs2_bonnie_rush_time", "hs2_bonnie_rush_cd", "hs2_chat_cmds" }) do
 		CreateConVar(n, G[n], flags, "HS2 setting (see shared.lua HS2_DEFAULTS_GEAR)")

@@ -92,6 +92,7 @@ pk_pills.register("pill_exetoybox",{
                             if v:GetPos():Distance(ply:GetPos()) > 150 then return "failed" end
                             if v:GetNWInt("badguy") == true then return end
                             if ent.grab == true then return end
+                            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, v, nil) then return end
                             --if v:IsPlayer() and v:Team() == TEAM_SPECTATOR then return end
                             ent.grab = true
                             v.grab = true
@@ -1146,6 +1147,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players

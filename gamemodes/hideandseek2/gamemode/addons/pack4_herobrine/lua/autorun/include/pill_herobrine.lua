@@ -982,29 +982,19 @@ hook.Add("SetupMove", "DisablePlayerMovement_Redimated_herobine", function(ply, 
 end)
 
 
-local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
+local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff, target)
     if SERVER then
         if not ent.IsInJumpscare then ent.IsInJumpscare = 0 end
         if ent.IsInJumpscare >= CurTime() then return end
         if not ent.IsInJumpscareCooldown then ent.IsInJumpscareCooldown = 0 end
         if ent.IsInJumpscareCooldown >= CurTime() then return end
 
-        local jumpscare_entity = nil
-
-        for _, ent2 in pairs(ents.FindInSphere(ent:LocalToWorld(Vector(0, 0, 50)), 90)) do
-            if (ent2:IsPlayer() or ent2:IsNextBot() or ent2:IsNPC()) and ent2:Health() >= 0.1 then
-                if ent2 == ply then continue end
-                if ent2:IsPlayer() and (ent2:Team() ~= TEAM_HS_SURVIVOR or not ent2:Alive() or ent2:GetObserverMode() ~= OBS_MODE_NONE) then continue end
-                if ent2:IsPlayer() and not HS2_PillVictimOK(ent2, ply) then continue end
-
-                if IsValid(ent2) then
-                    jumpscare_entity = ent2
-                    break
-                end
-            end
-        end
-
+        -- The strike event already picked a target using HS2's frontal
+        -- volume. Do not select a different nearby player for the finisher.
+        local jumpscare_entity = target
+        if not IsValid(jumpscare_entity) or not HS2_PillVictimOK(jumpscare_entity,ply) then return end
         if jumpscare_entity ~= nil then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
             
             ent.JuumpscareStart = CurTime()
 
@@ -1360,7 +1350,7 @@ pk_pills.register('rpp_herobrine', {
     },
 
     attack = {
-        damage = 45,
+        damage = 30,
         mode = 'trigger',
         func = function(ply, ent)
             if ent._rpp_last_hitcd and CurTime() < ent._rpp_last_hitcd then return end
@@ -1544,7 +1534,7 @@ pk_pills.register('rpp_herobrine', {
                 ent.HS2_HeroM1Target = ent2
                 ent.HS2_HeroM1At = now
 
-                if ent2:Health() - 45 <= 0.1 then
+                do
                     local dur = ent:GetPuppet():SequenceDuration(ent:GetPuppet():LookupSequence("kill"))
                     racheljackietien_jumpscare(ply, ent, dur, function()
                         ent:PillSound("kill")
@@ -1564,15 +1554,7 @@ pk_pills.register('rpp_herobrine', {
                                 ent.plyFrozen = nil
                             end
                         end)
-                    end)
-                else
-                    local dmg = DamageInfo()
-                    dmg:SetDamage(45)
-                    dmg:SetAttacker(ply)
-                    dmg:SetInflictor(ply)
-                    dmg:SetDamageType(DMG_CLUB)
-                    dmg:SetDamagePosition(ent2:GetPos())
-                    ent2:TakeDamageInfo(dmg)
+                    end, ent2)
                 end
             end
         end

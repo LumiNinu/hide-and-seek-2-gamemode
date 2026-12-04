@@ -195,6 +195,7 @@ if SERVER then
 function AoOniJumpscare(ply, ent, entity)
         if (ply.HS2_OniKillLock or 0) > CurTime() then return end
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
             ent.jumpscare_entity = entity
             ply.OnHold = true
@@ -1368,6 +1369,7 @@ local function bonjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         jumpscare_entity:SetPos(ply:GetPos() + ent:GetPuppet():GetForward() * 75)
 
         local targetAngle = (ply:GetPos() - jumpscare_entity:GetPos()):Angle()
@@ -2506,6 +2508,7 @@ local function locusjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         
         ent.JuumpscareStart = CurTime()
 
@@ -2682,6 +2685,7 @@ pk_pills.register("pill_exemod",{
                             if v:GetPos():Distance(ply:GetPos()) > 90 then return "failed" end
                             if v:GetNWInt("badguy") == true then return end
                             if ent.grab == true then return end
+                            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, v, nil) then return end
                             --if v:IsPlayer() and v:Team() == TEAM_SPECTATOR then return end
                             ent.grab = true
                             v.grab = true
@@ -3754,6 +3758,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players
@@ -6135,6 +6140,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players

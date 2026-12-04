@@ -134,6 +134,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players

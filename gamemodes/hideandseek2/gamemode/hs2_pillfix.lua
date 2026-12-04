@@ -72,7 +72,50 @@ if CLIENT then
 	hook.Add("InitPostEntity", "HS2_PillFixHalo", function() timer.Simple(2, FixHalo) end)
 end
 
+-- Shared rule for native M1 finishers: apply a real, ordinary damage
+-- event before any grab/camera/freeze/teleport, or permit the original
+-- lethal sequence without subtracting HP a second time.
+function HS2_PillM1Damage()
+	local cv=GetConVar("hs2_pill_m1_damage")
+	return math.Clamp(cv and cv:GetInt() or 30,1,200)
+end
+
+function HS2_PillFinisherGate(ply,ent,v,duration)
+	if not SERVER then return false end
+	if not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or not IsValid(ent)
+		or not HS2_PillVictimOK(v,ply) then return false end
+	local lock=v.HS2_PillFinishLock
+	if lock and IsValid(lock.pill) and lock.untilTime>CurTime() then return false end
+	local damage=HS2_PillM1Damage()
+	if v:Health()>damage then
+		local before=v:Health()
+		local dmg=DamageInfo()
+		dmg:SetDamage(damage)
+		dmg:SetAttacker(ply)
+		dmg:SetInflictor(ply)
+		dmg:SetDamageType(DMG_CLUB)
+		dmg:SetDamagePosition(v:WorldSpaceCenter())
+		v:TakeDamageInfo(dmg)
+		-- Mark AFTER TakeDamageInfo: HS2_PillVictimOK is also called by
+		-- EntityTakeDamage, so marking before it would cancel our own hit.
+		if HS2_MarkActiveVolumeHit then HS2_MarkActiveVolumeHit(ply,v) end
+		if IsValid(v) and v:Health()<before then
+			v:EmitSound("physics/body/body_medium_impact_hard1.wav",65,100,0.65)
+		end
+		return false
+	end
+	-- Keep the victim alive until the pack's own final animation event.
+	-- Prevent two killers from starting simultaneous M1 executions on it.
+	v.HS2_PillFinishLock={pill=ent,untilTime=CurTime()+math.Clamp((tonumber(duration) or 12)+1,1,30)}
+	return true
+end
+
 if SERVER then
+hook.Add("PlayerSpawn","HS2_ClearPillFinishLock",function(ply) ply.HS2_PillFinishLock=nil end)
+hook.Add("PlayerDeath","HS2_ClearPillFinishLock",function(ply) ply.HS2_PillFinishLock=nil end)
+hook.Add("HS2_RoundEnd","HS2_ClearPillFinishLocks",function()
+	for _,ply in ipairs(player.GetAll()) do ply.HS2_PillFinishLock=nil end
+end)
 util.AddNetworkString("PILLSJUMPCAM")
 util.AddNetworkString("AkaMantoKillCooldown")
 
@@ -95,6 +138,7 @@ local function HS2_AkaMantoAttack(ply, ent)
 		end
 
 		if not IsValid(entity) then return end
+		if not HS2_PillFinisherGate(ply,ent,entity,0.7) then return end
 
 		ply._akaKillBusy = true
 
