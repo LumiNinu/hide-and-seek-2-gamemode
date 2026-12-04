@@ -222,8 +222,13 @@ function manageSprint(p,s,want,danger,now)
     local killer=p:Team()==TEAM_HS_KILLER
     if cvnum("hs2_stamina_enabled",1)==0 then s.recover=false; return want end
     local trait=traits[personality(p)]
-    if fraction<= (killer and 0.18 or trait.low) then s.recover=true end
-    if fraction>= (killer and 0.62 or trait.high) then s.recover=false end
+    local hot=chaseMomentum(s,now) or (s.seenUntil or 0)>now
+    -- During pursuit, use the reserve rather than resting at 18-35%.
+    -- Engine exhaustion and no-run effects still decide actual availability.
+    local low=hot and 0.10 or (killer and 0.18 or trait.low)
+    local high=hot and 0.36 or (killer and 0.62 or trait.high)
+    if fraction<=low then s.recover=true end
+    if fraction>=high then s.recover=false end
     -- Emergency reserve only when a survivor is about to be caught.
     local emergency=not killer and danger and danger<150 and fraction>0.12
     return want and (not s.recover or emergency) and fraction>0.05

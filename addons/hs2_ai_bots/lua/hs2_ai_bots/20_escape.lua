@@ -157,7 +157,7 @@ function killerAmbush(p,s,enemy,now)
         or now<(s.ambushAt or 0) or nearNarrowPortal(p,s) then return false end
     -- Do not interrupt a genuine remembered visual chase to camp.
     local sound=(s.heardUntil or 0)>now and s.heardPos
-    if (s.seenUntil or 0)>now and not sound then return false end
+    if chaseMomentum(s,now) or (s.seenUntil or 0)>now and not sound then return false end
     if phase<2 and not sound then return false end
     s.ambushAt=now+math.Rand(12,20)
     if math.Rand(0,1)>0.60 then return false end

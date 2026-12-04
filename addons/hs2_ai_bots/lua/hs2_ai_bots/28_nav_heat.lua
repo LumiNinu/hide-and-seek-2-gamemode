@@ -12,7 +12,7 @@ local function warm(t,id,amount,now)
     t[id]={value=math.min(8,cooled(t[id],now)+amount),at=now}
 end
 function heatCombat(p,s,now)
-    return IsValid(s.enemy) or (s.seenUntil or 0)>now or (s.alertUntil or 0)>now
+    return IsValid(s.enemy) or (s.seenUntil or 0)>now or (s.alertUntil or 0)>now or chaseMomentum(s,now)
 end
 function heatValue(p,s,a,now)
     if not heatEnabled:GetBool() or not navValid(a) then return 0 end

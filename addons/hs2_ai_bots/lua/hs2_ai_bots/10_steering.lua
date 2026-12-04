@@ -45,7 +45,7 @@ local function radialAvoid(p,s,dir,now,target)
             local tr=passage(p,pos,q,duck,target)
             if not blocked(tr) and clearWay(p,q,target,duck) then
                 s.radialDir=d; s.detour=q; s.detourUntil=now+0.65
-                s.steer=q; s.duck=duck; s.stop=false
+                s.steer=q; s.duck=duck; s.stop=false; s.sprint=not duck and s.pursuitRun or false
                 return true
             end
         end
@@ -59,7 +59,7 @@ function localDetour(p,s,dir,now)
         and (s.detour-pos):Dot(dir)>0 then
         local stand=clearWay(p,s.detour)
         if stand or (canDuck(p) and clearWay(p,s.detour,nil,true)) then
-            s.steer=s.detour; s.duck=not stand; s.sprint=false; return true
+            s.steer=s.detour; s.duck=not stand; s.sprint=stand and s.pursuitRun or false; return true
         end
     end
     if now<(s.nextDetourProbe or 0) then return false end
@@ -78,7 +78,7 @@ function localDetour(p,s,dir,now)
             end
         end
     end
-    if best then s.detour=best; s.detourUntil=now+0.9; s.steer=best; s.duck=duck or false; s.sprint=false end
+    if best then s.detour=best; s.detourUntil=now+0.9; s.steer=best; s.duck=duck or false; s.sprint=not duck and s.pursuitRun or false end
     return best~=nil
 end
 -- Repair only the next few ordinary nodes. A side step must have a checked
@@ -136,7 +136,7 @@ function followLocalPatch(p,s,now,fast)
     end
     s.way=v.path[v.index]; s.steer=v.point; s.stop=false; s.duck=v.duck
     s.duckUntil=v.duck and now+0.5 or 0
-    s.sprint=false; s.moveIntent=now+1
+    s.sprint=not v.duck and s.pursuitRun or false; s.moveIntent=now+1
     return true
 end
 function tryLocalRepath(p,s,now)

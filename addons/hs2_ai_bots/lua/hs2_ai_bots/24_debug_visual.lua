@@ -31,6 +31,7 @@ local function label(p,s,now)
     if s.resting then return "stamina rest" end
     if s.stop then return "blocked" end
     if IsValid(s.enemy) then return p:Team()==TEAM_HS_KILLER and "chase" or "flee" end
+    if chaseMomentum(s,now) then return p:Team()==TEAM_HS_KILLER and "chase memory" or "escape memory" end
     if (s.seenUntil or 0)>now then return "enemy memory" end
     if s.ritualGoal then return "ritual search" end
     if not s.way then return "no waypoint" end

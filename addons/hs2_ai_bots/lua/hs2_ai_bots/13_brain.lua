@@ -23,7 +23,7 @@ function decide(p,s,now)
     if (not IsValid(enemy) or s.aimTarget~=enemy) and not (charging and playing(s.aimTarget,TEAM_HS_KILLER) and (s.aimUntil or 0)>now) then
         s.aimTarget=nil; s.aimMode=nil; s.aimUntil=nil
     end
-    s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
+    s.pursuitRun=false; s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
     updateSenses(p,s,enemy,now)
     manageSprint(p,s,false,nil,now)
     local pos=p:GetPos()
@@ -43,11 +43,11 @@ function decide(p,s,now)
     explorationWatch(p,s,now)
     local goal
     local distance=IsValid(enemy) and pos:Distance(enemy:GetPos()) or nil
-    s.danger=distance
+    s.danger=distance or (s.lastSeen and (s.seenUntil or 0)>now and pos:Distance(s.lastSeen) or nil)
     if killer and revealDecision(p,s,enemy,reason,now) then s.skillAt=now+0.85 end
     if s.doorPlan then
         if IsValid(enemy) then
-            if killer then rememberEnemy(p,s,enemy,now) else s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
+            if killer then rememberEnemy(p,s,enemy,now) else rememberThreat(p,s,enemy:GetPos(),now,reason or "LOS") end
         end
         local d=s.doorPlan
         local unsafe=not killer and s.lastSeen and (s.seenUntil or 0)>now and d.phase~="cross"
@@ -57,7 +57,7 @@ function decide(p,s,now)
         elseif updateDoor(p,s,now) then return end
     end
     if killer and killerAmbush(p,s,enemy,now) then return end
-    if not killer and IsValid(enemy) then s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
+    if not killer and IsValid(enemy) then rememberThreat(p,s,enemy:GetPos(),now,reason or "LOS") end
     if not killer and survivorJuke(p,s,enemy,now) then
         skillDecision(p,s,enemy,distance,now)
         return
@@ -66,7 +66,7 @@ function decide(p,s,now)
         s.path=nil; s.pathGoal=nil; s.pathIndex=nil; s.pathRetryAt=0
     end
     if IsValid(enemy) then
-        if killer then rememberEnemy(p,s,enemy,now) else s.lastSeen=enemy:GetPos(); s.seenUntil=now+5 end
+        if killer then rememberEnemy(p,s,enemy,now) else rememberThreat(p,s,enemy:GetPos(),now,reason or "LOS") end
         s.hideUntil=nil; s.pauseUntil=nil; s.ritualGoal=nil; s.patrol=nil; s.roamDoorGoal=nil; s.squadExploreUntil=nil
         s.task=nil; s.taskAt=nil
         s.sprint=true
@@ -78,18 +78,36 @@ function decide(p,s,now)
             if s.attack then goal=enemy:GetPos() end
         else
             goal=fleeGoalV17(p,s,s.lastSeen,now)
-            s.sprint=lms or s.musicPhase>=4 or distance<800
+            s.sprint=true
         end
     elseif killer and (s.seenUntil or 0)>now and s.lastSeen then
-        goal=lostSearchGoal(p,s,now) or s.lastSeen; s.sprint=true
-        if pos:DistToSqr(goal)<55*55 then
-            s.seenUntil=0; s.lastSeen=nil; s.searchGoal=nil; s.memoryLead=nil
-            s.patrol=patrol(p,nil,now,false,"hunt"); s.patrolAt=now+12; goal=s.patrol
+        goal=lostSearchGoal(p,s,now); s.sprint=true
+        -- A completed search step does not erase the sighting. If the
+        -- nearby search is exhausted, use a fresh hunt route until timeout.
+        if not goal and (not s.patrol or patrolExpired(p,s,now)) and now>=(s.patrolTry or 0) then
+            s.patrolTry=now+1
+            s.patrol=patrol(p,nil,now,false,"hunt"); s.patrolAt=now+12
         end
+        goal=goal or s.patrol
     elseif not killer and (s.seenUntil or 0)>now and s.lastSeen then
         local threat=s.lastSeen
         s.ritualGoal=nil; s.hideUntil=nil; s.task=nil; s.taskAt=nil
-        goal=fleeGoalV17(p,s,threat,now); s.sprint=lms or s.musicPhase>=4 or pos:DistToSqr(threat)<650^2
+        goal=fleeGoalV17(p,s,threat,now); s.sprint=true
+    elseif not killer and chaseMomentum(s,now) then
+        -- With no fresh direction, continue the already chosen escape
+        -- instead of returning to a squad, tasks or random door exploration.
+        if s.fleeGoal and s.path and s.path[s.pathIndex or 1] and not navReached(p,s.fleeGoal,65) then
+            goal=s.fleeGoal
+        else
+            if not s.patrol or patrolExpired(p,s,now) then
+                if now>=(s.patrolTry or 0) then
+                    s.patrolTry=now+0.9
+                    s.patrol=patrol(p,nil,now,false,"hide"); s.patrolAt=now+10
+                end
+            end
+            goal=s.patrol
+        end
+        s.sprint=true
     else
         s.fleeGoal=nil; s.escapePlan=nil; s.fleeThreat=nil; s.fleeVisited=nil; s.escapeInfo=nil
         if not killer and not lms and (s.alertUntil or 0)<=now and not forcedExplore(s,now) and abilities:GetBool() and p:GetNWString("HS2_CharID","")=="survivor_angel"
@@ -149,21 +167,24 @@ function decide(p,s,now)
                 s.previewPatrol=patrol(p,nil,now,false,patrolMode)
             end
             goal=s.patrol
-            if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 or (s.ambushRushUntil or 0)>now or s.musicPhase>=4 end
+            if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 or (s.ambushRushUntil or 0)>now or chaseMomentum(s,now) end
         end
     end
     if not killer and not IsValid(enemy) and (s.seenUntil or 0)<=now then
-        if lms then
-            s.sprint=goal~=nil and ((s.lmsBurstUntil or 0)>now or staminaFraction(p)>0.78 and roamingSprint(p,s,goal,now))
-        elseif s.musicPhase>=4 then
+        if chaseMomentum(s,now) then
             s.sprint=goal~=nil
+        elseif lms then
+            s.sprint=goal~=nil and ((s.lmsBurstUntil or 0)>now or staminaFraction(p)>0.78 and roamingSprint(p,s,goal,now))
         else
             s.sprint=((s.alertUntil or 0)>now and goal~=nil) or roamingSprint(p,s,goal,now)
         end
     end
     s.goal=goal; s.goalUntil=now+1.5
-    s.sprint=manageSprint(p,s,s.sprint,distance,now)
+    s.sprint=manageSprint(p,s,s.sprint,s.danger,now)
     skillDecision(p,s,enemy,distance,now)
+    -- Preserve intent separately from the geometry controller. Special
+    -- abilities may intentionally suppress sprint; do not override those.
+    s.pursuitRun=s.sprint and chaseMomentum(s,now)
     local skillPill=killer and HS2.GetPillEnt and HS2.GetPillEnt(p)
     if s.abilityMove or (IsValid(skillPill) and (skillPill:GetNWBool("locust_indomain_gen",false) or skillPill:GetNWBool("EnterPortal_redrawn",false))) then
         s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; return
@@ -184,7 +205,7 @@ function decide(p,s,now)
     end
     -- Route commitment: keep a usable route while another bot holds the global
     -- path budget. A moving chase target must not force a random local goal each think.
-    local chase=killer and (IsValid(enemy) or (s.seenUntil or 0)>now)
+    local chase=killer and (IsValid(enemy) or (s.seenUntil or 0)>now or chaseMomentum(s,now))
     local fleeing=not killer and s.lastSeen and (s.seenUntil or 0)>now
     local direct=clearWay(p,goal,killer and enemy or nil)
     if not direct and canDuck(p) then direct=clearWay(p,goal,killer and enemy or nil,true) end
@@ -240,7 +261,9 @@ function decide(p,s,now)
         if s.path then followPath(p,s,now) end
         -- A previous safe waypoint is better than a new random local destination
         -- during a budget wait, but only when continuing toward the known target.
-        if not s.way and chase and oldWay and not navReached(p,oldWay) and oldWay:DistToSqr(goal)<pos:DistToSqr(goal) and (clearWay(p,oldWay) or (canDuck(p) and clearWay(p,oldWay,nil,true))) then s.way=oldWay end
+        if not s.way and (chase or fleeing or chaseMomentum(s,now)) and oldWay and not navReached(p,oldWay)
+            and (not fleeing or escapeSegmentSafe(pos,oldWay,s.lastSeen))
+            and (clearWay(p,oldWay) or (canDuck(p) and clearWay(p,oldWay,nil,true))) then s.way=oldWay end
     end
     if not s.way then
         local toward=goal-pos; toward.z=0

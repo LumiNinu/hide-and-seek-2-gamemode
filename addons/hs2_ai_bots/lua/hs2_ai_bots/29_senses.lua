@@ -45,8 +45,20 @@ hook.Add("EntityEmitSound","HS2_AI_HearingV19",function(data)
         end
     end
 end)
+local chaseGrace=CreateConVar("hs2_ai_chase_grace","10",FCVAR_ARCHIVE,"Keep pursuit or escape after the last chase cue",4,20)
+function extendPursuit(s,now)
+    s.chaseHoldUntil=math.max(s.chaseHoldUntil or 0,now+chaseGrace:GetFloat())
+end
+function chaseMomentum(s,now)
+    return (s.musicPhase or 0)>=4 or (s.chaseHoldUntil or 0)>now
+end
 function pursuitPressure(p,s,now)
-    return (s.musicPhase or 0)>=4 or GetGlobalBool("HS2_LMS",false) or IsValid(s.enemy) or (s.seenUntil or 0)>now
+    return chaseMomentum(s,now) or GetGlobalBool("HS2_LMS",false) or IsValid(s.enemy) or (s.seenUntil or 0)>now
+end
+function rememberThreat(p,s,point,now,source)
+    if not point then return end
+    s.lastSeen=point; s.seenUntil=now+12; s.threatAt=now; s.threatSource=source
+    extendPursuit(s,now)
 end
 local survivorLookInterval=CreateConVar("hs2_ai_survivor_look_interval","5",FCVAR_ARCHIVE,"Seconds between survivor rear checks in chase",3,12)
 function updateSenses(p,s,enemy,now)
@@ -55,6 +67,7 @@ function updateSenses(p,s,enemy,now)
     local phase=cvnum("hs2_chase_enabled",1)~=0 and not lms and (tonumber(p.HS2_LastChaseLvl) or 0) or 0
     local was=s.musicPhase or 0
     s.musicPhase=phase
+    if phase>=4 then extendPursuit(s,now) end
     if lms and not s.lmsAlert then
         s.lmsAlert=true; s.lmsBurstUntil=now+3; s.scanLookAt=now+(killer and 0 or 3)
         s.patrol=nil; s.patrolAt=0; s.task=nil; s.taskAt=nil; s.hideUntil=nil; s.pauseUntil=nil
@@ -68,26 +81,28 @@ function updateSenses(p,s,enemy,now)
     local fresh=heard and (s.heardAt or 0)>(s.usedHearingAt or 0)
     if IsValid(enemy) then
         s.musicLost=nil; s.alertUntil=now+1.2
+        extendPursuit(s,now)
         if killer then s.lookYaw=nil; s.lookReached=nil; return end
         -- A revealed killer is genuine knowledge even outside the camera cone.
-        s.threatAt=now; s.threatSource=s.perception or "LOS"
+        rememberThreat(p,s,enemy:GetPos(),now,s.perception or "LOS")
         s.lookYaw=nil; s.lookReached=nil
         if fresh then s.usedHearingAt=s.heardAt end
         return
     end
     if fresh then
         s.usedHearingAt=s.heardAt; s.musicLost=nil
+        if chaseMomentum(s,now) or not killer then extendPursuit(s,now) end
         if not killer then
             -- Footsteps refresh an approximate threat snapshot without turning
             -- the camera on each sound. Prefer very recent vision/WH.
             if (s.threatAt or 0)<now-0.8 or not s.lastSeen then
-                s.lastSeen=heard; s.seenUntil=now+4; s.threatAt=now; s.threatSource="sound"
+                s.lastSeen=heard; s.seenUntil=math.max(s.seenUntil or 0,now+8); s.threatAt=now; s.threatSource="sound"
                 s.perception="heard killer / fleeing"
             else
                 s.seenUntil=math.max(s.seenUntil or 0,now+3)
             end
-        elseif (s.seenUntil or 0)<=now or not s.lastSeen then
-            s.lastSeen=heard; s.seenUntil=now+3; s.searchGoal=nil; s.memoryLead=nil; s.memoryEnemy=nil
+        elseif (s.memoryAt or 0)<now-0.8 and ((s.seenUntil or 0)<=now or not s.lastSeen or heard:DistToSqr(s.lastSeen)>90^2) then
+            s.lastSeen=heard; s.seenUntil=math.max(s.seenUntil or 0,now+(chaseMomentum(s,now) and 10 or 3)); s.searchGoal=nil; s.searchVisited=nil; s.searchCount=nil; s.searchTry=nil; s.searchAnchor=nil; s.memoryLead=nil; s.memoryEnemy=nil
             s.perception="heard step (estimated)"
         end
         if killer then
@@ -99,19 +114,19 @@ function updateSenses(p,s,enemy,now)
         s.lookYaw=nil; s.lookReached=nil; s.lookKind=nil
     elseif not s.lookYaw or now>(s.lookUntil or 0) then
         s.lookYaw=nil; s.lookReached=nil
-        if (phase>=3 or lms or (not killer and (s.seenUntil or 0)>now)) and now>=(s.scanLookAt or 0) then
+        if (phase>=3 or lms or chaseMomentum(s,now) or (not killer and (s.seenUntil or 0)>now)) and now>=(s.scanLookAt or 0) then
             local moving=s.lookRoute or s.goal
             local dir=moving and moving-p:GetPos() or p:GetVelocity()
             local yaw=dir:Length2D()>12 and dir:Angle().y or p:EyeAngles().y
             local interval=killer and ((phase>=4 or lms) and math.Rand(0.95,1.55) or math.Rand(2,3))
-                or ((phase>=4 or lms or (s.seenUntil or 0)>now) and survivorLookInterval:GetFloat() or math.Rand(7,10))
+                or ((chaseMomentum(s,now) or lms or (s.seenUntil or 0)>now) and survivorLookInterval:GetFloat() or math.Rand(7,10))
             s.scanLookAt=now+interval
             s.lookYaw=yaw+(s.lookSide or 1)*(killer and 125 or 165)
             s.lookSide=-(s.lookSide or 1); s.lookUntil=now+(killer and 1.35 or 0.85)
             s.lookKind=killer and "search" or "rear"
         end
     end
-    if phase>=4 or lms or (not killer and (s.seenUntil or 0)>now) then s.alertUntil=now+1.2
+    if chaseMomentum(s,now) or lms or (not killer and (s.seenUntil or 0)>now) then s.alertUntil=now+1.2
     elseif not heard then s.alertUntil=0 end
     if (phase>=3 or lms) and not s.perception then
         s.perception=lms and "LMS alert" or "chase music "..phase
