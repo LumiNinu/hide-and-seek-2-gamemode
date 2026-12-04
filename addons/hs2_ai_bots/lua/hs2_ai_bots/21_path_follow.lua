@@ -558,6 +558,9 @@ function followPath(p,s,now)
             end
         end
         if arrived then
+            -- A normal radius hit is an event, not a destination to brake at.
+            -- Leave strict pre/post and landing transitions to their own
+            -- controllers; ordinary nodes can immediately continue.
             index=index+1
         elseif not strict and inWaypointCircle(pos,q,radius) then
             -- Contact with an embedded node must not pull the bot back into

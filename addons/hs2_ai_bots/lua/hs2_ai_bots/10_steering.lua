@@ -278,10 +278,9 @@ function navigateLocal(p,s,now)
     look.z=pos.z+math.Clamp((dest.z-pos.z)*(look-pos):Length2D()/len,-60,60)
     local target=s.attack and s.enemy or nil
     local tr=passage(p,pos,look,false,target)
-    if blocked(tr) and not isDoor(tr.Entity) and doorAlign:GetBool() and not nearNarrowPortal(p,s) then
-        local forgiving=passage(p,pos,look,false,target,3)
-        if not blocked(forgiving) then tr=forgiving end
-    end
+    -- Never treat a three-unit narrower hull as a passable corridor. The
+    -- real pill still collides with the jamb even if that ray was clear.
+    -- A supported step or the configured duck hull is the only substitute.
     local crouchFlag=NAV_MESH_CROUCH or 1
     local crouchNav=navAttr(s.currentArea,crouchFlag)
     if not crouchNav and len<105 then
@@ -295,7 +294,7 @@ function navigateLocal(p,s,now)
     if stairs and p:OnGround() and stepWay(p,look,false,target) then
         s.door=nil; s.sprint=false; s.stairUntil=now+0.6; s.duckUntil=0; return
     end
-    local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not freeSpot(p,pos)))
+    local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not fullHullRoom(p,pos,false,target)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then
         local dt=passage(p,pos,look,true,target)
         if not blocked(dt) or (not isDoor(dt.Entity) and stepWay(p,look,true,target)) then

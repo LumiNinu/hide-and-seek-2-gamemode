@@ -54,22 +54,61 @@ function takePatrolPreview(s,now)
     return nextGoal
 end
 
+-- Prepare a short, supported continuation before reaching the circle.
+-- This runs only in the budgeted brain, not in every movement command.
+function preparePatrolFlow(p,s,now)
+    local q=s.patrol
+    if not q or heatCombat(p,s,now) or s.doorPlan or nearNarrowPortal(p,s)
+        or now<(s.flowProbeAt or 0) then return end
+    local pos=p:GetPos(); local delta=q-pos; delta.z=0
+    if delta:Length2D()>normalWaypointRadius()+110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 then return end
+    s.flowProbeAt=now+0.55+(p:EntIndex()%4)*0.03
+    local dir=p:GetVelocity(); dir.z=0
+    if dir:Length2D()<30 then dir=delta end
+    if dir:Length2D()<8 then dir=p:GetForward(); dir.z=0 end
+    if dir:Length2D()<1 then return end
+    local yaw=dir:Angle().y
+    local best,score
+    for _,off in ipairs({0,35,-35,75,-75}) do
+        local lead=groundPoint(p,pos+Angle(0,yaw+off,0):Forward()*150)
+        if lead and (lead-q):Length2D()>normalWaypointRadius()+12 then
+            local clear,duck=navShortcut(p,lead)
+            if clear and fullHullRoom(p,lead,duck) then
+                local v=math.abs(off)+(duck and 20 or 0)
+                if not score or v<score then best,score=lead,v end
+            end
+        end
+    end
+    s.flowFor=q; s.flowLead=best; s.flowUntil=now+1.25
+end
+
 function finishPatrol(p,s,now)
+    local previous=s.patrol
+    local flow=s.flowFor==previous and now<=(s.flowUntil or 0) and s.flowLead or nil
     local nextGoal=takePatrolPreview(s,now)
+    s.flowFor=nil; s.flowLead=nil; s.flowUntil=nil
+    local pos=p:GetPos()
+    if flow and (not nextGoal or not navShortcut(p,nextGoal)) then
+        local clear,duck=navShortcut(p,flow)
+        if clear and (flow-pos):Length2D()>normalWaypointRadius()+8 then nextGoal=flow end
+    end
     s.patrol=nextGoal; s.goal=nextGoal; s.patrolAt=nextGoal and now+20 or 0; s.patrolTry=0
     s.patrolExtensions=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
     s.way=nil; s.steer=nil; s.detour=nil; s.detourUntil=0; s.nextThink=0
     if not nextGoal then return end
     rememberRoam(s,nextGoal,now)
-    local pos=p:GetPos()
     local delta=nextGoal-pos; delta.z=0
     local lead=nextGoal
     if delta:Length2D()>120 then lead=groundPoint(p,pos+delta:GetNormalized()*120) end
     if lead then
         local clear,duck=navShortcut(p,lead)
         if clear then
-            s.way=lead; s.stop=false
-            if duck then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
+            s.way=lead; s.stop=false; s.moveIntent=now+1
+            s.duck=duck==true
+            if duck then s.duckUntil=math.max(s.duckUntil or 0,now+0.6)
+            elseif fullHullRoom(p,pos,false) then s.duckUntil=0 end
+            s.sprint=not duck and s.pursuitRun or false
+            s.waypointDetail="circle -> next"; s.waypointDetailUntil=now+2
         end
     end
 end

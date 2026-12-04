@@ -157,16 +157,25 @@ function decide(p,s,now)
             if patrolExpired(p,s,now) and (s.patrolTry or 0)<now then
                 s.patrolTry=now+1.5
                 local nextPatrol=takePatrolPreview(s,now) or patrol(p,nil,now,false,patrolMode)
-                if nextPatrol or patrolArrived(p,s,now) then s.patrol=nextPatrol end
+                if nextPatrol or patrolArrived(p,s,now) then
+                    if nextPatrol~=s.patrol then
+                        s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
+                        s.detour=nil; s.detourUntil=0; s.localPathPatch=nil; s.portalSteer=nil
+                    end
+                    s.patrol=nextPatrol
+                end
                 rememberRoam(s,s.patrol,now)
                 s.patrolExtensions=0
                 s.patrolAt=now+(killer and math.Rand(16,25) or math.Rand(15,24))
-            elseif s.patrol and oldWay==s.patrol and (s.previewFor~=s.patrol or (s.previewUntil or 0)<now)
-                and approachingWaypoint(p,s.patrol,normalWaypointRadius()) then
+            elseif s.patrol and (s.previewFor~=s.patrol or (s.previewUntil or 0)<now)
+                and (s.patrol-pos):Length2D()<=normalWaypointRadius()+160
+                and math.abs(s.patrol.z-pos.z)<=p:GetStepSize()+3
+                and not nearNarrowPortal(p,s) then
                 s.previewFor=s.patrol; s.previewUntil=now+3
                 s.previewPatrol=patrol(p,nil,now,false,patrolMode)
             end
             goal=s.patrol
+            if goal then preparePatrolFlow(p,s,now) end
             if killer and goal then s.sprint=pos:DistToSqr(goal)>80^2 or (s.ambushRushUntil or 0)>now or chaseMomentum(s,now) end
         end
     end

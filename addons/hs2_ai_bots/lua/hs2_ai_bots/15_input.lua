@@ -83,18 +83,34 @@ function inputTick(p,cmd)
                 followPath(p,s,now)
                 if s.pathIndex~=index then
                     s.steer=nil; s.detour=nil; s.detourUntil=0
-                    if hop or s.stop then
-                        local clear,duck
-                        if s.way then clear,duck=navShortcut(p,s.way) end
-                        s.stop=not clear
-                        if duck then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
-                        if hop then s.hop=nil; hop=nil; s.nextJump=now end
+                    -- A new ordinary segment should inherit locomotion,
+                    -- not the previous segment's stop/crouch flags. Validate
+                    -- its first short leg, including a real standing hull.
+                    local clear,duck
+                    if s.way then
+                        local d=s.way-pos; d.z=0
+                        if d:Length2D()>8 then
+                            local lead=s.way
+                            if d:Length2D()>110 then
+                                lead=groundPoint(p,pos+d:GetNormalized()*100)
+                            end
+                            if lead then clear,duck=navShortcut(p,lead) end
+                            if not clear then
+                                local stair=stairWalkTarget(p,s.way,false)
+                                if stair then clear=true; duck=false; s.steer=stair; s.stairUntil=now+0.5 end
+                            end
+                        end
                     end
-                    if not s.stop and s.way and inWaypointCircle(pos,s.way,110) then
-                        local tr=passage(p,pos,s.way,false)
-                        if isDoor(tr.Entity) and (not canDuck(p) or blocked(passage(p,pos,s.way,true))) then s.stop=true end
+                    if clear then
+                        s.stop=false; s.duck=duck==true
+                        if duck then s.duckUntil=now+0.6
+                        elseif fullHullRoom(p,pos,false) then s.duckUntil=0 end
+                        s.sprint=not duck and s.pursuitRun or false
+                        s.moveIntent=now+1
+                    else
+                        s.stop=true
                     end
-                    if s.stop or not s.way then s.nextThink=0 end
+                    s.nextThink=0
                 end
             end
         end
@@ -225,7 +241,7 @@ function inputTick(p,cmd)
     if sprint then cmd:AddKey(IN_SPEED) end
     local tightMove=not hop and not drop and not s.doorPlan and s.path and s.pathIndex
         and s.way==s.path[s.pathIndex] and (not s.steer or s.steer==s.way) and s.path.tight and s.path.tight[s.pathIndex]
-    if delta:Length2D()>((hop or drop or tightMove or doorway or activePatch or (s.stairUntil or 0)>now) and 5 or 10) then
+    if delta:Length2D()>((hop or drop or tightMove or doorway or activePatch or s.unstuck or (s.stairUntil or 0)>now) and 5 or 10) then
         local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
         speed=math.max(0,speed)
         -- HS2 drains stamina even without Shift above its configured velocity threshold.
@@ -250,7 +266,9 @@ function inputTick(p,cmd)
                 end
             end
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
-            if not straight and not close and not doorway and not activePatch and s.doorPhase~="cross" then
+            local flow=s.patrol and s.goal==s.patrol and s.flowFor==s.patrol and s.flowLead
+                and now<=(s.flowUntil or 0) and inWaypointCircle(pos,s.patrol,normalWaypointRadius()+50)
+            if not straight and not close and not flow and not doorway and not activePatch and s.doorPhase~="cross" then
                 if not s.unstuck then
                     speed=math.min(speed,math.max(nextPoint and (hot and sprint and 145 or 85) or (hot and sprint and 110 or 24),delta:Length2D()*(nextPoint and 8 or 5)))
                 end

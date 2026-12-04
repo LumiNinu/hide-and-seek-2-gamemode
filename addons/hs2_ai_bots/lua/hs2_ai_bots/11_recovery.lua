@@ -95,6 +95,34 @@ local function recoveryWalkPoint(p,pos,dir,dist)
     end
     return point,duck
 end
+-- In tight rooms a useful escape may be only 16-32 units long. Probe
+-- the real hull, including standing and duck height, without relocating it.
+local function shortRecovery(p,s,u,pos,routeDir,stage)
+    local f=filter(p)
+    local yaw=routeDir:Angle().y
+    local dirs={0,35,-35,90,-90,145,-145,180}
+    local best,bestDuck,bestDir,bestScore
+    for _,off in ipairs(dirs) do
+        local d=Angle(0,yaw+off,0):Forward()
+        if not u.failedDir or d:Dot(u.failedDir)<0.92 then
+            -- Long recovery has already failed. Only one short sample per
+            -- direction; the next attempt alternates distance.
+            local distance=u.attempt%2==0 and 24 or 36
+            local q=groundPoint(p,pos+d*distance)
+            if q and math.abs(q.z-pos.z)<=p:GetStepSize()+3
+                and (q-pos):Length2D()>12 then
+                local clear,duck=doorSegmentMode(p,pos,q)
+                if clear and fullHullRoom(p,q,duck) then
+                    local score=d:Dot(routeDir)*1.5+(duck and -0.15 or 0.15)
+                    if p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>CurTime()
+                        and not escapeSegmentSafe(pos,q,s.lastSeen) then score=score-3 end
+                    if not bestScore or score>bestScore then best,bestDuck,bestDir,bestScore=q,duck,d,score end
+                end
+            end
+        end
+    end
+    return best,bestDuck,bestDir,stage
+end
 local function recoveryChoice(p,s,u,now)
     local pos=p:GetPos()
     local age=now-u.stalledSince
@@ -141,7 +169,7 @@ local function recoveryChoice(p,s,u,now)
         local point,duck=recoveryWalkPoint(p,pos,c.dir,c.dist)
         if point then return point,duck,c.dir,stage end
     end
-    return nil,nil,nil,stage
+    return shortRecovery(p,s,u,pos,routeDir,stage)
 end
 -- Sample progress at decision frequency, not per command. A bot can have
 -- plenty of velocity while oscillating against the same obstacle. Keep a
@@ -182,7 +210,7 @@ function finishRecovery(p,s,now)
     resetWalkWatch(s)
     s.unstuck=nil; s.stuckPos=p:GetPos(); s.stuckAt=now; s.moveIntent=nil
     s.way=nil; s.steer=nil; s.path=nil; s.pathGoal=nil; s.repathAt=0
-    s.detour=nil; s.detourUntil=nil; s.radialScan=nil; s.radialDir=nil
+    s.detour=nil; s.detourUntil=nil; s.radialScan=nil; s.radialDir=nil; s.portalSteer=nil; s.localPathPatch=nil
     s.stop=false; s.lastPos=nil; s.nextThink=0
 end
 function updateRecovery(p,s,now)
@@ -265,7 +293,7 @@ function updateRecovery(p,s,now)
         if looping then s.lastUnstuck="route oscillation" end
     end
     local moved=(pos-u.origin):Length2D()
-    if moved>=64 or (u.goal and (pos-u.goal):Length2D()<=14 and moved>=28) then
+    if moved>=64 or (u.goal and (pos-u.goal):Length2D()<=7 and moved>=(u.short and 12 or 28)) then
         -- Do not immediately send a bot back to the same blocked waypoint.
         if u.stage and u.stage>=2 then
             if u.oldEdge then s.badEdges=s.badEdges or {}; s.badEdges[u.oldEdge]=now+6 end
@@ -305,12 +333,12 @@ function updateRecovery(p,s,now)
     -- progress. Do not replace it simply because a timer expired.
     if u.goal then
         local distance=(u.goal-pos):Length2D()
-        if distance<(u.bestDistance or distance+12)-10 then
+        if distance<(u.bestDistance or distance+12)-(u.short and 4 or 10) then
             u.bestDistance=distance; u.progressAt=now
         end
-        if now-(u.progressAt or now)>=0.55 then
+        if now-(u.progressAt or now)>=(u.short and 0.95 or 0.65) then
             u.failedDir=u.dir; u.goal=nil
-        elseif distance<=14 then
+        elseif distance<=(u.short and 7 or 14) then
             u.goal=nil
         end
     end
@@ -319,14 +347,14 @@ function updateRecovery(p,s,now)
         u.nextTry=now+0.45+(p:EntIndex()%4)*0.035
         u.goal,u.duck,u.dir,u.stage=recoveryChoice(p,s,u,now)
         if u.goal then
-            u.bestDistance=(u.goal-pos):Length2D(); u.progressAt=now
+            u.bestDistance=(u.goal-pos):Length2D(); u.short=u.bestDistance<=40; u.progressAt=now
         end
     end
     s.way=u.goal; s.steer=u.goal; s.duck=u.duck==true
     s.duckUntil=u.duck and now+0.8 or 0
     s.stop=not u.goal
     s.lastUnstuck="escape "..(u.stage==1 and "forward" or u.stage==2 and "side" or "360")
-        ..(u.goal and " walk" or " scan")
+        ..(u.goal and (u.short and (u.duck and " short duck" or " short walk") or " walk") or " scan")
     return true
 end
 -- Keep the mode's custom spawn selection; repair only an actually obstructed initial spawn.

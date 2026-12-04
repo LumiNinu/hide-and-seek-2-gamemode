@@ -18,10 +18,22 @@ function isButton(e)
 end
 function hullFor(p,duck)
     duck=duck==true
-    -- Match the active movement bounds; use the configured hull for the other stance.
-    if duck==p:Crouching() then return p:GetCollisionBounds() end
-    if duck then return p:GetHullDuck() end
-    return p:GetHull()
+    -- HS2 sets the player hull from the pill model height, independently of
+    -- its visual mesh. GetHull/GetHullDuck are the authoritative stance
+    -- sizes; collision bounds can still be interpolating during a transition.
+    local mn,mx
+    if duck then mn,mx=p:GetHullDuck() else mn,mx=p:GetHull() end
+    if duck==p:Crouching() then
+        local a,b=p:GetCollisionBounds()
+        -- A standing probe must never silently use the short duck hull.
+        -- While ducking, use the configured eventual crouch volume so input
+        -- can actually initiate a duck under a lintel.
+        if not duck then
+            return Vector(math.min(mn.x,a.x),math.min(mn.y,a.y),math.min(mn.z,a.z)),
+                Vector(math.max(mx.x,b.x),math.max(mx.y,b.y),math.max(mx.z,b.z))
+        end
+    end
+    return mn,mx
 end
 -- V20: shrink (units per side) is only used by the movement look-ahead; the
 -- engine slides along frames, so a hull touching a door jamb is not a dead end.
@@ -34,6 +46,14 @@ function passage(p,a,b,duck,target,shrink)
         mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p,target)})
 end
 function blocked(tr) return tr.Hit or tr.StartSolid or tr.AllSolid end
+-- Full-height local movement probe. A clear raised step trace alone is not
+-- enough for a tall pill: its feet and head must fit at the proposed point.
+function fullHullRoom(p,q,duck,target)
+    local mn,mx=hullFor(p,duck)
+    local at=q+Vector(0,0,1)
+    return not blocked(util.TraceHull({start=at,endpos=at,mins=mn,maxs=mx,
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p,target)}))
+end
 -- Probe stairs as a sequence of engine-sized steps, not a diagonal hull through
 -- the risers. Use the actual standing/crouch hull and preserve overhead clearance.
 function stepWay(p, dest, duck, target)
