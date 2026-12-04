@@ -115,7 +115,7 @@ function linkedButton(p,d,now)
     return nearbyGateButton(p,d,now)
 end
 function canRam(p,s,e,now)
-    if not IsValid(e) or doorLocked(e) or doorMoving(e) or cvnum("hs2_door_bust",1)==0 or not doorRush:GetBool() or p:GetMoveType()~=MOVETYPE_WALK then return false end
+    if not IsValid(e) or doorOpen(e) or doorLocked(e) or doorMoving(e) or cvnum("hs2_door_bust",1)==0 or not doorRush:GetBool() or p:GetMoveType()~=MOVETYPE_WALK then return false end
     local cls=e:GetClass()
     if cls~="prop_door_rotating" and cls~="func_door_rotating" then return false end
     if HS2_InAnyPill and HS2_InAnyPill(p) and cvnum("hs2_pill_door_bust",1)==0 then return false end
@@ -235,7 +235,7 @@ function beginDoor(p,s,e,dir,hit,now)
     -- Preserve the main route: doorway movement is temporary steering, not a new destination.
     s.doorPlan.route=s.path; s.doorPlan.routeIndex=s.pathIndex
     s.doorPlan.routeGoal=s.pathGoal
-    if doorOpen(e) and not brushGate(e) then s.doorPlan.phase="cross" end
+    if doorOpen(e) then s.doorPlan.phase="cross" end
 end
 function doorRouteMove(p,s,d,goal,now)
     local pos=p:GetPos()
@@ -279,7 +279,7 @@ function updateDoor(p,s,now)
         return crossDoor(p,s,d,now)
     end
     if tryDoorExit(p,s,d,now) then return true end
-    if doorOpen(e) and not brushGate(e) then
+    if doorOpen(e) then
         d.phase="cross"
         return crossDoor(p,s,d,now)
     end
@@ -287,7 +287,7 @@ function updateDoor(p,s,now)
     local ea=e:GetAngles()
     if (d.lastDoorPos and ep:DistToSqr(d.lastDoorPos)>1) or (d.lastDoorAng and math.abs(math.AngleDifference(ea.y,d.lastDoorAng.y))>1) then d.movingUntil=now+0.65; d.motionAt=now end
     d.lastDoorPos=ep; d.lastDoorAng=ea
-    if e.HS2_BustLock or (d.movingUntil or 0)>now or (doorMoving(e) and now-(d.motionAt or d.started)<2.0) then doorWait(s,"opening"); return true end
+    if e.HS2_BustLock or (d.movingUntil or 0)>now or doorMoving(e) then doorWait(s,"opening"); return true end
     local useWait=e.stealthopen and 5 or (brushGate(e) and 1.1 or 2.8)
     if d.usedAt and now-d.usedAt<useWait then doorWait(s,"waiting for use"); return true end
     -- A pressed button may have unlocked the gate; try it normally before repeating I/O.
@@ -391,8 +391,15 @@ function doorInput(p,s,cmd,now)
     local target=s.useTarget
     if target==d.ent and nearTask(p) then d.nextUse=now+0.5; return end
     if d.aimTarget~=target then d.aimTarget=target; d.nextUse=now+0.04; return end
-    if target==d.ent and doorOpen(target) and not brushGate(target) then d.phase="cross"; s.doorAim=nil; s.useTarget=nil; return end
-    if p:GetUseEntity()==target and (target~=d.ent or not doorLocked(target)) and (not doorMoving(d.ent) or now-(d.motionAt or d.started)>=2) and (d.movingUntil or 0)<=now then
+    -- Recheck the actual gate, not only the aimed entity. A linked button
+    -- can close an already open door just as easily as direct +use.
+    if doorOpen(d.ent) then
+        d.phase="cross"; s.doorAim=nil; s.useTarget=nil; s.nextThink=0; return
+    end
+    if doorMoving(d.ent) or (d.movingUntil or 0)>now then
+        d.nextUse=now+0.2; return
+    end
+    if p:GetUseEntity()==target and (target~=d.ent or not doorLocked(target)) then
         cmd:AddKey(IN_USE); d.usedAt=now; d.usedTarget=target; d.nextUse=now+0.5; d.attempt=0
         s.doorUsedAt=now; s.doorDetail="E sent: "..target:GetClass().." #"..target:MapCreationID()
         if target~=d.ent then
@@ -453,7 +460,7 @@ function fastDoorCross(p,s,now)
         return
     end
     if tryDoorExit(p,s,d,now) then return end
-    if not IsValid(door) or (doorOpen(door) and not brushGate(door)) then
+    if not IsValid(door) or doorOpen(door) then
         d.phase="cross"; crossDoor(p,s,d,now)
     end
 end

@@ -218,6 +218,21 @@ function navigateLocal(p,s,now)
     local pos=p:GetPos()
     if steerPortal(p,s,now) then return end
     if followLocalPatch(p,s,now,false) then return end
+    -- Try a supported descent before relocating the NAV point, attempting
+    -- a drop, crouching under a false obstruction or starting recovery.
+    local stairTarget=s.attack and s.enemy or nil
+    if s.way.z<pos.z-5 and not s.doorPlan and not nearNarrowPortal(p,s) then
+        local q=stairWalkTarget(p,s.way,false,stairTarget)
+        local duck=false
+        if not q and canDuck(p) then q=stairWalkTarget(p,s.way,true,stairTarget); duck=q~=nil end
+        if q then
+            s.steer=q; s.duck=duck; s.duckUntil=duck and now+0.5 or 0
+            s.stop=false; s.sprint=false; s.stairUntil=now+0.6
+            s.detour=nil; s.detourUntil=0; s.door=nil; s.moveIntent=now+1
+            s.waypointDetail="walk down stairs"; s.waypointDetailUntil=now+1
+            return
+        end
+    end
     if repairActiveWaypoint(p,s,now) then
         if s.way and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
         if s.way and tryLocalRepath(p,s,now) then return end
@@ -276,7 +291,10 @@ function navigateLocal(p,s,now)
         end
         crouchNav=navAttr(s.steerNavArea,crouchFlag)
     end
-    local stairs=math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
+    local stairs=navAttr(s.currentArea,NAV_MESH_STAIRS or 4096) or math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
+    if stairs and p:OnGround() and stepWay(p,look,false,target) then
+        s.door=nil; s.sprint=false; s.stairUntil=now+0.6; s.duckUntil=0; return
+    end
     local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not freeSpot(p,pos)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then
         local dt=passage(p,pos,look,true,target)

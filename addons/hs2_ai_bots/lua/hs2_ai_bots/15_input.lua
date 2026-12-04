@@ -225,7 +225,7 @@ function inputTick(p,cmd)
     if sprint then cmd:AddKey(IN_SPEED) end
     local tightMove=not hop and not drop and not s.doorPlan and s.path and s.pathIndex
         and s.way==s.path[s.pathIndex] and (not s.steer or s.steer==s.way) and s.path.tight and s.path.tight[s.pathIndex]
-    if delta:Length2D()>((hop or drop or tightMove or doorway or activePatch) and 5 or 10) then
+    if delta:Length2D()>((hop or drop or tightMove or doorway or activePatch or (s.stairUntil or 0)>now) and 5 or 10) then
         local speed=HS2_MoveTargetSpeed and HS2_MoveTargetSpeed(p,sprint,duck) or (sprint and p:GetRunSpeed() or p:GetWalkSpeed())
         speed=math.max(0,speed)
         -- HS2 drains stamina even without Shift above its configured velocity threshold.

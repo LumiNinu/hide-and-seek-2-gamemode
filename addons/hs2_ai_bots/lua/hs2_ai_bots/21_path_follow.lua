@@ -66,7 +66,7 @@ function waypointBodyContains(p,from,q,radius)
     local bottom,top=waypointBodyHeight(p)
     local dz=q.z-from.z
     return dz>=bottom and dz<=top
-        and inWaypointCircle(from,q,math.min(radius or normalWaypointRadius(),waypointBodyRadius(p)))
+        and inWaypointCircle(from,q,radius or normalWaypointRadius())
 end
 
 -- Full-height credit is intentionally limited to a point on our own NAV
@@ -105,7 +105,7 @@ local function probeBodyVolume(p,from,q)
         -- Only credit the actual prop containing the endpoint, not an
         -- unrelated obstacle between the bot and the waypoint.
         if prop and blocked(at) and at.Entity==ent then
-            if same then return true end
+            if same or math.abs(q.z-from.z)<=p:GetStepSize()+3 then return true end
             if q.z>from.z+p:GetStepSize() then
                 local upper=ray(q+Vector(0,0,10),q-Vector(0,0,10))
                 return upper.Hit and not upper.StartSolid and upper.Entity==ent and upper.HitNormal.z>=0.65
@@ -146,8 +146,7 @@ end
 
 local function wallEdgeArrival(p,from,q,ray)
     if not p:OnGround() or ray.StartSolid or ray.AllSolid or isDoor(ray.Entity) or not ray.HitWorld then return false end
-    local body=waypointBodyRadius(p)
-    if not inWaypointCircle(from,q,body) then return false end
+    if not inWaypointCircle(from,q,normalWaypointRadius()) then return false end
     local a,b=standingNavArea(from),standingNavArea(q)
     if not navValid(a) or not navValid(b) or a:GetID()~=b:GetID() then return false end
     if math.abs(a:GetClosestPointOnArea(q).z-q.z)>p:GetStepSize()+3 then return false end
@@ -163,7 +162,6 @@ local function contactArrival(p,from,q,radius,ray,height)
     if not p:OnGround() or from:DistToSqr(p:GetPos())>4^2 then return false end
     if not ray.Hit or isDoor(ray.Entity) or math.abs(q.z-from.z)>math.Clamp(p:GetStepSize()+3,12,24) then return false end
     if not inWaypointCircle(from,q,radius) then return false end
-    local body=waypointBodyRadius(p)
     local f=filter(p)
     local a,b=standingNavArea(from),standingNavArea(q)
     local same=navValid(a) and navValid(b) and a:GetID()==b:GetID()
@@ -171,7 +169,7 @@ local function contactArrival(p,from,q,radius,ray,height)
     local prop=IsValid(ent) and waypointProps[ent:GetClass()]
     -- Brush/static geometry is ambiguous: allow only a very near endpoint
     -- on the very same NAV area, never a point on another side of a wall.
-    if not prop and not (ray.HitWorld and same and inWaypointCircle(from,q,body)) then return false end
+    if not prop and not (ray.HitWorld and same and not ray.StartSolid and not ray.AllSolid and (ray.HitPos-(q+height)):Length2D()<=6) then return false end
     local at=q+height
     local hit=util.TraceHull({start=at,endpos=at,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),
         mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
@@ -179,8 +177,9 @@ local function contactArrival(p,from,q,radius,ray,height)
     if prop then
         if hit.Entity~=ent then return false end
     elseif not hit.HitWorld then return false end
-    local contact=ray.StartSolid and from+height or ray.HitPos
-    if (contact-from):Length2D()>body+6 then return false end
+    -- The circle, not the bot hull radius, defines ordinary arrival. A ray
+    -- that first hits the endpoint's own prop is enough; another obstacle is not.
+    if ray.StartSolid or ray.AllSolid then return false end
     -- A final patrol may only credit contact within its own NAV surface;
     -- intermediate nodes additionally require a physically clear next leg.
     return true,same
@@ -201,6 +200,10 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
         return not blocked(passage(p,from,q,false)) or (canDuck(p) and not blocked(passage(p,from,q,true)))
     end
 
+    -- On stairs a same-circle point can be below the bot's trailing hull.
+    -- Require continuous walkable steps, not an arbitrary lower storey.
+    if from:DistToSqr(p:GetPos())<=4^2 and dz< -5 and p:OnGround()
+        and stepWay(p,q,p:Crouching()) then return true end
     local _,maxs=hullFor(p,p:Crouching())
     local sample={mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)}
     local support
@@ -248,7 +251,7 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     if math.abs(dz)<=tolerance and wallEdgeArrival(p,from,q,ray) then return true end
     if allowProp and math.abs(dz)<=tolerance then
         local contact,same=contactArrival(p,from,q,radius,ray,Vector(0,0,math.min(24,maxs.z*0.5)))
-        if contact and same then return true end
+        if contact and (same or (IsValid(ray.Entity) and waypointProps[ray.Entity:GetClass()])) then return true end
     end
     -- A table can obscure its own centre. Accept only the same verified prop,
     -- never a different prop, world wall or door, and never during combat.

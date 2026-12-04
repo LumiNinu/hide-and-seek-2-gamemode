@@ -48,7 +48,7 @@ function stepWay(p, dest, duck, target)
     local function trace(a,b)
         return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     end
-    local n=math.Clamp(math.ceil(len/18),1,9)
+    local n=math.Clamp(math.ceil(len/12),1,13)
     local at=pos+Vector(0,0,1)
     for i=1,n do
         local q=pos+delta*(i/n); q.z=at.z
@@ -67,7 +67,39 @@ function stepWay(p, dest, duck, target)
         if nextPos.z-at.z>step+1 or at.z-nextPos.z>step+3 or blocked(trace(nextPos,nextPos)) then return false end
         at=nextPos
     end
-    return math.abs(at.z-dest.z)<=step+5
+    if math.abs(at.z-dest.z)<=step+5 then return true end
+    -- A wide player hull straddles the previous tread on descent. Its bottom
+    -- can remain above the NAV height until the trailing edge clears the riser.
+    -- Confirm the centre floor separately, but never accept an unsupported gap.
+    if dest.z<pos.z and at.z>=dest.z and at.z-dest.z<=2*step+4 then
+        local floor=util.TraceLine({start=at+Vector(0,0,2),endpos=at-Vector(0,0,2*step+6),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
+            and not isDoor(floor.Entity) and math.abs(floor.HitPos.z-dest.z)<=step
+    end
+    return false
+end
+
+-- Descend stairs by following supported horizontal steps rather than aiming
+-- a lifted hull diagonally through stair risers. Short lookahead, no jumps.
+function stairWalkTarget(p,dest,duck,target)
+    if not p:OnGround() or not dest then return nil end
+    local pos=p:GetPos(); local delta=dest-pos; delta.z=0
+    local len=delta:Length2D()
+    if len<12 or dest.z>=pos.z-5 then return nil end
+    local step=math.Clamp(p:GetStepSize(),0,48)
+    if step<4 then return nil end
+    local dir=delta:GetNormalized()
+    local f=filter(p,target)
+    for _,distance in ipairs({math.min(len,64),math.min(len,36)}) do
+        local q=pos+dir*distance
+        local floor=util.TraceLine({start=q+Vector(0,0,step+3),endpos=q-Vector(0,0,math.min(96,step*4+4)),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        if floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65 and not isDoor(floor.Entity)
+            and floor.HitPos.z<pos.z-2 and stepWay(p,floor.HitPos,duck,target) then
+            return floor.HitPos
+        end
+    end
 end
 -- Check intentional short descent: horizontal head/body clearance at takeoff,
 -- then a swept landing with the real hull. Never leap into an unknown void.
@@ -104,7 +136,7 @@ end
 function clearWay(p, dest, target, duck)
     local start = p:GetPos()
     if start:DistToSqr(dest)>320*320 then return false end
-    if math.abs(dest.z-start.z)>40 then return dropWay(p,dest,duck,target) or stepWay(p,dest,duck,target) end
+    if math.abs(dest.z-start.z)>40 then return stepWay(p,dest,duck,target) or dropWay(p,dest,duck,target) end
     local tr=passage(p,start,dest,duck,target)
     if blocked(tr) then return not isDoor(tr.Entity) and (stepWay(p,dest,duck,target) or dropWay(p,dest,duck,target)) end
     local delta=dest-start

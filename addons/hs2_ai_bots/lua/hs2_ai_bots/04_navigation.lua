@@ -60,6 +60,7 @@ function portalHullHalf(p,axis,duck)
 end
 function appendAligned(p,path,a,b,stepSize)
     if not doorAlign:GetBool() or not navValid(a) or not navValid(b) then return false end
+    if navAttr(a,NAV_MESH_STAIRS or 4096) or navAttr(b,NAV_MESH_STAIRS or 4096) then return false end
     if math.abs(navHeight(a,b))>stepSize then return false end
     local mid,dir,width=portalSpan(a,b)
     if not mid or width<16 then return false end
@@ -235,6 +236,9 @@ function repairActiveWaypoint(p,s,now)
     if final and (not movable or s.task or s.ritualGoal or s.attack or IsValid(s.enemy) and p:Team()==TEAM_HS_KILLER) then return false end
     if onPath and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])) then return false end
     local pos=p:GetPos()
+    -- Do not relocate a registered circle or a supported descending stair node.
+    if inWaypointCircle(pos,q,normalWaypointRadius()) and waypointBodyArrived(p,s,q,normalWaypointRadius(),now) then return false end
+    if q.z<pos.z-5 and (q-pos):Length2D()<=150 and stepWay(p,q,p:Crouching()) then return false end
     if (q-pos):Length2D()>180 or math.abs(q.z-pos.z)>navRise(p)+24 then return false end
     local cache=s.pointPlacement
     if cache and cache.path==path and cache.i==i and cache.q==q and now<cache.untilTime then

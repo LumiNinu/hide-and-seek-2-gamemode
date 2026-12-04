@@ -368,6 +368,57 @@ function abilityMoveInput(p,s,cmd,now)
     return true
 end
 
+-- A deployable solid must leave a route around its predicted footprint.
+-- Bendy's native animation event creates the prop 60 units in front of
+-- the puppet. Do not change the native ability or spawn/remove props here.
+local function safeCutoutPlacement(p,s,pill)
+    if s.doorPlan or nearNarrowPortal(p,s) or s.hop or s.drop or s.unstuck
+        or (s.stairUntil or 0)>CurTime() then return false end
+    local puppet=pill:GetPuppet()
+    if not IsValid(puppet) or not p:OnGround() then return false end
+    local area=s.currentArea
+    if not navValid(area) or navAttr(area,NAV_MESH_STAIRS or 4096)
+        or math.min(area:GetSizeX(),area:GetSizeY())<120 then return false end
+    local pos=p:GetPos()
+    local forward=puppet:GetForward(); forward.z=0
+    if forward:Length2D()<0.5 then return false end
+    forward:Normalize()
+    local at=puppet:GetPos()+puppet:GetForward()*60
+    if (at-pos):Length2D()>100 then return false end
+    local mn,mx=hullFor(p,false)
+    local half=math.max(math.abs(mn.x),math.abs(mx.x),math.abs(mn.y),math.abs(mx.y))
+    -- Render bounds are conservative; if the model is missing use a safe
+    -- margin. No assumed collision-free doorway based solely on NAV width.
+    local cardHalf=36
+    if util.GetModelBounds then
+        local lo,hi=util.GetModelBounds("models/Gentoi/anologhorror/Cardboard_redrawn.mdl")
+        if isvector(lo) and isvector(hi) then
+            cardHalf=math.max(cardHalf,math.abs(lo.x),math.abs(lo.y),math.abs(hi.x),math.abs(hi.y))
+        end
+    end
+    local side=Vector(-forward.y,forward.x,0)
+    local width=cardHalf+half+16
+    if width>120 then return false end
+    local f=filter(p)
+    local floor=groundPoint(p,at)
+    if not floor or math.abs(floor.z-pos.z)>p:GetStepSize() then return false end
+    -- Reject nearby door leaves/frames and cramped rooms. Check both legs
+    -- of each bypass with the real standing hull and supported floor.
+    for _,sign in ipairs({-1,1}) do
+        local near=groundPoint(p,pos+side*width*sign)
+        local far=groundPoint(p,floor+side*width*sign+forward*(cardHalf+half+16))
+        if not near or not far or not doorSegment(p,pos,near,false)
+            or not doorSegment(p,near,far,false) then return false end
+    end
+    -- The placement itself must have clearance; do not spawn in a door,
+    -- wall, another prop or another player.
+    local lift=Vector(0,0,3)
+    local tr=util.TraceHull({start=floor+lift,endpos=floor+lift,
+        mins=Vector(-cardHalf,-cardHalf,0),maxs=Vector(cardHalf,cardHalf,math.max(64,mx.z)),
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    return not blocked(tr)
+end
+
 function killerSkills(p,s,enemy,d,now)
     local id=p:GetNWString("HS2_CharID","")
     local visible=d and playing(enemy,TEAM_HS_SURVIVOR) and sight(p,enemy)
@@ -545,7 +596,8 @@ function killerSkills(p,s,enemy,d,now)
             end
         elseif quiet and p:OnGround() and pill:GetNWInt("Ability2_cooldown",0)<=now
             and istable(pill.InkTable_cardboard) and separatedFrom(pill.InkTable_cardboard,pos,260)
-            and can("Bendy cutout") and (not HS2_BendyCanPlace or HS2_BendyCanPlace(pill)) then
+            and can("Bendy cutout") and (not HS2_BendyCanPlace or HS2_BendyCanPlace(pill))
+            and safeCutoutPlacement(p,s,pill) then
             if confirmed("Bendy cutout",KEY_2,14,nil,"PlayerButtonDown",function() return pill:GetNWInt("Ability2_cooldown",0) end) then
                 -- The actual cutout is deployed by the animation event;
                 -- its cooldown confirms that placement started, not spawned.
