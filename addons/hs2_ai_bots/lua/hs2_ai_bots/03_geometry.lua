@@ -48,7 +48,8 @@ function stepWay(p, dest, duck, target)
     local function trace(a,b)
         return util.TraceHull({start=a,endpos=b,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
     end
-    local n=math.Clamp(math.ceil(len/12),1,13)
+    local descending=dest.z<pos.z-5
+    local n=math.Clamp(math.ceil(len/(descending and 12 or 18)),1,descending and 13 or 9)
     local at=pos+Vector(0,0,1)
     for i=1,n do
         local q=pos+delta*(i/n); q.z=at.z

@@ -144,9 +144,9 @@ function waypointBodyArrived(p,s,q,radius,now)
     return ok
 end
 
-local function wallEdgeArrival(p,from,q,ray)
+local function wallEdgeArrival(p,from,q,ray,radius)
     if not p:OnGround() or ray.StartSolid or ray.AllSolid or isDoor(ray.Entity) or not ray.HitWorld then return false end
-    if not inWaypointCircle(from,q,normalWaypointRadius()) then return false end
+    if not inWaypointCircle(from,q,radius) then return false end
     local a,b=standingNavArea(from),standingNavArea(q)
     if not navValid(a) or not navValid(b) or a:GetID()~=b:GetID() then return false end
     if math.abs(a:GetClosestPointOnArea(q).z-q.z)>p:GetStepSize()+3 then return false end
@@ -248,7 +248,7 @@ local function arrivalAt(p,from,q,radius,strict,allowProp)
     end
     local ray=util.TraceLine(sample)
     if not blocked(ray) then return true end
-    if math.abs(dz)<=tolerance and wallEdgeArrival(p,from,q,ray) then return true end
+    if math.abs(dz)<=tolerance and wallEdgeArrival(p,from,q,ray,radius) then return true end
     if allowProp and math.abs(dz)<=tolerance then
         local contact,same=contactArrival(p,from,q,radius,ray,Vector(0,0,math.min(24,maxs.z*0.5)))
         if contact and (same or (IsValid(ray.Entity) and waypointProps[ray.Entity:GetClass()])) then return true end
