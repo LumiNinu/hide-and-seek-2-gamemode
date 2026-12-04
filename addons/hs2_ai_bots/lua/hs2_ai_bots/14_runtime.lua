@@ -93,7 +93,7 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
                     end
                 end
             elseif not active() or not p:Alive() then reset(p)
-            elseif states[p] then states[p].unstuck=nil; states[p].stuckAt=nil; states[p].stuckPos=nil; clearDoorPlan(states[p]) end
+            elseif states[p] then states[p].unstuck=nil; states[p].stuckAt=nil; states[p].stuckPos=nil; states[p].walkWatch=nil; clearDoorPlan(states[p]) end
         end
         if SysTime()>=deadline then break end
     end

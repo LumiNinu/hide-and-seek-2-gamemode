@@ -143,7 +143,43 @@ local function recoveryChoice(p,s,u,now)
     end
     return nil,nil,nil,stage
 end
+-- Sample progress at decision frequency, not per command. A bot can have
+-- plenty of velocity while oscillating against the same obstacle. Keep a
+-- small time window around a stable route target; clear it on real progress.
+local function resetWalkWatch(s)
+    s.walkWatch=nil
+end
+local function walkLoop(p,s,now,goal,protected)
+    if not goal or protected or s.attack or s.stop or not p:OnGround() then
+        resetWalkWatch(s); return false
+    end
+    local pos=p:GetPos()
+    local distance=pos:Distance(goal)
+    local w=s.walkWatch
+    if not w or goal:DistToSqr(w.goal)>64^2 or now-w.lastAt>0.9
+        or math.abs(pos.z-w.origin.z)>math.max(24,p:GetStepSize()+4)
+        or distance<w.initialDistance-32 or pos:DistToSqr(w.origin)>70^2 then
+        s.walkWatch={goal=goal,origin=pos,last=pos,lastAt=now,started=now,
+            initialDistance=distance,travel=0}
+        return false
+    end
+    if now-w.lastAt<0.25 then return false end
+    local moved=(pos-w.last):Length2D()
+    if moved>180 then resetWalkWatch(s); return false end
+    w.travel=w.travel+moved; w.last=pos; w.lastAt=now
+    local elapsed=now-w.started
+    -- Several actual steps with little displacement or route progress
+    -- indicate oscillation, not an intentional standstill.
+    if elapsed>=3.5 and w.travel>=120 and (pos-w.origin):Length2D()<42
+        and distance>=w.initialDistance-24 then
+        resetWalkWatch(s); return true
+    end
+    if elapsed>=5 then resetWalkWatch(s) end
+    return false
+end
+
 function finishRecovery(p,s,now)
+    resetWalkWatch(s)
     s.unstuck=nil; s.stuckPos=p:GetPos(); s.stuckAt=now; s.moveIntent=nil
     s.way=nil; s.steer=nil; s.path=nil; s.pathGoal=nil; s.repathAt=0
     s.detour=nil; s.detourUntil=nil; s.radialScan=nil; s.radialDir=nil
@@ -152,11 +188,13 @@ end
 function updateRecovery(p,s,now)
     if s.team~=p:Team() or s.round~=HS2.RoundStartTime then return false end
     if not recoveryAllowed(p) or s.ambush or s.juke or s.climb or s.hop or s.drop or s.resting or s.taskAt or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now then
+        resetWalkWatch(s)
         s.unstuck=nil; s.stuckAt=nil; s.stuckPos=nil; return false
     end
     local pos=p:GetPos()
     local u=s.unstuck
     if s.doorPlan then
+        resetWalkWatch(s)
         local d=s.doorPlan
         -- Intentional waits (moving door, one +use, route budget) are not stuck,
         -- but a plan cannot hide a bot that is pushing into a stationary leaf.
@@ -184,28 +222,47 @@ function updateRecovery(p,s,now)
     if not u then
         local goal=s.steer or s.way
         local wants=(s.moveIntent or 0)>now or (goal and ((goal-pos):Length2D()>10 or s.stop))
-        if not p:OnGround() then s.stuckPos=nil; s.stuckAt=nil; return false end
+        if not p:OnGround() then resetWalkWatch(s); s.stuckPos=nil; s.stuckAt=nil; return false end
         if not wants and s.path and s.path[s.pathIndex or 1] then
             local q=s.path[s.pathIndex or 1]
             wants=s.way~=nil and not navReached(p,q,pointRadius(s.path,s.pathIndex or 1))
         end
         if (s.doorAim and IsValid(s.door)) or (IsValid(s.door) and doorMoving(s.door)) or (s.attack and not s.stop and IsValid(s.enemy) and s.inputSightTarget==s.enemy and s.inputSightResult and s.inputSeenPos and (s.inputSeenPos-pos):Length2D()<=combatContact(p,s.enemy)) or not wants then
-            s.stuckAt=nil; s.stuckPos=nil; return false
+            resetWalkWatch(s); s.stuckAt=nil; s.stuckPos=nil; return false
         end
-        if not s.stuckPos or pos:DistToSqr(s.stuckPos)>16^2 then s.stuckPos=pos; s.stuckAt=now; return false end
-        local age=now-(s.stuckAt or now)
         local portal=s.portalSteer
         local committed=portal and s.path and s.path.portalPairs and s.path.portalPairs[s.pathIndex or 1]==portal.pair and now<portal.untilTime
-        if age<(committed and 0.9 or 0.45) then return false end
+        local stairs=(s.stairUntil or 0)>now or navAttr(s.currentArea,NAV_MESH_STAIRS or 4096)
+        local protected=committed or stairs or s.localPathPatch~=nil
+        local looping=walkLoop(p,s,now,s.way or goal,protected)
+        -- Measure true displacement in 3D so walking down a stair is
+        -- progress even when the horizontal speed drops temporarily.
+        local tolerance=stairs and 8 or 12
+        if not s.stuckPos or pos:DistToSqr(s.stuckPos)>tolerance^2 then
+            s.stuckPos=pos; s.stuckAt=now
+            if not looping then return false end
+        end
+        local age=now-(s.stuckAt or now)
+        local speed=p:GetVelocity():Length2D()
+        local delay=protected and 1.35 or 0.8
+        -- Do not interrupt a slow but moving bot on a tight approach.
+        if not looping and (age<delay or (speed>=25 and not s.stop and age<delay+0.65)) then return false end
         if committed then s.portalSteer=nil end
+        if looping then
+            s.waypointDetail="route oscillation"; s.waypointDetailUntil=now+3
+            if tryLocalRepath(p,s,now) then s.stuckPos=nil; s.stuckAt=nil; return true end
+            age=math.max(age,1.0)
+        end
         -- Recovery runs before the normal brain. Give a low obstruction a
         -- checked hop here as well, otherwise repeated recovery suppresses jumping.
-        if goal and not s.doorPlan and (beginHop(p,s,s.way or goal,now) or beginClimb(p,s,s.way or goal,now)) then
+        if goal and not looping and not stairs and not s.doorPlan and (beginHop(p,s,s.way or goal,now) or beginClimb(p,s,s.way or goal,now)) then
             s.stuckPos=nil; s.stuckAt=nil
             return true
         end
         u=newRecovery(p,s,now,goal,age)
         s.unstuck=u
+        resetWalkWatch(s)
+        if looping then s.lastUnstuck="route oscillation" end
     end
     local moved=(pos-u.origin):Length2D()
     if moved>=64 or (u.goal and (pos-u.goal):Length2D()<=14 and moved>=28) then

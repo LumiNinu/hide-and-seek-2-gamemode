@@ -520,6 +520,29 @@ function followPath(p,s,now)
         end
         local pair=path.portalPairs and path.portalPairs[index]
         if strict=="post" and pair and (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+3 then arrived=false end
+        -- A NAV area is a region, not a dot. When the feet have already
+        -- entered this node's real area and circle, accept an ordinary
+        -- intermediate point if the next leg is reachable. This does not
+        -- credit a final target, a door alignment or a jump landing.
+        local nextQ=path[index+1]
+        local area=path.areas and path.areas[index]
+        if not arrived and not strict and nextQ and navValid(area) and p:OnGround()
+            and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1])
+            and inWaypointCircle(pos,q,radius) and math.abs(q.z-pos.z)<=p:GetStepSize()+3
+            and now>=(s.areaArrivalAt or 0) then
+            s.areaArrivalAt=now+0.18
+            local here=standingNavArea(pos)
+            if navValid(here) and here:GetID()==area:GetID() then
+                local nearestPoint=area:GetClosestPointOnArea(pos)
+                if (nearestPoint-pos):Length2D()<=4 and math.abs(nearestPoint.z-pos.z)<=p:GetStepSize()+3 then
+                    local clear,crouch=safeNext(nextQ)
+                    if clear then
+                        arrived=true; duck=crouch
+                        s.waypointDetail="NAV area -> next"; s.waypointDetailUntil=now+2
+                    end
+                end
+            end
+        end
         if not arrived and not strict and waypointBodyArrived(p,s,q,radius,now) then
             -- Do not skip a necessary climb or portal: a reachable next
             -- segment must exist, or this must be the final patrol goal.
