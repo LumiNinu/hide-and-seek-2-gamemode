@@ -545,7 +545,15 @@ function steerPortal(p,s,now)
             if pair.from and pair.to and (pos-pair.mid):Length2D()<100 then
                 local mode=hullEdgeProbe(newHullSearch(p,now),pair.from,pair.to)
                 local tr=doorHullTrace(p,pos,path[i],p:Crouching())
-                if mode=="blocked" or (failure and failure.count>=2 and not isDoor(tr.Entity)) then
+                local across=pair.pre and pair.post and doorHullTrace(p,pair.pre,pair.post,p:Crouching())
+                -- A physical door in the lane must get its own controller
+                -- before a portal failure can blacklist the edge.
+                if across and isDoor(across.Entity) and not (s.badDoors and (s.badDoors[across.Entity] or 0)>now)
+                    and (doorSegmentMode(p,pos,pair.pre) or usePoint(p,across.Entity,nil,0)) then
+                    beginDoor(p,s,across.Entity,pair.dir,across.HitPos,now,pair)
+                    updateDoor(p,s,now); return true
+                end
+                if not isDoor(tr.Entity) and not (across and isDoor(across.Entity)) and (mode=="blocked" or failure and failure.count>=2) then
                     local id=pair.from:GetID()..":"..pair.to:GetID()
                     s.badEdges=s.badEdges or {}; s.badEdges[id]=now+4
                     failRoute(p,s,now); s.portalFailure=nil; s.stop=true; s.nextThink=0

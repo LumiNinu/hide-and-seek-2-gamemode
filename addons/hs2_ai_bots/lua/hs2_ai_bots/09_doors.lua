@@ -77,6 +77,15 @@ function doorLocked(e)
     local v=e:GetInternalVariable("m_bLocked")
     return e.HS2_BustLock or v==true or v==1
 end
+-- Direct use/touch are separate from linked map buttons. Spawnflags
+-- are advisory here: HS2 can implement its own PlayerUse behavior.
+function doorDirectMode(e)
+    if not IsValid(e) or doorLocked(e) then return "locked" end
+    local c=e:GetClass()
+    if c=="prop_door_rotating" then return "use" end
+    if (c=="func_door" or c=="func_door_rotating") and e:HasSpawnFlags(1024) and not e:HasSpawnFlags(256) then return "touch" end
+    return "use"
+end
 function usePoint(p,e,hit,attempt)
     if not IsValid(e) then return end
     local eye=p:EyePos()
@@ -207,10 +216,16 @@ local function doorPortal(s,hit,dir)
     end
 end
 
-function beginDoor(p,s,e,dir,hit,now)
+function beginDoor(p,s,e,dir,hit,now,knownPair)
     local pos=p:GetPos()
     local before,after,axis,pair=doorPortal(s,hit,dir)
+    if knownPair then
+        pair=knownPair; before=pair.pre; after=pair.post; axis=pair.dir
+    end
     dir=axis or dir
+    -- Door controller owns this maneuver until the hull clears the threshold.
+    s.portalSteer=nil; s.portalFailure=nil; s.localPathPatch=nil
+    s.detour=nil; s.detourUntil=0; s.pointReject=nil; s.steer=nil
     local dist=math.Clamp(pos:Distance(hit)+110,120,240)
     local cross=groundPoint(p,pos+dir*dist) or pos+dir*dist
     local f=filter(p); f[#f+1]=e
@@ -230,7 +245,7 @@ function beginDoor(p,s,e,dir,hit,now)
     if after and (after-plane):Dot(dir)>=clearance then thresholdExit=after end
     if thresholdExit and (thresholdExit-pos):Dot(dir)>8 then cross=thresholdExit end
     s.doorPlan={ent=e,entry=pos,cross=cross,originalCross=cross,thresholdExit=thresholdExit,alignEntry=before,plane=plane,pair=pair,
-        dir=dir,hit=hit,started=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
+        dir=dir,hit=hit,started=now,forwardAt=now,triedButtons={},nextUse=0,attempt=0,phase="approach"}
     s.door=e; s.doorSince=now; s.doorDetail="checking gate/door"
     -- Preserve the main route: doorway movement is temporary steering, not a new destination.
     s.doorPlan.route=s.path; s.doorPlan.routeIndex=s.pathIndex
@@ -292,7 +307,11 @@ function updateDoor(p,s,now)
     if d.usedAt and now-d.usedAt<useWait then doorWait(s,"waiting for use"); return true end
     -- A pressed button may have unlocked the gate; try it normally before repeating I/O.
     if d.usedAt then
-        if d.usedTarget==e then d.directTried=true else d.triedButtons[d.usedTarget]=true; d.directTried=false; d.button=nil end
+        if d.usedTarget==e then
+            d.useCount=(d.useCount or 0)+1
+            d.directTried=d.useCount>=2
+            d.aimTarget=nil
+        else d.triedButtons[d.usedTarget]=true; d.directTried=false; d.button=nil end
         d.usedAt=nil; d.usedTarget=nil; d.path=nil
     end
     if d.phase=="ram_back" or d.phase=="ram_run" then
@@ -306,7 +325,9 @@ function updateDoor(p,s,now)
             doorMove(p,s,d.cross,true); return true
         end
     end
-    if not d.ramTried and not IsValid(d.button) and (d.directTried or pursuitPressure(p,s,now) or p:Team()==TEAM_HS_KILLER) and canRam(p,s,e,now) then
+    -- Open normally first, even for killers. Native ramming remains a
+    -- fallback after a real failed direct interaction, not the default.
+    if not d.ramTried and d.directTried and not IsValid(d.button) and canRam(p,s,e,now) then
         local v=p:GetVelocity(); v.z=0
         local threshold=HS2_KmhToU and HS2_KmhToU(cvnum("hs2_door_bust_kmh",20)) or math.huge
         if v:Dot(d.dir)>=threshold*0.85 then
@@ -330,8 +351,21 @@ function updateDoor(p,s,now)
         elseif brushGate(e) then s.doorDetail="no linked/visible button" end
     end
     local target=IsValid(d.button) and d.button or e
-    if target==e and alignDoorEntry(p,s,d) then return true end
     local point=usePoint(p,target,target==e and d.hit or nil,d.attempt or 0)
+    -- If the handle is already reachable, use it before walking back
+    -- toward a nominal pre-portal point in a corner.
+    if target==e and not d.directTried and doorDirectMode(e)=="touch" and not d.touchTried then
+        d.touchUntil=d.touchUntil or now+1.0
+        if now<d.touchUntil then s.doorPhase="touch door"; doorMove(p,s,d.cross,false); return true end
+        d.touchTried=true
+    end
+    if target==e and d.repositionUse then
+        if d.directGoal and (pos-d.directGoal):Length2D()>12 and doorRouteMove(p,s,d,d.directGoal,now) then
+            s.doorPhase="reposition to door"; return true
+        end
+        d.repositionUse=nil; d.directGoal=nil
+    end
+    if target==e and not point and alignDoorEntry(p,s,d) then return true end
     if target~=e and d.buttonReposition and (not d.buttonGoal or (pos-d.buttonGoal):Length2D()>12) then point=nil end
     if point and (target~=e or (not nearTask(p) and not doorLocked(e) and not d.directTried)) then
         if p:EyePos():DistToSqr(point)<78^2 or p:GetUseEntity()==target then
@@ -391,6 +425,7 @@ function doorInput(p,s,cmd,now)
     local target=s.useTarget
     if target==d.ent and nearTask(p) then d.nextUse=now+0.5; return end
     if d.aimTarget~=target then d.aimTarget=target; d.nextUse=now+0.04; return end
+    if now<(s.doorUseCooldown or 0) then return end
     -- Recheck the actual gate, not only the aimed entity. A linked button
     -- can close an already open door just as easily as direct +use.
     if doorOpen(d.ent) then
@@ -400,7 +435,8 @@ function doorInput(p,s,cmd,now)
         d.nextUse=now+0.2; return
     end
     if p:GetUseEntity()==target and (target~=d.ent or not doorLocked(target)) then
-        cmd:AddKey(IN_USE); d.usedAt=now; d.usedTarget=target; d.nextUse=now+0.5; d.attempt=0
+        cmd:AddKey(IN_USE); d.usedAt=now; d.usedTarget=target; d.nextUse=now+1; d.attempt=0
+        s.doorUseCooldown=now+1
         s.doorUsedAt=now; s.doorDetail="E sent: "..target:GetClass().." #"..target:MapCreationID()
         if target~=d.ent then
             d.buttonReposition=nil; d.buttonAimMoves=0
@@ -421,7 +457,14 @@ function doorInput(p,s,cmd,now)
                     d.triedButtons[target]=true; d.button=nil; d.buttonReposition=nil; d.buttonAimMoves=0
                 end
             else
-                d.directTried=true; d.nextLinkScan=0
+                -- A failed aim is not a failed E press. Try a reachable
+                -- handle position before marking direct use exhausted.
+                d.aimFailures=(d.aimFailures or 0)+1
+                if d.aimFailures<2 then
+                    d.directGoal,d.path=buttonStand(p,target,p:GetPos())
+                    d.directGoalTried=true; d.pathIndex=1; d.pathAt=0
+                    d.repositionUse=d.directGoal~=nil
+                else d.directTried=true; d.nextLinkScan=0 end
             end
             d.attempt=0; d.path=nil; s.doorAim=nil; s.useTarget=nil; s.nextThink=0
         end

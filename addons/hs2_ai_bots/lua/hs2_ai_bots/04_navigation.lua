@@ -162,7 +162,7 @@ function appendAligned(p,path,a,b,stepSize,lane)
     if not pre or not post or (post-pre):Dot(dir)<8 then return false end
     mid.z=(pre.z+post.z)*0.5
     path.tight=path.tight or {}; path.portalPairs=path.portalPairs or {}
-    local pair={mid=mid,dir=dir,side=side,width=width,pre=pre,post=post,from=a,to=b,mode=lane and lane.mode}
+    local pair={mid=mid,dir=dir,side=side,width=width,pre=pre,post=post,from=a,to=b,mode=lane and lane.mode,door=lane and lane.door}
     path[#path+1]=pre; path.tight[#path]="pre"; path.portalPairs[#path]=pair
     if path.areas then path.areas[#path]=a end
     path[#path+1]=post; path.tight[#path]="post"; path.portalPairs[#path]=pair

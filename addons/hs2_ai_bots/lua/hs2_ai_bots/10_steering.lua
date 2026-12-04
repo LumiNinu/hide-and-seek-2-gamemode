@@ -215,11 +215,74 @@ function failRoute(p,s,now)
     s.lmsGoal=nil; s.lmsTry=0; s.lmsNavInfo=nil
     s.way=nil; s.steer=nil; s.sprint=false; s.lastPos=nil; s.localPathPatch=nil; clearDoorPlan(s)
 end
+-- Inspired by G-Bots' proactive obstruction check: look along movement
+-- before waiting for a stuck event. Unlike its door-only trace, keep world
+-- collision enabled so a door behind a wall cannot be selected.
+function probeRouteDoor(p,s,now)
+    if s.doorPlan or s.climb or s.hop or s.drop or s.unstuck or s.juke or not s.way
+        or now<(s.routeDoorAt or 0) then return false end
+    s.routeDoorAt=now+0.30
+    local pos=p:GetPos()
+    local path,i=s.path,s.pathIndex
+    local pair=path and path.portalPairs and path.portalPairs[i or 1]
+    local function take(tr,dir,known)
+        local e=tr.Entity
+        if not isDoor(e) or (s.badDoors and (s.badDoors[e] or 0)>now) then return false end
+        local passed=s.passedDoors and s.passedDoors[e]
+        if doorOpen(e) and passed and passed.untilTime>now and dir:Dot(passed.dir)>0 then return false end
+        -- An open leaf can obstruct a real route but must never receive E.
+        if p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now
+            and not escapeSegmentSafe(pos,pos+dir*56,s.lastSeen) then return false end
+        beginDoor(p,s,e,dir,tr.HitPos,now,known)
+        s.doorDetail=doorOpen(e) and "door probe: open leaf" or "door probe: ahead"
+        updateDoor(p,s,now)
+        return true
+    end
+    -- A pre point may be right beside the bot even while the door blocks
+    -- the post point. Check the actual planned lane across the doorway.
+    if pair and (pos-pair.mid):Length2D()<=115 and math.abs(pos.z-pair.mid.z)<=p:GetStepSize()+8
+        and (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,false)+3 then
+        local dest=pair.post
+        if dest and (dest-pos):Length2D()<=150 and math.abs(dest.z-pos.z)<=p:GetStepSize()+3 then
+            local tr=doorHullTrace(p,pos,dest,p:Crouching())
+            if take(tr,pair.dir,pair) then return true end
+        end
+        -- If the jamb masks the first sweep, the planner's lane can still
+        -- reveal the leaf. Require a clear approach or visible handle.
+        if pair.pre and pair.post then
+            local tr=doorHullTrace(p,pair.pre,pair.post,p:Crouching())
+            if isDoor(tr.Entity) and (doorSegmentMode(p,pos,pair.pre) or usePoint(p,tr.Entity,nil,0))
+                and take(tr,pair.dir,pair) then return true end
+        end
+    end
+    local dest=s.steer or s.way
+    local dir=dest-pos; dir.z=0
+    local len=dir:Length2D()
+    if len<8 or math.abs(dest.z-pos.z)>p:GetStepSize()+8 then return false end
+    dir:Normalize()
+    local q=pos+dir*math.min(len,72); q.z=pos.z
+    local tr=doorHullTrace(p,pos,q,p:Crouching())
+    if not isDoor(tr.Entity) then
+        -- Full-height sweep can touch the jamb before the central ray.
+        -- Retain world collision; only consider a real visible door.
+        local _,mx=hullFor(p,p:Crouching())
+        local h=Vector(0,0,math.min(40,mx.z*0.55))
+        local ray=util.TraceLine({start=pos+h,endpos=q+h,mask=MASK_PLAYERSOLID,
+            collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
+        if isDoor(ray.Entity) and not ray.StartSolid then
+            -- Convert a surface hit back to the approximate hull origin.
+            ray.HitPos=Vector(ray.HitPos.x,ray.HitPos.y,pos.z)-dir*portalHullHalf(p,dir,p:Crouching())
+            tr=ray
+        end
+    end
+    return take(tr,dir,nil)
+end
 function navigateLocal(p,s,now)
     s.duck=false; s.doorAim=nil; s.useTarget=nil; s.stop=false
     if s.climb then return end
     if not s.way then return end
     local pos=p:GetPos()
+    if probeRouteDoor(p,s,now) then return end
     if steerPortal(p,s,now) then return end
     if followLocalPatch(p,s,now,false) then return end
     -- Checked stair movement takes priority over generic prop placement,
@@ -326,24 +389,8 @@ function navigateLocal(p,s,now)
     s.sprint=false
     if isDoor(tr.Entity) then
         local e=tr.Entity
-        if doorOpen(e) and s.path and s.pathIndex then
-            local i=s.pathIndex
-            local last=math.min(#s.path,i+3)
-            if s.path.tight then
-                for j=i,last-1 do
-                    if s.path.tight[j] then last=j; break end
-                end
-            end
-            for j=last,i+1,-1 do
-                local q=s.path[j]
-                local ok,duck=navShortcut(p,q)
-                if ok and (q-pos):Dot(dir)>12 then
-                    s.pathIndex=j; s.way=q; s.steer=nil; s.duck=duck; s.stop=false
-                    if duck then s.duckUntil=now+1.4 end
-                    return
-                end
-            end
-        end
+        -- Open leaf bypass belongs to the door controller, not a
+        -- separate waypoint skip that can jump over a protected portal.
         local passed=s.passedDoors and s.passedDoors[e]
         if doorOpen(e) and passed and passed.untilTime>now and dir:Dot(passed.dir)>0 then
             -- Do not start a second interaction with the same leaf immediately.

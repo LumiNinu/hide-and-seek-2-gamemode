@@ -30,9 +30,18 @@ function openDoorEndpoint(p,d)
     -- Use the original route, rather than a ray pointed into the rotated leaf.
     if path then
         local first=d.routeIndex or 1
-        for i=math.min(#path,first+3),first,-1 do
+        local last=first
+        for i=first,math.min(#path,first+3) do
+            local samePair=d.pair and path.portalPairs and path.portalPairs[i]==d.pair
+            if (path.tight and path.tight[i] and not samePair) or (path.mustLand and path.mustLand[i])
+                or (path.stairs and path.stairs[i]) then break end
+            last=i
+        end
+        for i=last,first,-1 do
             local q=path[i]
-            if q and (q-d.entry):Dot(d.dir)>28 and (q-pos):Length2D()<=210 and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
+            local plane=d.plane or d.hit
+            if q and (not plane or (q-plane):Dot(d.dir)>=portalHullHalf(p,d.dir,false)+4)
+                and (q-d.entry):Dot(d.dir)>28 and (q-pos):Length2D()<=210 and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
                 return q,i
             end
         end
@@ -48,7 +57,9 @@ function planOpenDoor(p,d,now)
     local width=math.Clamp(radius+16,32,64)
     local endpoints={}
     local function add(q,i)
-        if q and (q-pos):Dot(forward)>12 and (q-pos):Length2D()<=240 and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
+        local plane=d.plane or d.hit
+        if q and (not plane or (q-plane):Dot(forward)>=portalHullHalf(p,forward,false)+4)
+            and (q-pos):Dot(forward)>12 and (q-pos):Length2D()<=240 and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
             endpoints[#endpoints+1]={q=q,i=i}
         end
     end
