@@ -454,9 +454,23 @@ function steerPortal(p,s,now)
     if not plan then
         if now<(s.portalProbeAt or 0) then return false end
         s.portalProbeAt=now+0.35
+        -- Test the exact lane selected during route search first.
+        if pair.pre and pair.post then
+            for _,duck in ipairs({false,true}) do
+                if (not duck or canDuck(p)) and doorSegment(p,pair.pre,pair.post,duck) then
+                    if (pos-pair.mid):Dot(pair.dir)>=-portalHullHalf(p,pair.dir,duck) and doorSegment(p,pos,pair.post,duck) then
+                        plan={pair=pair,goal=pair.post,exit=pair.post,duck=duck,cross=true,untilTime=now+2.4}
+                    elseif doorSegment(p,pos,pair.pre,duck) then
+                        plan={pair=pair,goal=pair.pre,exit=pair.post,duck=duck,cross=false,untilTime=now+2.4}
+                    end
+                end
+                if plan then break end
+            end
+        end
         -- Test the real standing and duck hulls, not the model or melee hitbox.
         -- On a closed door these checks fail and normal +use handling takes over.
         for _,duck in ipairs({false,true}) do
+            if plan then break end
             if not duck or canDuck(p) then
                 local depth=math.Clamp(portalHullHalf(p,pair.dir,duck)+18,30,68)
                 local sideRoom=math.Clamp(pair.width*0.5-portalHullHalf(p,pair.side,duck)-3,0,20)
@@ -477,7 +491,21 @@ function steerPortal(p,s,now)
             end
             if plan then break end
         end
-        if not plan then return false end
+        if not plan then
+            -- Recheck the directed edge when a close portal cannot be
+            -- aligned. A confirmed blocked edge is not a jump target.
+            if pair.from and pair.to and (pos-pair.mid):Length2D()<100 then
+                local mode=hullEdgeProbe(newHullSearch(p,now),pair.from,pair.to)
+                if mode=="blocked" then
+                    local id=pair.from:GetID()..":"..pair.to:GetID()
+                    s.badEdges=s.badEdges or {}; s.badEdges[id]=now+4
+                    failRoute(p,s,now); s.stop=true; s.nextThink=0
+                    s.waypointDetail="hull: portal blocked"; s.waypointDetailUntil=now+2
+                    return true
+                end
+            end
+            return false
+        end
         s.portalSteer=plan
     end
     if fastPortalAdvance(p,s,now) then return true end

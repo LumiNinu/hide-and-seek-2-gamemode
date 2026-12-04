@@ -21,6 +21,7 @@ function planEscape(p,s,threat,now)
     local nodes={}; local seen={}; local graph={}; local candidates={}
     local rise,step,duck=navRise(p),p:GetStepSize(),canDuck(p)
     local drop=math.max(step+2,maxDrop:GetFloat()); local f=filter(p)
+    local hullSearch=newHullSearch(p,now)
     local checked=0; local maxLen=1450
     local startDistance=pos:Distance(threat)
     local band=bit.band
@@ -59,14 +60,18 @@ function planEscape(p,s,threat,now)
                             door=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
                             pass=door
                         end
+                        local mode,lane="unknown",nil
+                        if pass then mode,lane=hullEdgeProbe(hullSearch,n.a,a); pass=mode~="blocked" end
+                        if lane and lane.post then q=lane.post end
+                        door=door or mode=="door"
                         if pass and id==sid and (not escapeSegmentSafe(pos,q,threat) or not escapeSegmentSafe(q,neighbor.center,threat)) then pass=false end
                         if pass then
                             local dest=neighbor.center; local len=center:Distance(q)+q:Distance(dest)
                             local risk=fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)
-                            local cost=n.cost+len+risk+(door and 140 or 0)+(h>step and 65 or 0)
+                            local cost=n.cost+len+risk+(door and 140 or 0)+(h>step and 65 or 0)+(mode=="duck" and 55 or mode=="unknown" and 15 or 0)
                             graph[id][#graph[id]+1]=k
                             if not seen[k] and (not open[k] or cost<open[k].cost) and n.len+len<=maxLen+180 then
-                                open[k]={a=a,pos=dest,q=q,parent=id,len=n.len+len,risk=n.risk+risk,cost=cost}
+                                open[k]={a=a,pos=dest,q=q,lane=lane,parent=id,len=n.len+len,risk=n.risk+risk,cost=cost}
                                 heapPush(frontier,k,cost)
                             end
                         end
@@ -121,13 +126,13 @@ function planEscape(p,s,threat,now)
     local path={areas={}}
     for i=#rev,1,-1 do
         local parent=nodes[rev[i].parent]
-        local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize())
+        local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize(),rev[i].lane)
         if not aligned then path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
         local pair=aligned and path.portalPairs[#path]
-        local q=i==1 and endpoint or rev[i].pos
+        local q=i==1 and endpoint or placeNavPoint(p,rev[i].pos,rev[i].a,false,nil,false)
         -- Keep the actual escape endpoint, but avoid redundant intermediate
         -- centres behind a portal just crossed, as in the normal route.
-        if i==1 or not pair or (q-pair.post):Dot(pair.dir)>8 then path[#path+1]=q; path.areas[#path]=rev[i].a end
+        if q and (i==1 or not pair or (q-pair.post):Dot(pair.dir)>8) then path[#path+1]=q; path.areas[#path]=rev[i].a end
     end
     if #path==0 then return nil end
     return endpoint,path,outlet,best.n.risk

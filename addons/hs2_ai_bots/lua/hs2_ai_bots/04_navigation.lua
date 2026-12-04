@@ -58,7 +58,90 @@ function portalHullHalf(p,axis,duck)
     return math.max(math.abs(mn.x),math.abs(mx.x))*math.abs(axis.x)
         +math.max(math.abs(mn.y),math.abs(mx.y))*math.abs(axis.y)
 end
-function appendAligned(p,path,a,b,stepSize)
+-- Directed edge feasibility, based on the real configured movement hull.
+-- NAV polygons are already inset on some maps: their width is a sampling
+-- hint, NOT a physical clearance measurement. Probe the world instead.
+-- Per-search budget bounds traces; an untested edge is explicitly unknown.
+function newHullSearch(p,now)
+    local s=state(p)
+    local mn,mx=hullFor(p,false); local dn,dx=hullFor(p,true)
+    local key=tostring(mn).."/"..tostring(mx).."/"..tostring(dn).."/"..tostring(dx).."/"..tostring(canDuck(p))
+    if not s.hullEdges or s.hullEdgeKey~=key or now>=(s.hullEdgeCleanAt or 0) then
+        s.hullEdges={}; s.hullEdgeKey=key; s.hullEdgeCleanAt=now+15
+    end
+    return {p=p,s=s,now=now,cache=s.hullEdges,left=48,filter=filter(p),duck=canDuck(p)}
+end
+function hullEdgeProbe(ctx,a,b)
+    local p,s,now=ctx.p,ctx.s,ctx.now
+    local id=a:GetID()..":"..b:GetID()
+    local cached=ctx.cache[id]
+    if cached and now<cached.untilTime then
+        if not cached.door or (IsValid(cached.door) and (not s.badDoors or (s.badDoors[cached.door] or 0)<=now)) then
+            return cached.mode,cached
+        end
+    end
+    local mid,dir,width=portalSpan(a,b)
+    local ai,bi=navInfo(a),navInfo(b)
+    local step=p:GetStepSize()
+    if not mid or width<0 or math.abs(navHeight(a,b,ai))>math.min(step,8)
+        or navAttr(a,NAV_MESH_STAIRS or 4096) or navAttr(b,NAV_MESH_STAIRS or 4096)
+        or math.abs(ai.corner0.z-ai.corner2.z)>8 or math.abs(bi.corner0.z-bi.corner2.z)>8 then return "unknown" end
+    if ctx.left<=0 then return "unknown" end
+    local side=Vector(-dir.y,dir.x,0)
+    local depth=math.Clamp(portalHullHalf(p,dir,false)+14,26,60)
+    local span=math.max(0,width*0.5-2)
+    -- In an inset NAV mesh a centre near the NAV edge can still be safe.
+    local off=math.min(span,math.max(12,portalHullHalf(p,side,false)+4))
+    local offsets=off>=3 and {0,off,-off} or {0}
+    local bestDoor,complete=true,true
+    bestDoor=nil
+    local function save(mode,pre,post,lane,door)
+        local result={mode=mode,pre=pre,post=post,mid=lane,dir=dir,side=side,width=width,
+            door=door,untilTime=now+(mode=="blocked" and 2 or 1.5)}
+        ctx.cache[id]=result
+        return mode,result
+    end
+    local function sweep(pre,post,duck,ignore)
+        if ctx.left<=0 then complete=false; return nil end
+        ctx.left=ctx.left-1
+        local mn,mx=hullFor(p,duck); local f=ctx.filter
+        if ignore then f={}; for _,e in ipairs(ctx.filter) do f[#f+1]=e end; f[#f+1]=ignore end
+        local lift=Vector(0,0,2)
+        return util.TraceHull({start=pre+lift,endpos=post+lift,mins=mn,maxs=mx,
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    end
+    for _,duck in ipairs({false,true}) do
+        if not duck or ctx.duck then
+            for _,shift in ipairs(offsets) do
+                local lane=mid+side*shift
+                local pre=a:GetClosestPointOnArea(Vector(lane.x,lane.y,ai.center.z)-dir*depth)
+                local post=b:GetClosestPointOnArea(Vector(lane.x,lane.y,bi.center.z)+dir*depth)
+                if (post-pre):Dot(dir)>=8 and math.abs(post.z-pre.z)<=8 then
+                    lane.z=(pre.z+post.z)*0.5
+                    local tr=sweep(pre,post,duck)
+                    if not tr then break end
+                    if not blocked(tr) then return save(duck and "duck" or "walk",pre,post,lane) end
+                    if isDoor(tr.Entity) and not doorOpen(tr.Entity)
+                        and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now) then
+                        -- Ignore the leaf for this geometry test only. The
+                        -- normal door/use state machine must still open it.
+                        local clear=sweep(pre,post,duck,tr.Entity)
+                        if clear and not blocked(clear) then bestDoor={pre=pre,post=post,lane=lane,door=tr.Entity} end
+                    elseif isDoor(tr.Entity) or (IsValid(tr.Entity) and (tr.Entity:IsPlayer() or tr.Entity:IsNPC() or tr.Entity:IsNextBot())) then
+                        -- Moving occupants or an open leaf may clear later.
+                        complete=false
+                    end
+                else complete=false end
+            end
+        end
+    end
+    if bestDoor then return save("door",bestDoor.pre,bestDoor.post,bestDoor.lane,bestDoor.door) end
+    -- Wide edges may have another usable lane outside our small sample.
+    -- Do not blacklist a whole wide edge on incomplete evidence.
+    if complete and width<=120 then return save("blocked") end
+    return "unknown"
+end
+function appendAligned(p,path,a,b,stepSize,lane)
     if not doorAlign:GetBool() or not navValid(a) or not navValid(b) then return false end
     if navAttr(a,NAV_MESH_STAIRS or 4096) or navAttr(b,NAV_MESH_STAIRS or 4096) then return false end
     -- Autogenerated NAV can omit STAIRS. A sloping area is not a flat
@@ -67,19 +150,22 @@ function appendAligned(p,path,a,b,stepSize)
     if math.abs(ai.corner0.z-ai.corner2.z)>8 or math.abs(bi.corner0.z-bi.corner2.z)>8 then return false end
     if math.abs(navHeight(a,b))>stepSize then return false end
     local mid,dir,width=portalSpan(a,b)
-    if not mid or width<16 then return false end
+    if not mid or (width<16 and not (lane and lane.pre)) then return false end
     local side=Vector(-dir.y,dir.x,0)
     local half=portalHullHalf(p,side,false)
-    if width>=math.max(90,2*half+44) then return false end
+    if width>=math.max(90,2*half+44) and not (lane and lane.pre and lane.mode=="duck") then return false end
     local depth=math.Clamp(portalHullHalf(p,dir,false)+22,32,72)
     local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*depth)
     local post=b:GetClosestPointOnArea(Vector(mid.x,mid.y,b:GetCenter().z)+dir*depth)
+    if lane and lane.pre and lane.post then pre=lane.pre; post=lane.post; mid=lane.mid end
     if not pre or not post or (post-pre):Dot(dir)<8 then return false end
     mid.z=(pre.z+post.z)*0.5
     path.tight=path.tight or {}; path.portalPairs=path.portalPairs or {}
-    local pair={mid=mid,dir=dir,side=side,width=width,pre=pre,post=post}
+    local pair={mid=mid,dir=dir,side=side,width=width,pre=pre,post=post,from=a,to=b,mode=lane and lane.mode}
     path[#path+1]=pre; path.tight[#path]="pre"; path.portalPairs[#path]=pair
+    if path.areas then path.areas[#path]=a end
     path[#path+1]=post; path.tight[#path]="post"; path.portalPairs[#path]=pair
+    if path.areas then path.areas[#path]=b end
     return true
 end
 -- V21: static per-area data is cached (centre, neighbours, attributes, height
@@ -357,6 +443,8 @@ function route(p, from, goal, danger, allowPartial, useHeat)
     local now=CurTime()
     local f=filter(p)
     local duck=canDuck(p)
+    local hullSearch=newHullSearch(p,now)
+    local edgeLanes={}
     local stepSize=p:GetStepSize()
     local minRise=-math.max(stepSize+2,maxDrop:GetFloat())
     local closest,closestDist=nil,navInfo(a).center:Distance(finish)
@@ -371,17 +459,21 @@ function route(p, from, goal, danger, allowPartial, useHeat)
         local last=a
         for i=#reversed,1,-1 do
             local nextArea=areas[reversed[i]]
-            local q=portal(last,nextArea)
+            local lane=edgeLanes[nextArea:GetID()]
+            local q=lane and lane.post or portal(last,nextArea)
             if navHeight(last,nextArea)< -stepSize then
                 local inward=nextArea:GetCenter()-q; inward.z=0
                 if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
             end
-            local aligned=appendAligned(p,path,last,nextArea,stepSize)
+            local aligned=appendAligned(p,path,last,nextArea,stepSize,lane)
             if not aligned then path[#path+1]=q; path.areas[#path]=nextArea end
             local center=nextArea:GetCenter()
             local pair=aligned and path.portalPairs[#path]
             -- Do not turn back toward an area centre after crossing its edge.
-            if not pair or (center-pair.post):Dot(pair.dir)>8 then path[#path+1]=center; path.areas[#path]=nextArea end
+            -- Use a fitted interior anchor instead of an unconditionally
+            -- inserted centre. If no anchor fits, retain the portal only.
+            local anchor=placeNavPoint(p,center,nextArea,false,nil,false)
+            if anchor and (not pair or (anchor-pair.post):Dot(pair.dir)>8) then path[#path+1]=anchor; path.areas[#path]=nextArea end
             last=nextArea
         end
         if complete then path[#path+1]=goal end
@@ -417,13 +509,17 @@ function route(p, from, goal, danger, allowPartial, useHeat)
                                 local tr=util.TraceLine({start=ci.center+Vector(0,0,32),endpos=q+Vector(0,0,32),mask=MASK_PLAYERSOLID,filter=f})
                                 throughDoor=isDoor(tr.Entity) and (not s.badDoors or (s.badDoors[tr.Entity] or 0)<=now)
                             end
-                            if not navBlocked or throughDoor then
+                            local mode,lane="unknown",nil
+                            if not navBlocked or throughDoor then mode,lane=hullEdgeProbe(hullSearch,current,other) end
+                            if mode=="door" then throughDoor=true end
+                            if (not navBlocked or throughDoor) and mode~="blocked" then
                                 local step=ci.center:Distance(oi.center)
                                 local penalty=danger and math.max(0,1-oi.center:Distance(danger)/650)*3 or 0
                                 local heat=not danger and useHeat and math.min(1.4,heatCost(p,s,other,now)*0.16) or 0
-                                local cost=best[id]+step*(1+penalty+heat+(throughDoor and 0.6 or 0)+(band(oi.attrs,AVOID)~=0 and 2 or 0)+(crouchArea and 0.08 or 0))
+                                local cost=best[id]+step*(1+penalty+heat+(throughDoor and 0.6 or 0)+(band(oi.attrs,AVOID)~=0 and 2 or 0)+(crouchArea and 0.08 or 0)+(mode=="duck" and 0.35 or mode=="unknown" and 0.12 or 0))
                                 if not best[k] or cost < best[k] then
                                     best[k],prev[k],areas[k]=cost,id,other
+                                    edgeLanes[k]=lane
                                     local hk=heur[k]
                                     if not hk then hk=oi.center:Distance(finish); heur[k]=hk end
                                     heapPush(heap,k,cost+hk)

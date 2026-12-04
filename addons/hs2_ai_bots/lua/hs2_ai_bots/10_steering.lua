@@ -203,6 +203,8 @@ end
 
 function failRoute(p,s,now)
     local a,b=nearest(p:GetPos()),s.way and nearest(s.way)
+    local pair=s.path and s.path.portalPairs and s.path.portalPairs[s.pathIndex or 1]
+    if pair and navValid(pair.from) and navValid(pair.to) then a,b=pair.from,pair.to end
     if navValid(a) and navValid(b) and a:GetID()~=b:GetID() then
         s.badEdges=s.badEdges or {}; s.badEdges[tostring(a:GetID())..":"..tostring(b:GetID())]=now+10
     end
@@ -363,7 +365,8 @@ function navigateLocal(p,s,now)
     end
     local toward=s.way-pos; toward.z=0
     if toward:Length2D()>8 and radialAvoid(p,s,toward:GetNormalized(),now,target) then return end
-    if nearNarrowPortal(p,s) and beginHop(p,s,dest,now) then return end
+    -- A flat narrow portal is not a jump obstacle. Its dedicated lane
+    -- controller or door handling must solve it, otherwise replan.
     if s.detour and now<(s.detourUntil or 0) and not reached(pos,s.detour) and (s.detour-pos):Dot(dir)>0 and (clearWay(p,s.detour) or (canDuck(p) and clearWay(p,s.detour,nil,true))) then
         s.steer=s.detour; s.duck=not clearWay(p,s.detour); return
     end

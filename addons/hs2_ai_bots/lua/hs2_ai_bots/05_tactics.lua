@@ -76,6 +76,7 @@ function patrol(p, enemy, now, localOnly, mode)
         local stepSize=p:GetStepSize()
         local duck=canDuck(p)
         local drop=math.max(stepSize+2,maxDrop:GetFloat())
+        local hullSearch=newHullSearch(p,now)
         local radius=mode=="hunt" and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
         while qi<=#queue and qi<=limit do
             local node=queue[qi]; qi=qi+1
@@ -126,6 +127,8 @@ function patrol(p, enemy, now, localOnly, mode)
                         if pass and h<=(noJump and stepSize or maxRise) and h>=-drop
                             and (not s.badEdges or (s.badEdges[id..":"..a:GetID()] or 0)<=now)
                             and (duck or bit.band(neighbor.attrs,NAV_MESH_CROUCH or 1)==0) then
+                            local mode=hullEdgeProbe(hullSearch,node.a,a)
+                            if mode~="blocked" then
                             local c=neighbor.center
                             local step=center:Distance(c)
                             local risk=enemy and math.max(0,1-c:Distance(enemy)/550)*step or 0
@@ -134,7 +137,8 @@ function patrol(p, enemy, now, localOnly, mode)
                             if not visited[k] and #queue<limit+60 then
                                 local heatDistance=navHeat and ((node.heatDistance or 0)+heatValue(p,s,a,now)*step) or nil
                                 visited[k]=true
-                                queue[#queue+1]={a=a,cost=node.cost+step,risk=node.risk+risk,parent=id,heatDistance=heatDistance}
+                                queue[#queue+1]={a=a,cost=node.cost+step+(mode=="duck" and 40 or 0),risk=node.risk+risk,parent=id,heatDistance=heatDistance}
+                            end
                             end
                         end
                     end
