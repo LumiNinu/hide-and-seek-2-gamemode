@@ -183,6 +183,7 @@ function alignDoorEntry(p,s,d)
     local entry=d.alignEntry
     if not entry or d.aligned or d.directTried then return false end
     local pos=p:GetPos()
+    if d.plane and (pos-d.plane):Dot(d.dir)>=0 then d.aligned=true; return false end
     if (pos-entry):Dot(d.dir)<36 and not navReached(p,entry,alignRadius:GetFloat()) then
         local clear,duck=doorSegmentMode(p,pos,entry)
         if clear then
@@ -359,6 +360,12 @@ function updateDoor(p,s,now)
         if now<d.touchUntil then s.doorPhase="touch door"; doorMove(p,s,d.cross,false); return true end
         d.touchTried=true
     end
+    if target==e and d.repositionProbe then
+        d.repositionProbe=nil
+        d.directGoal,d.path=buttonStand(p,e,pos)
+        d.directGoalTried=true; d.pathIndex=1; d.pathAt=0
+        d.repositionUse=d.directGoal~=nil
+    end
     if target==e and d.repositionUse then
         if d.directGoal and (pos-d.directGoal):Length2D()>12 and doorRouteMove(p,s,d,d.directGoal,now) then
             s.doorPhase="reposition to door"; return true
@@ -461,9 +468,8 @@ function doorInput(p,s,cmd,now)
                 -- handle position before marking direct use exhausted.
                 d.aimFailures=(d.aimFailures or 0)+1
                 if d.aimFailures<2 then
-                    d.directGoal,d.path=buttonStand(p,target,p:GetPos())
-                    d.directGoalTried=true; d.pathIndex=1; d.pathAt=0
-                    d.repositionUse=d.directGoal~=nil
+                    -- Keep expensive position search in budgeted decide().
+                    d.repositionProbe=true
                 else d.directTried=true; d.nextLinkScan=0 end
             end
             d.attempt=0; d.path=nil; s.doorAim=nil; s.useTarget=nil; s.nextThink=0

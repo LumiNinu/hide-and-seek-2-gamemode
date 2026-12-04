@@ -219,7 +219,7 @@ end
 -- before waiting for a stuck event. Unlike its door-only trace, keep world
 -- collision enabled so a door behind a wall cannot be selected.
 function probeRouteDoor(p,s,now)
-    if s.doorPlan or s.climb or s.hop or s.drop or s.unstuck or s.juke or not s.way
+    if s.doorPlan or s.climb or s.hop or s.drop or s.unstuck or s.juke or s.attack or not s.way
         or now<(s.routeDoorAt or 0) then return false end
     s.routeDoorAt=now+0.30
     local pos=p:GetPos()

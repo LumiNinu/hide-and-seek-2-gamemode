@@ -30,7 +30,7 @@ function openDoorEndpoint(p,d)
     -- Use the original route, rather than a ray pointed into the rotated leaf.
     if path then
         local first=d.routeIndex or 1
-        local last=first
+        local last=first-1
         for i=first,math.min(#path,first+3) do
             local samePair=d.pair and path.portalPairs and path.portalPairs[i]==d.pair
             if (path.tight and path.tight[i] and not samePair) or (path.mustLand and path.mustLand[i])
