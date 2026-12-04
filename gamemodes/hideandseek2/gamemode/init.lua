@@ -5288,18 +5288,12 @@ end)
 
 --[[ RESOURCE ]]
 
+local addedMusic={}
 local function HS2_AddMusic(f)
-	if not f or f == "" then return end
-
-	if file.Exists("sound/hs2/" .. f, "GAME") then
-		resource.AddFile("sound/hs2/" .. f)
-		return
-	end
-
-	local gm = "gamemodes/hideandseek2/"
-
-	if file.Exists(gm .. f, "GAME") then
-		resource.AddFile(gm .. f)
+	local path=HS2.ResolveMusicPath(f)
+	if path and not addedMusic[path] then
+		addedMusic[path]=true
+		resource.AddFile(path)
 	end
 end
 
@@ -6345,16 +6339,7 @@ end
 local HS2_AmbLast = nil
 
 local function HS2_AmbFileExists(f)
-	local gm = "gamemodes/" .. engine.ActiveGamemode() .. "/"
-	local base = (string.sub(f, -4) == ".mp3" or string.sub(f, -4) == ".ogg") and string.sub(f, 1, -5) or f
-
-	for _, r in ipairs({ "sound/hs2/", gm }) do
-		for _, n in ipairs({ f, base .. ".mp3", base .. ".ogg" }) do
-			if file.Exists(r .. n, "GAME") then return true end
-		end
-	end
-
-	return false
+	return HS2.ResolveMusicPath(f)~=nil
 end
 
 local function HS2_AmbPick(amb)

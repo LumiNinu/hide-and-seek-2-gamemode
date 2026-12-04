@@ -166,7 +166,10 @@ HS2_ActiveFX = {}
 
 --[[ LMS MUSIC / WH / AURA / REWARDS ]]
 
+local lmsLoadToken=0
 net.Receive("HS2_LMS_Music", function()
+	lmsLoadToken=lmsLoadToken+1
+	local token=lmsLoadToken
 	local index = net.ReadUInt(8)
 	local volume = net.ReadFloat()
 	local track = HS2_LMS_TRACKS[index]
@@ -178,33 +181,22 @@ net.Receive("HS2_LMS_Music", function()
 
 	if not track or not track.file then return end
 
-	local gm = "gamemodes/" .. engine.ActiveGamemode() .. "/"
-	local base = track.file
-
-	if string.sub(track.file, -4) == ".mp3" or string.sub(track.file, -4) == ".ogg" then
-		base = string.sub(track.file, 1, -5)
+	local paths={}
+	for _,path in ipairs(HS2.MusicPaths(track.file)) do
+		if file.Exists(path,"GAME") then paths[#paths+1]=path end
 	end
-
-	local paths = {
-		"sound/hs2/" .. track.file,
-		"sound/hs2/" .. base .. ".mp3",
-		"sound/hs2/" .. base .. ".ogg",
-		gm .. track.file,
-		gm .. base .. ".mp3",
-		gm .. base .. ".ogg",
-	}
-
-	local function TryPath(i)
-		if i > #paths then
-			print("[HS2] LMS: file not found: " .. track.file)
+	local function TryPath(i,lastError)
+		if token~=lmsLoadToken then return end
+		if i>#paths then
+			HS2.WarnMusic(track.file,lastError or "not mounted")
 			return
 		end
-
-		sound.PlayFile(paths[i], "noplay", function(channel, err, errName)
-			if not channel then
-				TryPath(i + 1)
+		sound.PlayFile(paths[i],"noplay",function(channel,err,errName)
+			if token~=lmsLoadToken then
+				if IsValid(channel) then channel:Stop() end
 				return
 			end
+			if not IsValid(channel) then TryPath(i+1,errName or err); return end
 
 			HS2_LMS_BaseVol = volume
 			channel:SetVolume(volume * HS2_Vol("lms"))
@@ -290,6 +282,7 @@ net.Receive("HS2_LMS_Aura", function()
 end)
 
 net.Receive("HS2_LMS_End", function()
+	lmsLoadToken=lmsLoadToken+1
 	if HS2_LMS_Music then
 		HS2_LMS_Music:Stop()
 		HS2_LMS_Music = nil
