@@ -496,14 +496,20 @@ HS2.PendingLoads=HS2.PendingLoads or {}
 HS2.BotProfiles = HS2.BotProfiles or HS2_LoadRecord("bot_profiles", "hs2_bot_profiles.json")
 
 local function HS2_ValidSteamID64(sid)
-	return isstring(sid) and sid:match("^7656119%d+$") ~= nil and sid ~= "0"
+	-- Steam individual public accounts span both 7656119 and 7656120.
+	-- Keep the 64-bit identifier as a string (Lua numbers lose precision).
+	return isstring(sid) and #sid==17 and sid:match("^%d+$")~=nil
+		and sid>"76561197960265728" and sid<="76561202255233023"
 end
 
 function HS2.ProfileKey(ply)
 	if not IsValid(ply) then return nil end
 	if ply:IsBot() then return "bot:" .. ply:Nick() end
-	local sid = ply:SteamID64()
-	if HS2_ValidSteamID64(sid) then return sid end
+	local sid=ply:SteamID64()
+	if HS2_ValidSteamID64(sid) then ply.HS2_ValidatedProfileKey=sid; return sid end
+	-- Steam may become unavailable during teardown. This key was obtained
+	-- from this same player entity while authenticated.
+	if HS2_ValidSteamID64(ply.HS2_ValidatedProfileKey) then return ply.HS2_ValidatedProfileKey end
 	return nil
 end
 
@@ -1024,20 +1030,43 @@ function HS2.FlushPlaytime(ply)
 	elseif now<last or not ply.HS2_LastFlush then ply.HS2_LastFlush=now end
 end
 
--- Retry current live data, not a stale snapshot of a rolled-back purchase.
-function HS2.SaveAllProfiles()
-	local ok,botDirty=true,false
+-- Compare temporary profiles without their load-error metadata.
+local function HS2_HasPendingProfile(p)
+	if not p then return false end
+	local function equal(a,b)
+		if type(a)~=type(b) then return false end
+		if not istable(a) then return a==b end
+		for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+		for k in pairs(b) do if a[k]==nil then return false end end
+		return true
+	end
+	for k,v in pairs(HS2.DefaultProfile()) do
+		if not equal(p[k],v) then return true end
+	end
+	return false
+end
+
+-- Save loaded cache entries even when the player entity is gone. An
+-- uninitialized or already-saved-and-removed entity is not a failed SQL write.
+function HS2.SaveAllProfiles(shuttingDown, issues)
+	issues=issues or {}
 	local online={}
+	local botDirty=false
 	for _,ply in ipairs(player.GetAll()) do
-		local sid=HS2.ProfileKey(ply)
-		if ply.HS2_ProfilePending then
-			HS2.GetProfile(ply)
-			if not ply.HS2_ProfilePending then HS2.SyncNW(ply); HS2.SyncAppearanceNW(ply) end
+		if IsValid(ply) then
+			local sid=HS2.ProfileKey(ply)
+			if not shuttingDown and ply.HS2_ProfilePending then
+				HS2.GetProfile(ply)
+				if not ply.HS2_ProfilePending then HS2.SyncNW(ply); HS2.SyncAppearanceNW(ply) end
+			end
+			HS2.FlushPlaytime(ply)
+			if sid then online[sid]=true end
+			if ply:IsBot() then
+				if sid and HS2.BotProfiles[sid] then botDirty=true end
+			elseif HS2_HasPendingProfile(ply.HS2_TempProfile) then
+				issues[#issues+1]="temporary profile "..tostring(sid or ply:Nick()).." awaiting identity/load"
+			end
 		end
-		HS2.FlushPlaytime(ply)
-		if sid then online[sid]=true end
-		if ply:IsBot() then botDirty=true
-		elseif not HS2.SaveProfile(ply) then ok=false end
 	end
 	for sid,pending in pairs(HS2.PendingLoads) do
 		if not online[sid] then
@@ -1047,33 +1076,52 @@ function HS2.SaveAllProfiles()
 				HS2.Profiles[sid]=loaded
 				HS2.ProfileRetry[sid]=true
 				HS2.PendingLoads[sid]=nil
-			else ok=false end
-		end
+			else issues[#issues+1]="pending profile "..sid.." could not load" end
+		else issues[#issues+1]="pending profile "..sid.." awaiting merge" end
 	end
-	for sid in pairs(HS2.ProfileRetry) do
-		if not online[sid] and HS2.Profiles[sid] then
-			if HS2.SaveProfileByKey(sid,HS2.Profiles[sid]) then HS2.Profiles[sid]=nil else ok=false end
-		end
+	for sid,profile in pairs(HS2.Profiles) do
+		if HS2.SaveProfileByKey(sid,profile) then
+			if not online[sid] then HS2.Profiles[sid]=nil end
+		else issues[#issues+1]="profile "..sid.." write failed" end
 	end
-	if botDirty or HS2.RecordRetry.bot_profiles then if not HS2.SaveBotProfiles() then ok=false end end
-	return ok
+	if botDirty or HS2.RecordRetry.bot_profiles or (shuttingDown and next(HS2.BotProfiles)) then
+		if not HS2.SaveBotProfiles() then issues[#issues+1]="bot_profiles write failed" end
+	end
+	return #issues==0
 end
-function HS2.FlushStorage()
-	local ok=HS2.SaveAllProfiles()
-	if HS2.FlushChangedCVs and not HS2.FlushChangedCVs() then ok=false end
-	if next(HS2.RecordBlocked) or next(HS2.PendingLoads) or not HS2.CvarsReady then ok=false end
-	for k,v in pairs(HS2.SettingRetry) do if not HS2_SetSetting(k,v) then ok=false end end
-	if HS2.RecordRetry.custom_defaults and not HS2_StoreRecord("custom_defaults",HS2_CustomDefaults) then ok=false end
-	return ok
+function HS2.FlushStorage(shuttingDown)
+	local issues={}
+	HS2.SaveAllProfiles(shuttingDown,issues)
+	if HS2.CvarsReady and HS2.FlushChangedCVs then
+		-- Failed callback/fallback writes are retried below. Only report
+		-- settings which remain unsaved after this retry.
+		HS2.FlushChangedCVs()
+	elseif HS2.CvarRestoreError then
+		issues[#issues+1]="settings read failed during initialization"
+	end
+	for k,v in pairs(HS2.SettingRetry) do
+		if not HS2_SetSetting(k,v) then issues[#issues+1]="setting "..k.." write failed" end
+	end
+	if HS2.RecordRetry.custom_defaults then
+		if not HS2_StoreRecord("custom_defaults",HS2_CustomDefaults) then issues[#issues+1]="custom_defaults write failed" end
+	end
+	for k in pairs(HS2.RecordBlocked) do issues[#issues+1]="record "..k.." blocked: original not loaded" end
+	HS2.SQLHealth.flushIssues=issues
+	return #issues==0,issues
 end
 timer.Create("HS2_StatsTick",5,0,function() HS2.FlushStorage() end)
 hook.Add("ShutDown","HS2_SaveProfilesOnShutdown",function()
-	if not HS2.FlushStorage() then HS2.SQLError("shutdown","some data could not be saved") end
+	local ok,issues=HS2.FlushStorage(true)
+	if not ok then
+		-- Summary only; keep the original SQLite error and its context.
+		MsgC(Color(255,90,90),"[HS2 SQL] Shutdown incomplete: "..table.concat(issues,"; ").."\n")
+		if HS2.SQLHealth.last then print("[HS2 SQL] Last SQL error: "..HS2.SQLHealth.last) end
+	end
 end)
 concommand.Add("hs2_sql_save",function(ply)
 	if IsValid(ply) and not ply:IsSuperAdmin() then return end
-	local ok=HS2.FlushStorage()
-	local msg="[HS2 SQL] "..(ok and "Save OK" or "Save incomplete; "..tostring(HS2.SQLHealth.last))
+	local ok,issues=HS2.FlushStorage()
+	local msg="[HS2 SQL] "..(ok and "Save OK" or "Save incomplete: "..table.concat(issues,"; "))
 	print(msg); if IsValid(ply) then ply:ChatPrint(msg) end
 end)
 concommand.Add("hs2_sql_status",function(ply)
@@ -1081,6 +1129,8 @@ concommand.Add("hs2_sql_status",function(ply)
 	local msg=string.format("[HS2 SQL] errors=%d pending profiles=%d settings=%d records=%d last=%s",HS2.SQLHealth.errors,
 		table.Count(HS2.ProfileRetry)+table.Count(HS2.PendingLoads),table.Count(HS2.SettingRetry),table.Count(HS2.RecordRetry)+table.Count(HS2.RecordBlocked),tostring(HS2.SQLHealth.last or "-"))
 	print(msg); if IsValid(ply) then ply:ChatPrint(msg) end
+	local issues=HS2.SQLHealth.flushIssues or {}
+	if #issues>0 then print("[HS2 SQL] Last flush: "..table.concat(issues,"; ")) end
 end)
 
 function HS2.GetLevel(xp)
@@ -4431,10 +4481,13 @@ hook.Add("PlayerDisconnected", "HS2_SaveOnLeave", function(ply)
 	local sid = HS2.ProfileKey(ply)
 	local saved = HS2.SaveProfile(ply)
 	if sid and saved==true then HS2.Profiles[sid]=nil end
-	if sid and not HS2.Profiles[sid] and ply.HS2_TempProfile then
+	if sid and not HS2.Profiles[sid] and HS2_HasPendingProfile(ply.HS2_TempProfile) then
 		local pending=HS2.PendingLoads[sid]
 		if pending then HS2_MergeProfile(pending.profile,ply.HS2_TempProfile)
 		else HS2.PendingLoads[sid]={profile=ply.HS2_TempProfile,aliases=HS2.ProfileAliases(ply)} end
+	end
+	if not sid and HS2_HasPendingProfile(ply.HS2_TempProfile) then
+		HS2.SQLError("disconnect","temporary progress without authenticated SteamID: "..ply:Nick())
 	end
 	ply.HS2_TempProfile = nil
 	ply.HS2_ProfilePending = nil
@@ -5813,7 +5866,11 @@ end
 function HS2.RestoreSavedConVars()
 	HS2.CvarsReady=false
 	local rows=HS2.SQLQuery("SELECT key, value FROM hs2_settings WHERE key LIKE 'cv_%'","restore settings")
-	if rows==false then timer.Create("HS2_CvarRestore",5,1,HS2.RestoreSavedConVars); return end
+	if rows==false then
+		HS2.CvarRestoreError=true
+		timer.Create("HS2_CvarRestore",5,1,HS2.RestoreSavedConVars); return
+	end
+	HS2.CvarRestoreError=nil
 
 	-- r16: свои умолчания админа — для настроек, которые ни разу не сохраняли
 	local saved = {}
