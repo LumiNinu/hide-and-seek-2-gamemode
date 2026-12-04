@@ -1,7 +1,7 @@
 -- HS2 AI Bots V13 | private module environment
 function staminaFraction(p)
     local killer=p:Team()==TEAM_HS_KILLER
-    local max=math.max(1,cvnum(killer and "hs2_stamina_killer" or "hs2_stamina_survivor",p.HS2_MaxStamina or 100))
+    local max=math.max(1,p:GetNWFloat("HS2_MaxStamina",cvnum(killer and "hs2_stamina_killer" or "hs2_stamina_survivor",p.HS2_MaxStamina or 100)))
     return math.Clamp((p.HS2_Stamina or p:GetNWFloat("HS2_Stamina",max))/max,0,1)
 end
 function beginHop(p,s,way,now)
@@ -225,8 +225,11 @@ function manageSprint(p,s,want,danger,now)
     local hot=chaseMomentum(s,now) or (s.seenUntil or 0)>now
     -- During pursuit, use the reserve rather than resting at 18-35%.
     -- Engine exhaustion and no-run effects still decide actual availability.
-    local low=hot and 0.10 or (killer and 0.18 or trait.low)
-    local high=hot and 0.36 or (killer and 0.62 or trait.high)
+    local max=math.max(1,p:GetNWFloat("HS2_MaxStamina",p.HS2_MaxStamina or 100))
+    local drain=math.Clamp(cvnum(killer and "hs2_sprint_drain_killer" or "hs2_sprint_drain",10),0.25,75)
+    local reserve=math.Clamp(drain*0.65/max,0.07,0.25)
+    local low=hot and reserve or (killer and 0.16 or math.max(0.32,trait.low))
+    local high=hot and math.max(low+0.12,0.32) or (killer and 0.45 or trait.high)
     if fraction<=low then s.recover=true end
     if fraction>=high then s.recover=false end
     -- Emergency reserve only when a survivor is about to be caught.

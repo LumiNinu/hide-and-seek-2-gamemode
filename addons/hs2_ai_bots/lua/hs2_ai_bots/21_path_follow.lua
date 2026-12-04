@@ -622,11 +622,18 @@ function roamingSprint(p,s,goal,now)
     if not roamSprintEnabled:GetBool() or not goal or s.taskAt or s.ritualGoal or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now or s.doorPlan then return false end
     if (s.duckUntil or 0)>now or (s.stairUntil or 0)>now then s.roamRunUntil=0; return false end
     local f=staminaFraction(p)
-    if f<=0.65 then s.roamRunUntil=0; s.roamRunNext=math.max(s.roamRunNext or 0,now+3); return false end
-    if (s.roamRunUntil or 0)>now then return true end
-    if f<0.82 or now<(s.roamRunNext or 0) or (goal-p:GetPos()):Length2D()<190 then return false end
     local style=personality(p)
-    local dur=style=="scout" and math.Rand(1.7,2.4) or style=="sneaky" and math.Rand(0.7,1.1) or math.Rand(1.1,1.8)
-    s.roamRunUntil=now+dur; s.roamRunNext=s.roamRunUntil+math.Rand(4,8)
+    local reserve=style=="sneaky" and 0.58 or 0.44
+    if f<=reserve then s.roamRunUntil=0; return false end
+    if (s.roamRunUntil or 0)>now then return true end
+    if f<reserve+0.17 or now<(s.roamRunNext or 0) or (goal-p:GetPos()):Length2D()<145 then return false end
+    local max=math.max(1,p:GetNWFloat("HS2_MaxStamina",p.HS2_MaxStamina or 100))
+    local drain=math.Clamp(cvnum("hs2_sprint_drain",10),0.25,75)
+    local regen=math.max(0.1,cvnum("hs2_stamina_regen",21))
+    local dur=style=="scout" and math.Rand(4,6) or style=="sneaky" and math.Rand(1.5,2.5) or math.Rand(3,4.5)
+    dur=math.min(dur,(f-reserve)*max/drain)
+    if dur<0.5 then return false end
+    s.roamRunUntil=now+dur
+    s.roamRunNext=s.roamRunUntil+math.Clamp(dur*drain/regen+cvnum("hs2_regen_delay",0.5),1,6)
     return true
 end

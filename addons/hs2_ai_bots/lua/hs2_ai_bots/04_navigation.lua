@@ -168,20 +168,42 @@ function placeNavPoint(p,q,a,localCheck,threat,allowHop)
     -- current approach. No traces in the graph expansion loop.
     local mn,mx=hullFor(p,false)
     local radius=math.Clamp(math.max(math.abs(mn.x),math.abs(mn.y),math.abs(mx.x),math.abs(mx.y))+18,34,72)
+    local limit=localCheck and math.min(112,radius+42) or radius
     local nearSide=pos-q; nearSide.z=0
     if nearSide:Length2D()>1 then nearSide:Normalize() end
     local dirs={}
     for _,d in ipairs(placementDirs) do dirs[#dirs+1]={d=d,score=d:Dot(nearSide)} end
     table.sort(dirs,function(x,y) return x.score>y.score end)
     local seen={}
-    for _,v in ipairs(dirs) do
-        local seed=a:GetClosestPointOnArea(q+v.d*radius)
-        local key=math.floor(seed.x/4)..":"..math.floor(seed.y/4)
-        if not seen[key] and (seed-q):Length2D()>=8 and (seed-q):Length2D()<=radius+4
-            and math.abs(seed.z-q.z)<=step+3 then
-            seen[key]=true
+    -- The swept hull origin identifies a reachable near-side contact.
+    -- Do not require the centre of a prop to be physically reachable.
+    if localCheck and not ok and math.abs(q.z-pos.z)<=step+3 and (q-pos):Length2D()<=140 then
+        local lift=Vector(0,0,2)
+        local tr=util.TraceHull({start=pos+lift,endpos=q+lift,mins=mn,maxs=mx,mask=MASK_PLAYERSOLID,
+            collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        local ent=tr.Entity
+        local static=tr.HitWorld or (IsValid(ent) and not ent:IsPlayer() and not ent:IsNPC() and not ent:IsNextBot())
+        local sameObstacle=(tr.HitWorld and hit.HitWorld) or (IsValid(ent) and ent==hit.Entity)
+        if tr.Hit and not tr.StartSolid and not tr.AllSolid and static and sameObstacle and not isDoor(ent)
+            and math.abs(tr.HitNormal.z)<0.6 then
+            local seed=tr.HitPos-lift+tr.HitNormal*5
             local floor=placementGround(p,seed,f)
-            if floor and onArea(floor) and fit(floor) and safe(floor) then return floor,"side" end
+            if floor and (floor-q):Length2D()<=limit and math.abs(floor.z-q.z)<=step+3
+                and (onArea(floor) or not tr.HitWorld) and fit(floor) and safe(floor) then
+                return floor,"contact"
+            end
+        end
+    end
+    for _,dist in ipairs(localCheck and {radius,limit} or {radius}) do
+        for _,v in ipairs(dirs) do
+            local seed=a:GetClosestPointOnArea(q+v.d*dist)
+            local key=math.floor(seed.x/4)..":"..math.floor(seed.y/4)
+            if not seen[key] and (seed-q):Length2D()>=8 and (seed-q):Length2D()<=limit+4
+                and math.abs(seed.z-q.z)<=step+3 then
+                seen[key]=true
+                local floor=placementGround(p,seed,f)
+                if floor and onArea(floor) and fit(floor) and safe(floor) then return floor,"side" end
+            end
         end
     end
     -- A raised destination is valid only when the ordinary jump planner can
@@ -198,57 +220,73 @@ function placeNavPoint(p,q,a,localCheck,threat,allowHop)
     return nil,"no free point"
 end
 
+-- Re-anchor ordinary navigation nodes and static endpoints, not live
+-- enemies, buttons, doors or mandatory landings.
 function repairActiveWaypoint(p,s,now)
-    if not placeEnabled:GetBool() or s.doorPlan or s.hop or s.drop or s.unstuck then return false end
+    if not placeEnabled:GetBool() or s.doorPlan or s.climb or s.hop or s.drop or s.unstuck then return false end
     local path,i=s.path,s.pathIndex
     local portalPlan=s.portalSteer
     if portalPlan and path and path.portalPairs and path.portalPairs[i or 1]==portalPlan.pair and now<portalPlan.untilTime then return false end
-    local q=path and i and path[i]
-    if not q or s.way~=q or (path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])
-        or (q-p:GetPos()):Length2D()>180 or math.abs(q.z-p:GetPos().z)>navRise(p)+24 then return false end
-    -- A moving enemy, task or button must keep its exact target. Final
-    -- patrol and escape goals are already checked at selection.
-    if i==#path then return false end
+    local q=s.way
+    if not q then return false end
+    local onPath=path and i and path[i]==q
+    local final=not onPath or i==#path
+    local movable=q==s.patrol or q==s.fleeGoal or q==s.searchGoal or q==s.localGoal
+    if final and (not movable or s.task or s.ritualGoal or s.attack or IsValid(s.enemy) and p:Team()==TEAM_HS_KILLER) then return false end
+    if onPath and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])) then return false end
+    local pos=p:GetPos()
+    if (q-pos):Length2D()>180 or math.abs(q.z-pos.z)>navRise(p)+24 then return false end
     local cache=s.pointPlacement
     if cache and cache.path==path and cache.i==i and cache.q==q and now<cache.untilTime then
-        if not cache.ok then
-            s.stop=true; s.sprint=false; s.moveIntent=now+1
+        -- A rejected node still gets ordinary local avoidance and recovery.
+        return false
+    end
+    if now<(s.pointPlacementAt or 0) then return false end
+    s.pointPlacementAt=now+0.38+(p:EntIndex()%4)*0.025
+    local area=onPath and path.areas and path.areas[i] or standingNavArea(q) or nearest(q)
+    local threat=p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now and s.lastSeen or nil
+    local point,mode=placeNavPoint(p,q,area,true,threat,not final)
+    s.pointPlacement={path=path,i=i,q=point or q,ok=point~=nil,untilTime=now+(point and 1.5 or 0.45)}
+    if not point then
+        local nextQ=onPath and path[i+1]
+        if nextQ and (not path.tight or path.tight[i+1]~="post")
+            and not (path.mustLand and path.mustLand[i+1])
+            and (q-pos):Length2D()<=normalWaypointRadius()+36
+            and math.abs(q.z-pos.z)<=p:GetStepSize()+3
+            and (not threat or escapeSegmentSafe(pos,nextQ,threat)) then
+            local clear,duck=navShortcut(p,nextQ)
+            if clear then
+                s.pathIndex=i+1; s.way=nextQ; s.steer=nil; s.detour=nil; s.detourUntil=0
+                s.duck=duck; s.nextThink=0; s.pointReject=nil
+                s.waypointDetail="embedded -> next"; s.waypointDetailUntil=now+2
+                return false
+            end
+        end
+        local reject=s.pointReject
+        if not reject or reject.q~=q or reject.path~=path or pos:DistToSqr(reject.pos)>32^2 then
+            reject={q=q,path=path,pos=pos,at=now}; s.pointReject=reject
+        end
+        s.waypointDetail="embedded: reroute"; s.waypointDetailUntil=now+1
+        if now-reject.at>=1.15 then
+            s.pointReject=nil; failRoute(p,s,now); s.nextThink=0
             return true
         end
         return false
     end
-    if now<(s.pointPlacementAt or 0) then return false end
-    s.pointPlacementAt=now+0.45+(p:EntIndex()%4)*0.025
-    local area=path.areas and path.areas[i] or standingNavArea(q) or nearest(q)
-    local threat=p:Team()==TEAM_HS_SURVIVOR and (s.seenUntil or 0)>now and s.lastSeen or nil
-    local point,mode=placeNavPoint(p,q,area,true,threat,true)
-    s.pointPlacement={path=path,i=i,q=point or q,ok=point~=nil,untilTime=now+(point and 2 or 0.6)}
-    if not point then
-        -- A clear next leg can replace an invalid ordinary sample, but
-        -- never skip a strict portal, an elevation transition or a final goal.
-        local nextQ=path[i+1]
-        if nextQ and not (path.tight and path.tight[i+1])
-            and not (path.mustLand and path.mustLand[i+1])
-            and (q-p:GetPos()):Length2D()<=normalWaypointRadius()
-            and math.abs(q.z-p:GetPos().z)<=p:GetStepSize()+3
-            and (not threat or escapeSegmentSafe(p:GetPos(),nextQ,threat)) then
-            local clear,duck=navShortcut(p,nextQ)
-            if clear then
-                s.pathIndex=i+1; s.way=nextQ; s.steer=nil; s.detour=nil; s.detourUntil=0
-                s.duck=duck; s.nextThink=0
-                s.waypointDetail="invalid point -> next"; s.waypointDetailUntil=now+2
-                return false
+    s.pointReject=nil
+    if point~=q then
+        if onPath then
+            path[i]=point
+            if mode=="top" then path.mustLand=path.mustLand or {}; path.mustLand[i]=true end
+        end
+        if final then
+            for _,key in ipairs({"patrol","fleeGoal","escapePlan","searchGoal","localGoal","goal","pathGoal"}) do
+                if s[key]==q then s[key]=point end
             end
         end
-        s.waypointDetail="no free waypoint"; s.waypointDetailUntil=now+1
-        -- Leave the existing recovery watchdog in charge of route failure.
-        s.stop=true; s.sprint=false; s.moveIntent=now+1
-        return true
-    end
-    if point~=q then
-        path[i]=point; s.way=point; s.steer=nil; s.detour=nil; s.detourUntil=0
-        if mode=="top" then path.mustLand=path.mustLand or {}; path.mustLand[i]=true end
+        s.way=point; s.steer=nil; s.detour=nil; s.detourUntil=0
         s.waypointDetail="waypoint "..mode; s.waypointDetailUntil=now+2
+        if (point-pos):Length2D()<=12 then s.nextThink=0 end
     end
     return false
 end

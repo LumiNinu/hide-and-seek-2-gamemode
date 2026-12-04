@@ -2817,7 +2817,10 @@ function HS2.UpdateStamina(ply, deltaTime)
 	-- r16: трата, если зажат Shift (и нажата клавиша движения) ИЛИ горизонтальная скорость
 	-- не ниже hs2_stamina_drain_kmh (45 км/ч) даже без Shift; скорость меряем у пилла, если игрок в нём
 	local pill = HS2.GetPillEnt(ply)
-	local speed = (IsValid(pill) and pill or ply):GetVelocity():Length2D()
+	-- Costume pills are parented visual entities; the player owns their movement.
+	-- Only a physical pill has independent movement velocity.
+	local physicalPill = IsValid(pill) and pill.formTable and pill.formTable.type == "phys"
+	local speed = (physicalPill and pill or ply):GetVelocity():Length2D()
 	local now = CurTime()
 	local hasMoveInput = ply:KeyDown(IN_FORWARD) or ply:KeyDown(IN_BACK) or ply:KeyDown(IN_MOVELEFT) or ply:KeyDown(IN_MOVERIGHT)
 	local shift = ply:KeyDown(IN_SPEED) and hasMoveInput and speed > HS2_KmhToU(0.5)

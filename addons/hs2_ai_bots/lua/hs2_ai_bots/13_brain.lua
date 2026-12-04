@@ -167,7 +167,7 @@ function decide(p,s,now)
                 s.previewPatrol=patrol(p,nil,now,false,patrolMode)
             end
             goal=s.patrol
-            if killer and goal then s.sprint=pos:DistToSqr(goal)>180^2 or (s.ambushRushUntil or 0)>now or chaseMomentum(s,now) end
+            if killer and goal then s.sprint=pos:DistToSqr(goal)>80^2 or (s.ambushRushUntil or 0)>now or chaseMomentum(s,now) end
         end
     end
     if not killer and not IsValid(enemy) and (s.seenUntil or 0)<=now then
@@ -184,7 +184,7 @@ function decide(p,s,now)
     skillDecision(p,s,enemy,distance,now)
     -- Preserve intent separately from the geometry controller. Special
     -- abilities may intentionally suppress sprint; do not override those.
-    s.pursuitRun=s.sprint and (chaseMomentum(s,now) or (s.seenUntil or 0)>now)
+    s.pursuitRun=s.sprint -- locomotion intent, including reserve-aware roaming runs
     local skillPill=killer and HS2.GetPillEnt and HS2.GetPillEnt(p)
     if s.abilityMove or (IsValid(skillPill) and (skillPill:GetNWBool("locust_indomain_gen",false) or skillPill:GetNWBool("EnterPortal_redrawn",false))) then
         s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; return
@@ -194,7 +194,12 @@ function decide(p,s,now)
     if s.attack and (clearWay(p,goal,enemy) or (canDuck(p) and clearWay(p,goal,enemy,true))) then s.way=goal; navigateLocal(p,s,now); return end
     if not goal then
         if (s.localAt or 0)<now or (s.localGoal and approachingWaypoint(p,s.localGoal)) then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
-        s.way=s.localGoal; navigateLocal(p,s,now); return
+        s.way=s.localGoal
+        if s.way then
+            s.sprint=manageSprint(p,s,killer or chaseMomentum(s,now) or roamingSprint(p,s,s.way,now),s.danger,now)
+            s.pursuitRun=s.sprint
+        end
+        navigateLocal(p,s,now); return
     end
     -- A visible/aura-confirmed high target may not be connected by the NAV.
     -- Commit to a checked approach before A* diverts to a distant ground path.

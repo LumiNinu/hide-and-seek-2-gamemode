@@ -64,7 +64,8 @@ local function sendSnapshot(bots,recipients,now)
         local mn,mx=hullFor(p,p:Crouching())
         local size=mx-mn
         net.WriteString(tostring(s.perception or "none").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now))
-            ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z))
+            ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z)
+            .." | Shift "..(p:KeyDown(IN_SPEED) and "on" or "off").." | "..(s.recover and "regen" or "ready"))
         local d=s.doorPlan
         net.WriteString(d and IsValid(d.ent) and (d.ent:GetClass().." #"..d.ent:MapCreationID()) or "-")
         net.WriteString(tostring((d and s.doorDetail) or ((s.hop or s.climb) and s.jumpDetail) or ((s.waypointDetailUntil or 0)>now and s.waypointDetail) or ((s.jumpProbeUntil or 0)>now and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))

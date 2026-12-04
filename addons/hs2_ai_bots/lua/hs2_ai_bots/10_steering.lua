@@ -220,7 +220,7 @@ function navigateLocal(p,s,now)
     if followLocalPatch(p,s,now,false) then return end
     if repairActiveWaypoint(p,s,now) then
         if s.way and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
-        if tryLocalRepath(p,s,now) then return end
+        if s.way and tryLocalRepath(p,s,now) then return end
         return
     end
     if not s.way then return end
@@ -276,7 +276,7 @@ function navigateLocal(p,s,now)
         end
         crouchNav=navAttr(s.steerNavArea,crouchFlag)
     end
-    local stairs=math.abs(dest.z-pos.z)>5
+    local stairs=math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
     local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not freeSpot(p,pos)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then
         local dt=passage(p,pos,look,true,target)
