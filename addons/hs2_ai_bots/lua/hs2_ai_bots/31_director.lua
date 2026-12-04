@@ -128,6 +128,12 @@ function directorSearchGoal(p,s,now)
         end
     end
     if h.remaining<=0 then s.directorHint=nil; s.directorInfo=nil; return nil end
+    -- Do not interrupt a normal patrol in the middle of a committed
+    -- doorway, stair flight or temporary collision-checked bypass.
+    local path,index=s.path,s.pathIndex or 1
+    local portal=s.portalSteer
+    if (portal and path and path.portalPairs and path.portalPairs[index]==portal.pair and now<portal.untilTime)
+        or activeLocalPatch(s,now) or stairPathPoint(s) or stairArea(s.currentArea) then return nil end
     if now<nextSearch or now<(s.directorTry or 0) then return nil end
     nextSearch=now+0.4; s.directorTry=now+2.5
     q=patrol(p,nil,now,false,"director")

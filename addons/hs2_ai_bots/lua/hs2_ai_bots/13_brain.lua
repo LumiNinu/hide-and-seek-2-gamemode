@@ -309,12 +309,9 @@ function decide(p,s,now)
             local path,partial=route(p,pos,goal,fleeing and s.lastSeen or nil,not fleeing,useHeat)
             s.pathRetryAt=now+math.Rand(0.9,1.3)
             if path then
-                -- If a refreshed route includes our current area, skip a near
-                -- point behind us only when the following segment is reachable.
-                local index=1
-                if path[2] and not smoothProtected(p,path,1) and not smoothProtected(p,path,2) and oldWay and not reached(pos,oldWay) and path[1]:DistToSqr(pos)<90^2 and path[1]:DistToSqr(oldWay)>path[2]:DistToSqr(oldWay)
-                    and (clearWay(p,path[2]) or (canDuck(p) and clearWay(p,path[2],nil,true))) then index=2 end
-                s.path=path; s.pathGoal=goal; s.pathIndex=index; s.pathPartial=partial; s.pathUsesHeat=useHeat
+                -- Let followPath own checked shortcut selection, including
+                -- the smoothing toggle and the protected-node rules.
+                s.path=path; s.pathGoal=goal; s.pathIndex=1; s.pathPartial=partial; s.pathUsesHeat=useHeat
                 s.repathAt=now+(chase and 1.15 or 2.0)+math.Rand(0,0.5)
             else
                 s.repathAt=now+1.0
