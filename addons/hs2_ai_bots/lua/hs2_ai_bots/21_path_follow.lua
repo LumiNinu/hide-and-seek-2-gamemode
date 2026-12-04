@@ -276,10 +276,34 @@ function sweptArrival(p,q,previous,radius,strict,allowProp)
     if t<0 or t>=1 then return false end
     return arrivalAt(p,previous+(pos-previous)*t,q,radius,strict,allowProp)
 end
+-- A full hull can touch a prop even when the centre ray misses it.
+-- Credit only a real same-height embedded endpoint, never a door or player.
+local function embeddedContact(p,q,radius)
+    local pos=p:GetPos()
+    if not p:OnGround() or not inWaypointCircle(pos,q,radius)
+        or math.abs(q.z-pos.z)>p:GetStepSize()+3 then return false,false end
+    local mn,mx=hullFor(p,p:Crouching())
+    local lift=Vector(0,0,2); local f=filter(p)
+    local function trace(a,b)
+        return util.TraceHull({start=a+lift,endpos=b+lift,mins=mn,maxs=mx,mask=MASK_PLAYERSOLID,
+            collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    end
+    local at=trace(q,q)
+    if not blocked(at) or isDoor(at.Entity) then return false,false end
+    local tr=trace(pos,q)
+    if not tr.Hit or tr.StartSolid or tr.AllSolid or isDoor(tr.Entity)
+        or tr.HitNormal.z>0.6 or (tr.HitPos-(pos+lift)):Length2D()>12 then return false,false end
+    local ent=tr.Entity
+    local prop=IsValid(ent) and waypointProps[ent:GetClass()]
+    local a,b=standingNavArea(pos),standingNavArea(q)
+    local same=navValid(a) and navValid(b) and a:GetID()==b:GetID()
+    if not ((prop and at.Entity==ent) or (same and tr.HitWorld and at.HitWorld)) then return false,false end
+    return true,same
+end
 function patrolArrived(p,s,now)
     local q=s.patrol
     if not q then return false end
-    if s.path and s.path.tight and s.path.tight[s.pathIndex or 1] then return false end
+    if s.path and ((s.path.tight and s.path.tight[s.pathIndex or 1]) or (s.path.mustLand and s.path.mustLand[s.pathIndex or 1])) then return false end
     local pos=p:GetPos(); local prev=s.patrolSampleGoal==q and now-(s.patrolSampleAt or 0)<0.6 and s.patrolSample or nil
     s.patrolSampleGoal=q; s.patrolSample=pos; s.patrolSampleAt=now
     local exploring=not heatCombat(p,s,now)
@@ -287,6 +311,14 @@ function patrolArrived(p,s,now)
     if exploring and waypointBodyArrived(p,s,q,normalWaypointRadius(),now) then
         s.waypointDetail="body volume -> patrol"; s.waypointDetailUntil=now+2
         return true
+    end
+    if exploring and inWaypointCircle(pos,q,normalWaypointRadius()) and now>=(s.patrolContactAt or 0) then
+        s.patrolContactAt=now+0.20
+        local contact,same=embeddedContact(p,q,normalWaypointRadius())
+        if contact and same then
+            s.waypointDetail="hull contact -> patrol"; s.waypointDetailUntil=now+2
+            return true
+        end
     end
     return false
 end
@@ -366,7 +398,7 @@ function fastPortalAdvance(p,s,now)
         and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
             or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then clear,duck=navShortcut(p,nextQ) end
     s.stop=not clear
-    if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0; s.sprint=not duck and pursuitPressure(p,s,now) end
+    if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0; s.sprint=not duck and (s.pursuitRun or pursuitPressure(p,s,now)) end
     return true
 end
 
@@ -413,7 +445,7 @@ function steerPortal(p,s,now)
         plan.checkAt=now+0.25
         if not doorSegment(p,pos,plan.goal,plan.duck) then s.portalSteer=nil; return false end
     end
-    s.steer=plan.goal; s.stop=false; s.sprint=plan.cross and not plan.duck and pursuitPressure(p,s,now); s.duck=plan.duck
+    s.steer=plan.goal; s.stop=false; s.sprint=plan.cross and not plan.duck and (s.pursuitRun or pursuitPressure(p,s,now)); s.duck=plan.duck
     s.duckUntil=plan.duck and now+0.5 or 0
     s.detour=nil; s.detourUntil=0; s.moveIntent=now+0.8
     s.waypointDetail=plan.duck and "portal duck" or "portal center"; s.waypointDetailUntil=now+0.6
@@ -516,6 +548,7 @@ function followPath(p,s,now)
                 local ray=util.TraceLine({start=pos+h,endpos=q+h,mask=MASK_PLAYERSOLID,
                     collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
                 contact=contactArrival(p,pos,q,radius,ray,h)
+                if not contact then contact=embeddedContact(p,q,radius) end
             end
             for j=index+1,math.min(index+4,#path) do
                 if path.mustLand and path.mustLand[j] then break end
@@ -525,7 +558,7 @@ function followPath(p,s,now)
                 local side=contact and immediate and not (path.tight and path.tight[j])
                     and math.abs(candidate.z-pos.z)<=p:GetStepSize()+3 and toNext:Length2D()>12
                     and toPoint:Dot(toNext)>=-0.65*toPoint:Length2D()*toNext:Length2D()
-                if toPoint:Length2D()<8 or toPoint:Dot(toNext)>=0 or side then
+                if toPoint:Length2D()<8 or toPoint:Dot(toNext)>=0 or side or (contact and immediate and not (path.tight and path.tight[j])) then
                     local clear,crouch=safeNext(candidate)
                     if clear then
                         nextIndex=j; duck=crouch

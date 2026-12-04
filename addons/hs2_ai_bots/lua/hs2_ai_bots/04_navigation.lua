@@ -268,6 +268,7 @@ function repairActiveWaypoint(p,s,now)
         end
         s.waypointDetail="embedded: reroute"; s.waypointDetailUntil=now+1
         if now-reject.at>=1.15 then
+            if q==s.searchGoal then s.searchGoal=nil end
             s.pointReject=nil; failRoute(p,s,now); s.nextThink=0
             return true
         end

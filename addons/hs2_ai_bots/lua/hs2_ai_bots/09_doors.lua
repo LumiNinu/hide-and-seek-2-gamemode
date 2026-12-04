@@ -161,8 +161,10 @@ function buttonStand(p,e,avoid)
     if best then return best,bestPath and {best} or nil end
 end
 function doorMove(p,s,point,run)
-    local chase=p:Team()==TEAM_HS_KILLER and (IsValid(s.enemy) or (s.seenUntil or 0)>CurTime())
-    s.way=point; s.steer=point; s.stop=false; s.sprint=run or (chase and s.doorPhase=="cross" and manageSprint(p,s,true,s.danger,CurTime())) or false; s.duck=false
+    local now=CurTime()
+    local want=p:Team()==TEAM_HS_KILLER or pursuitPressure(p,s,now) or (s.roamRunUntil or 0)>now
+    s.way=point; s.steer=point; s.stop=false; s.sprint=run or (want and s.doorPhase=="cross" and manageSprint(p,s,true,s.danger,now)) or false; s.duck=false
+    s.pursuitRun=s.sprint
     if not run then
         local delta=point-p:GetPos(); local q=p:GetPos()+delta:GetNormalized()*math.min(delta:Length(),56)
         if canDuck(p) and blocked(passage(p,p:GetPos(),q,false)) and not blocked(passage(p,p:GetPos(),q,true)) then s.duck=true; s.duckUntil=CurTime()+1.4 end

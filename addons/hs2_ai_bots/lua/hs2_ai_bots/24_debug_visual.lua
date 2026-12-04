@@ -63,9 +63,13 @@ local function sendSnapshot(bots,recipients,now)
         net.WriteString(navValid(s.currentArea) and tostring(s.currentArea:GetID()) or "none")
         local mn,mx=hullFor(p,p:Crouching())
         local size=mx-mn
+        local killer=p:Team()==TEAM_HS_KILLER
+        local proximity=cvnum(killer and "hs2_stamina_proximity" or "hs2_stamina_proximity_surv",killer and 1 or 0)~=0
+        local free=proximity and isfunction(HS2_StaminaEnemyNear) and not HS2_StaminaEnemyNear(p,killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER)
         net.WriteString(tostring(s.perception or "none").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now))
             ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z)
-            .." | Shift "..(p:KeyDown(IN_SPEED) and "on" or "off").." | "..(s.recover and "regen" or "ready"))
+            .." | Shift "..(p:KeyDown(IN_SPEED) and "on" or "off").." | "..(s.recover and "regen" or "ready")
+            ..(free and " | proximity free" or ""))
         local d=s.doorPlan
         net.WriteString(d and IsValid(d.ent) and (d.ent:GetClass().." #"..d.ent:MapCreationID()) or "-")
         net.WriteString(tostring((d and s.doorDetail) or ((s.hop or s.climb) and s.jumpDetail) or ((s.waypointDetailUntil or 0)>now and s.waypointDetail) or ((s.jumpProbeUntil or 0)>now and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
