@@ -4367,11 +4367,19 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 	elseif action == "stamina_defaults" then
 		if not ply:IsSuperAdmin() then return end
 
-		for k in pairs(HS2_DEFAULTS or {}) do HS2_ResetCV(k) end
+		-- This button resets only the stamina tab, not all HS2_DEFAULTS.
+		for _,k in ipairs({
+			"hs2_stamina_enabled","hs2_stamina_survivor","hs2_stamina_killer",
+			"hs2_sprint_drain","hs2_sprint_drain_killer","hs2_stamina_regen","hs2_stamina_regen_killer",
+			"hs2_regen_delay","hs2_exhaust_time","hs2_stamina_drain_kmh",
+			"hs2_stamina_proximity","hs2_stamina_proximity_surv","hs2_proximity_radius","hs2_proximity_z"
+		}) do HS2_ResetCV(k) end
+		HS2.SendSettingsSnapshot(ply)
 
 	elseif action == "defaults_all" then
 		if not ply:IsSuperAdmin() then return end
 		for k in pairs(HS2_AdminConVars) do HS2_ResetCV(k) end
+		HS2.SendSettingsSnapshot(ply)
 
 	elseif action == "set_default" then
 		-- field = значение; "" — забыть своё (вернуть встроенное из shared.lua)
