@@ -29,6 +29,13 @@ function ENT:Initialize()
         ply:SetHull(-Vector(hull.x / 2, hull.y / 2, 0), Vector(hull.x / 2, hull.y / 2, hull.z))
         ply:SetHullDuck(Vector(-16, -16, 0), Vector(16, 16, 36))
     end
+    -- Establish the same camera offsets on server and owning client before
+    -- predicted movement starts. Do not rewrite them each Think.
+    if SERVER or ply == LocalPlayer() then
+        local camOffset = self.formTable.camera and self.formTable.camera.offset or Vector(0, 0, 64)
+        ply:SetViewOffset(camOffset)
+        ply:SetViewOffsetDucked(camOffset - Vector(0, 0, tonumber(self.formTable.duckBy) or 36))
+    end
     ply:SetRenderMode(RENDERMODE_NONE)
     --Do this so weapon equips are not blocked
     pk_pills.mapEnt(ply, nil)
@@ -55,11 +62,7 @@ function ENT:Initialize()
         ply:SetNotSolid(false)
         ply:DrawViewModel(false)
         --ply:DrawWorldModel(false)
-        local camOffset = self.formTable.camera and self.formTable.camera.offset or Vector(0, 0, 64)
-        --clside this?
         ply:SetStepSize(hull.z / 4)
-        ply:SetViewOffset(camOffset)
-        ply:SetViewOffsetDucked(camOffset - Vector(0, 0, 36))
         local speed = self.formTable.moveSpeed or {}
         ply:SetWalkSpeed(speed.walk or 200)
         ply:SetRunSpeed(speed.run or speed.walk or 500)
@@ -269,10 +272,12 @@ function ENT:OnRemove()
     if newType ~= "ply" and IsValid(ply) then
         ply.HS2_PillHullKey = nil
         ply:ResetHull()
-
-        if SERVER then
+        if SERVER or ply == LocalPlayer() then
             ply:SetViewOffset(Vector(0, 0, 64))
             ply:SetViewOffsetDucked(Vector(0, 0, 28))
+        end
+
+        if SERVER then
             ply:SetStepSize(18)
             -- Not sure if this chunk is needed... leaving it for now.
             ply:Freeze(false)
@@ -329,11 +334,8 @@ function ENT:Think()
         --local useSeqVel=true
         local overrideRate
 
-        local camOffset = self.formTable.camera and self.formTable.camera.offset or Vector(0, 0, 64)
-
-        ply:SetViewOffset(camOffset)
-        ply:SetViewOffsetDucked(camOffset - Vector(0, 0, duckBy))
-
+        -- View offsets are initialized once in Initialize. duckBy used
+        -- to be an out-of-scope variable here.
         -- HS2: слишком мелкие модели пиллов подрастают до hs2_pill_min_height (shared.lua)
         local hs2Scale = HS2_PillScale and HS2_PillScale(self, puppet) or self.formTable.modelScale
         if hs2Scale then
@@ -382,7 +384,7 @@ function ENT:Think()
         elseif ply:WaterLevel() > 2 then
             anim = anims["swim"] or anims["glide"] or anims["idle"]
         elseif ply:IsOnGround() then
-            if ply:Crouching() then
+            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                 else

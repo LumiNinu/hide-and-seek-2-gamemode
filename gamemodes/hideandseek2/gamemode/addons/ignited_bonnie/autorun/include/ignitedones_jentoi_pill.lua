@@ -64,7 +64,7 @@ hook.Add("OnEntityCreated", "ignitedones_gentoi_iniatlize", function(ent)
                         elseif ply:WaterLevel() > 2 then
                             anim = anims["swim"] or anims["glide"] or anims["idle"]
                         elseif ply:IsOnGround() then
-                            if ply:Crouching() then
+                            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                 else

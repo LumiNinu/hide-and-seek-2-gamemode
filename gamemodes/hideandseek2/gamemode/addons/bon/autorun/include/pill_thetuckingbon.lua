@@ -256,6 +256,11 @@ hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed", function(ent)
                     ply:SetRenderMode(RENDERMODE_NONE)
                     pk_pills.mapEnt(ply, nil)
 
+                    if SERVER or ply == LocalPlayer() then
+                        local camOffset = Vector(0, 0, 64)
+                        ply:SetViewOffset(camOffset)
+                        ply:SetViewOffsetDucked(camOffset - Vector(0, 0, duckBy * 0.15))
+                    end
                     if SERVER then
                         if ply:FlashlightIsOn() then
                             ply:Flashlight(false)
@@ -265,11 +270,7 @@ hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed", function(ent)
                         ply:SetNotSolid(false)
                         ply:DrawViewModel(false)
 
-                        local camOffset = Vector(0, 0, 64) --
-                        --clside this?
                         ply:SetStepSize(hull.z / 4)
-                        ply:SetViewOffset(camOffset)
-                        ply:SetViewOffsetDucked(camOffset - Vector(0, 0, duckBy*0.15) )
                         
                     end
                     pk_pills.mapEnt(ply, self)
@@ -329,7 +330,7 @@ hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed", function(ent)
                         elseif ply:WaterLevel() > 2 then
                             anim = anims["swim"] or anims["glide"] or anims["idle"]
                         elseif ply:IsOnGround() then
-                            if ply:Crouching() then
+                            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                 else
