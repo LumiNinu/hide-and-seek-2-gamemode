@@ -154,7 +154,13 @@ function decide(p,s,now)
         if not goal and not killer and not lms and not forcedExplore(s,now) then goal=exploreDoor(p,s,now) end
         if not goal then
             local patrolMode=killer and "hunt" or ((lms or style=="sneaky") and "hide" or nil)
-            if patrolExpired(p,s,now) and (s.patrolTry or 0)<now then
+            -- Arrival is not subject to the patrol retry timer. Consume
+            -- the finished circle in the brain just as in StartCommand.
+            if s.patrol and patrolArrived(p,s,now) then
+                preparePatrolFlow(p,s,now)
+                finishPatrol(p,s,now)
+            end
+            if (not s.patrol or (s.patrolAt or 0)<=now and patrolExpired(p,s,now)) and (s.patrolTry or 0)<now then
                 s.patrolTry=now+1.5
                 local nextPatrol=takePatrolPreview(s,now) or patrol(p,nil,now,false,patrolMode)
                 if nextPatrol or patrolArrived(p,s,now) then

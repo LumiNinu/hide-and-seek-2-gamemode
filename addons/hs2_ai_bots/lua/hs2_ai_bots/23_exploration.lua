@@ -88,7 +88,16 @@ function finishPatrol(p,s,now)
     local nextGoal=takePatrolPreview(s,now)
     s.flowFor=nil; s.flowLead=nil; s.flowUntil=nil
     local pos=p:GetPos()
-    if flow and (not nextGoal or not navShortcut(p,nextGoal)) then
+    -- A preview beyond local trace range can still have a clear first
+    -- leg. Prefer it rather than changing direction at each circle.
+    local function leadTo(q)
+        if not q then return nil end
+        local delta=q-pos; delta.z=0
+        if delta:Length2D()<=120 then return q end
+        return groundPoint(p,pos+delta:GetNormalized()*120)
+    end
+    local previewLead=leadTo(nextGoal)
+    if flow and (not previewLead or not navShortcut(p,previewLead)) then
         local clear,duck=navShortcut(p,flow)
         if clear and (flow-pos):Length2D()>normalWaypointRadius()+8 then nextGoal=flow end
     end
@@ -97,9 +106,7 @@ function finishPatrol(p,s,now)
     s.way=nil; s.steer=nil; s.detour=nil; s.detourUntil=0; s.nextThink=0
     if not nextGoal then return end
     rememberRoam(s,nextGoal,now)
-    local delta=nextGoal-pos; delta.z=0
-    local lead=nextGoal
-    if delta:Length2D()>120 then lead=groundPoint(p,pos+delta:GetNormalized()*120) end
+    local lead=leadTo(nextGoal)
     if lead then
         local clear,duck=navShortcut(p,lead)
         if clear then

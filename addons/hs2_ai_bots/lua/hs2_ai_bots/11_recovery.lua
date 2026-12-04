@@ -98,7 +98,6 @@ end
 -- In tight rooms a useful escape may be only 16-32 units long. Probe
 -- the real hull, including standing and duck height, without relocating it.
 local function shortRecovery(p,s,u,pos,routeDir,stage)
-    local f=filter(p)
     local yaw=routeDir:Angle().y
     local dirs={0,35,-35,90,-90,145,-145,180}
     local best,bestDuck,bestDir,bestScore
@@ -293,9 +292,12 @@ function updateRecovery(p,s,now)
         if looping then s.lastUnstuck="route oscillation" end
     end
     local moved=(pos-u.origin):Length2D()
-    if moved>=64 or (u.goal and (pos-u.goal):Length2D()<=7 and moved>=(u.short and 12 or 28)) then
+    if moved>=64 or (u.goal and (pos-u.goal):Length2D()<=(u.short and 7 or 14) and moved>=(u.short and 12 or 28)) then
+        -- A short move forward may actually clear a jamb. Do not mark the
+        -- original directed edge bad merely because this was a 360 scan.
+        local forwardShort=u.short and u.dir and u.dir:Dot(Angle(0,u.yaw,0):Forward())>0.65
         -- Do not immediately send a bot back to the same blocked waypoint.
-        if u.stage and u.stage>=2 then
+        if u.stage and u.stage>=2 and not forwardShort then
             if u.oldEdge then s.badEdges=s.badEdges or {}; s.badEdges[u.oldEdge]=now+6 end
             if u.oldWay then s.badGoal=u.oldWay; s.badGoalUntil=now+5 end
             if not heatCombat(p,s,now) and s.patrol and u.oldGoal==s.patrol then
