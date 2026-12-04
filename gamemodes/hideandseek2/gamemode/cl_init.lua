@@ -1823,9 +1823,13 @@ function HS2_OpenAdminMenu()
 			box:DockMargin(0, 5, 8, 5)
 			box:SetSize(20, 20)
 			box:SetChecked(HS2_CVVal(cvar, 0) == 1)
-		HS2_RegCV(cvar, function(v)
-			if IsValid(box) and box.SetChecked then box:SetChecked(v == 1) end
-		end)
+		local function SyncCheck(v)
+			if not IsValid(row) or not IsValid(box) then return end
+			row.sync=true
+			box:SetChecked(v)
+			row.sync=nil
+		end
+		HS2_RegCV(cvar,function(v) SyncCheck(v==1) end)
 
 			box.Paint = function(self, w, h)
 				draw.RoundedBox(4, 0, 0, w, h, Color(20, 20, 26, 255))
@@ -1845,6 +1849,7 @@ function HS2_OpenAdminMenu()
 			lbl:SetTextColor(Color(235, 235, 235))
 
 			box.OnChange = function(p, v)
+				if row.sync then return end
 				HS2_PlayUISound("click")
 				HS2_SrvCV[cvar] = v and "1" or "0"
 				row.hold = RealTime() + 1.5
@@ -1856,7 +1861,7 @@ function HS2_OpenAdminMenu()
 				if (row.nextT or 0) > RealTime() or (row.hold or 0) > RealTime() then return end
 				row.nextT = RealTime() + 0.5
 				local on = HS2_CVVal(cvar, 0) == 1
-				if box:GetChecked() ~= on then box:SetChecked(on) end
+				if box:GetChecked()~=on then SyncCheck(on) end
 			end
 
 			if HS2_SetUI_Row then HS2_SetUI_Row(tSet, row, label, cvar, "check") end
@@ -1954,9 +1959,8 @@ function HS2_OpenAdminMenu()
 			row.hold = RealTime() + 1.5
 			if IsValid(entry) and not entry:HasFocus() then entry:SetText(Fmt(last)) end
 			if IsValid(entry2) and not entry2:HasFocus() then entry2:SetText(Fmt(last)) end
-			timer.Create("HS2_CVSend_" .. cvar, 0.25, 1, function()
-				if last ~= nil then Send(last) end
-			end)
+			local requested=last
+			timer.Create("HS2_CVSend_" .. cvar,0.25,1,function() Send(requested) end)
 		end
 
 		-- живое обновление раз в 0.5 с, пока поле не редактируется
@@ -1976,7 +1980,10 @@ function HS2_OpenAdminMenu()
 		end
 
 		local function Commit(source)
-			if not IsValid(source) then return end
+			if not IsValid(source) or row.sync then return end
+			-- A focus/blur without typing must not send a rounded or
+			-- clamped display value back to the server.
+			if source.hs2FocusValue==nil or source:GetValue()==source.hs2FocusValue then return end
 			local v = tonumber((string.gsub(source:GetValue() or "", ",", ".")))
 			if not v then
 				entry:SetText(Fmt(CVNow()))
@@ -1990,10 +1997,15 @@ function HS2_OpenAdminMenu()
 			entry2:SetText(Fmt(n))
 			row.sync = nil
 			row.hold = RealTime() + 1.5
-			last = n
+			last=n
+			source.hs2FocusValue=Fmt(n)
+			timer.Remove("HS2_CVSend_"..cvar)
 			Send(n)
 		end
 
+		for _,field in ipairs({entry,entry2}) do
+			field.OnGetFocus=function(self) self.hs2FocusValue=self:GetValue() end
+		end
 		entry.OnEnter = function(self) Commit(self) end
 		entry.OnLoseFocus = function(self) Commit(self) end
 		entry2.OnEnter = function(self) Commit(self) end
@@ -2004,6 +2016,8 @@ function HS2_OpenAdminMenu()
 		HS2_MakeEntryTypable(entry2)
 
 		HS2_RegCV(cvar, function(v)
+			if not IsValid(row) then return end
+			if (row.hold or 0)>RealTime() or entry:HasFocus() or entry2:HasFocus() then return end
 			local n = Round(v)
 			row.sync = true
 			if IsValid(num) then num:SetValue(n) end

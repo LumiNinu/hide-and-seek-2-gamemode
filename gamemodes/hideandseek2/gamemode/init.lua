@@ -136,14 +136,13 @@ local HS2_SetSetting
 -- сброс одной настройки к умолчанию (своему или встроенному); true — если значение изменилось
 local function HS2_ResetCV(name)
 	local cv, d = GetConVar(name), HS2_DefaultOf(name)
-	if not cv or not d or cv:GetString() == d then return false end
-	cv:SetString(d)
+	if not cv or not d then return false end
+	if cv:GetString()~=d then cv:SetString(d) end
 	return HS2_SetSetting("cv_" .. name, cv:GetString())
 end
 
-HS2.NetReceive("HS2_SettingsReq", 1, 3, function(len, ply)
-	if not IsValid(ply) or not ply:IsAdmin() then return end
-
+function HS2.SendSettingsSnapshot(ply)
+	if not IsValid(ply) or not ply:IsAdmin() or not HS2.CvarsReady then return end
 	local t = {}
 
 	for name in pairs(HS2_AdminConVars) do
@@ -155,6 +154,9 @@ HS2.NetReceive("HS2_SettingsReq", 1, 3, function(len, ply)
 	net.WriteTable(t)
 	net.Send(ply)
 	if ply:IsSuperAdmin() then HS2_SendDefaults(ply) end
+end
+HS2.NetReceive("HS2_SettingsReq",1,3,function(_,ply)
+	HS2.SendSettingsSnapshot(ply)
 end)
 
 function HS2_GetCosmeticModelSafe(ply)
@@ -264,28 +266,21 @@ local PACK_PLY_NWINTS = { -- блоки движения Gentoi-паков «д�
 
 HS2.SQLWrite("CREATE TABLE IF NOT EXISTS hs2_settings (key TEXT PRIMARY KEY, value TEXT)","settings schema")
 HS2.SettingRetry=HS2.SettingRetry or {}
-local function HS2_GetSetting(k,def)
-	if HS2.SettingRetry[k]~=nil then return HS2.SettingRetry[k] end
-	local rows=HS2.SQLQuery("SELECT value FROM hs2_settings WHERE key = "..sql.SQLStr(k),"read setting "..k)
-	if rows==false then return nil end
-	return istable(rows) and rows[1] and rows[1].value or def
-end
+-- Only successful commits update the known persisted value. A failed
+-- change remains pending; returning to the last saved value cancels it.
+HS2.CvarStored=HS2.CvarStored or {}
 HS2_SetSetting=function(k,v)
 	v=tostring(v)
+	if HS2.CvarStored[k]==v then HS2.SettingRetry[k]=nil; return true end
 	local ok=HS2.SQLAtomic("setting "..k,function()
 		return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_settings (key, value) VALUES ("..sql.SQLStr(k)..", "..sql.SQLStr(v)..")","setting "..k)
 	end)
+	if ok then HS2.CvarStored[k]=v end
 	HS2.SettingRetry[k]=not ok and v or nil
 	return ok
 end
-	timer.Simple(0.8, function()
-		if HS2_GetSetting("pill_jump_equal_migrated", "") ~= "" then return end
-		HS2_SetSetting("pill_jump_equal_migrated", "1")
-		local cv = GetConVar("hs2_pill_jump_power")
-		if cv and HS2_GetSetting("cv_hs2_pill_jump_power", "") == "" and tonumber(cv:GetString()) == 260 then
-			cv:SetString("200")
-		end
-	end)
+-- Obsolete R11/R19/R21 and jump/voice migrations intentionally retired.
+-- Startup must never silently replace a saved admin value.
 
 
 function HS2.ClearPackLocks(ply)
@@ -4257,6 +4252,15 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 	local target = net.ReadString()
 	local field = net.ReadString()
 
+	-- Reject setting edits while SQL/startup configuration is being restored.
+	-- Do not persist a half-initialized value sent by an early P-menu.
+	if not HS2.CvarsReady and (action=="setconvar" or action=="stamina" or action=="lms"
+		or action=="stamina_defaults" or action=="defaults_all" or action=="set_default"
+		or action=="defaults_save_all" or action=="defaults_clear_all") then
+		ply:ChatPrint("[HS2 SQL] "..HS2_TR(ply,"Настройки ещё загружаются. Повтори после загрузки.","Settings are still loading. Retry after initialization."))
+		return
+	end
+
 	if action == "start" then
 		HS2.StartRound()
 	elseif action == "stop" then
@@ -5909,132 +5913,109 @@ end)
 
 --[[ DEDICATED: restore P-menu convar values from SQL on map start ]]
 
+-- SQL is authoritative over startup cfg/defaults for explicitly stored
+-- values. Never run old balance migrations or save startup resets.
 HS2.CvarsReady=false
 HS2.CvarObserved={}
+HS2.CvarApplying=false
+local function HS2_ObserveCV(name,cv)
+	HS2.CvarObserved[name]=cv:GetString()
+	cvars.AddChangeCallback(name,function(n,old,new)
+		if HS2.CvarsReady and not HS2.CvarApplying and old~=new then
+			HS2.CvarObserved[n]=new
+			HS2_SetSetting("cv_"..n,new)
+		end
+	end,"HS2_ImmediateSQL")
+end
+
+local function HS2_ApplySavedCV(name,cv)
+	local key="cv_"..name
+	local saved=HS2.SettingRetry[key]
+	if saved==nil then saved=HS2.CvarStored[key] end
+	if saved==nil and not HS2.RecordBlocked.custom_defaults then saved=HS2_CustomDefaults[name] end
+	if saved~=nil and cv:GetString()~=tostring(saved) then
+		HS2.CvarApplying=true
+		cv:SetString(tostring(saved))
+		HS2.CvarApplying=false
+	end
+	return cv:GetString()
+end
+
 function HS2.FlushChangedCVs()
 	if not HS2.CvarsReady then return false end
 	local ok=true
 	for name in pairs(HS2_AdminConVars) do
 		local cv=GetConVar(name)
 		if cv then
-			local current=cv:GetString()
-			if HS2.CvarObserved[name]~=nil and HS2.CvarObserved[name]~=current then
-				if not HS2_SetSetting("cv_"..name,current) then ok=false end
+			if HS2.CvarObserved[name]==nil then
+				-- Addons can create their ConVar later than the gamemode.
+				-- Restore its SQL value before observing/saving it.
+				local actual=HS2_ApplySavedCV(name,cv)
+				HS2_ObserveCV(name,cv)
+				if HS2.CvarStored["cv_"..name]==nil and not HS2_SetSetting("cv_"..name,actual) then ok=false end
+			else
+				local current=cv:GetString()
+				if HS2.CvarObserved[name]~=current then
+					if not HS2_SetSetting("cv_"..name,current) then ok=false end
+					HS2.CvarObserved[name]=current
+				end
 			end
-			HS2.CvarObserved[name]=current
 		end
 	end
 	return ok
 end
-function HS2.RestoreSavedConVars()
+
+function HS2.RestoreSavedConVars(final)
 	HS2.CvarsReady=false
-	local rows=HS2.SQLQuery("SELECT key, value FROM hs2_settings WHERE key LIKE 'cv_%'","restore settings")
+	local rows=HS2.SQLQuery("SELECT key,value FROM hs2_settings WHERE key LIKE 'cv_%'","restore settings")
 	if rows==false then
 		HS2.CvarRestoreError=true
-		timer.Create("HS2_CvarRestore",5,1,HS2.RestoreSavedConVars); return
+		timer.Create("HS2_CvarRestore",5,1,function() HS2.RestoreSavedConVars(true) end)
+		return false
 	end
 	HS2.CvarRestoreError=nil
-
-	-- r16: свои умолчания админа — для настроек, которые ни разу не сохраняли
-	local saved = {}
-	for _, r in ipairs(istable(rows) and rows or {}) do saved[string.sub(r.key, 4)] = true end
-	for name, v in pairs(HS2_CustomDefaults) do
-		local cv = HS2_AdminConVars[name] and not saved[name] and GetConVar(name)
-		if cv and HS2.SettingRetry["cv_"..name]==nil then cv:SetString(tostring(v)) end
-	end
-
-	-- r19: разовый перенос новых умолчаний (только если стояло старое умолчание — свои значения админа не трогаем)
-	timer.Simple(0.7, function()
-		if HS2_GetSetting("r19_defaults_migrated", "") ~= "" then return end
-		HS2_SetSetting("r19_defaults_migrated", "1")
-		for k, ov in pairs({ hs2_luck_coin_cd = "8", hs2_trap_cd = "30", hs2_ng_taser_stun = "2" }) do
-			local cv = GetConVar(k)
-			if cv and (tonumber(cv:GetString()) == tonumber(ov) or (k == "hs2_trap_cd" and cv:GetFloat() > 10)) then
-				local v = HS2_CustomDefaults[k] ~= nil and tostring(HS2_CustomDefaults[k]) or HS2_DEFAULTS[k]
-				if k == "hs2_trap_cd" and (tonumber(v) or 10) > 10 then v = "10" end
-				cv:SetString(v)
-				HS2_SetSetting("cv_" .. k, v)
-			end
-		end
-	end)
-
-	-- разовый перенос R11: новые значения выносливости и скоростей поверх сохранённых старых
-	timer.Simple(0.6, function()
-		if HS2_GetSetting("r11_defaults_migrated", "") ~= "" then return end
-		HS2_SetSetting("r11_defaults_migrated", "1")
-		local set = {
-			hs2_stamina_survivor = HS2_DEFAULTS.hs2_stamina_survivor, hs2_stamina_killer = HS2_DEFAULTS.hs2_stamina_killer,
-			hs2_sprint_drain = HS2_DEFAULTS.hs2_sprint_drain, hs2_sprint_drain_killer = HS2_DEFAULTS.hs2_sprint_drain_killer,
-			hs2_stamina_regen = HS2_DEFAULTS.hs2_stamina_regen, hs2_stamina_regen_killer = HS2_DEFAULTS.hs2_stamina_regen_killer,
-			hs2_killer_speed_kmh = "38.5", hs2_kl_walk_kmh = "7", hs2_sv_walk_kmh = "14", hs2_sv_run_kmh = "37", hs2_chase_z = "160",
-		}
-		for k, v in pairs(set) do
-			local cv = GetConVar(k)
-			if cv then
-				cv:SetString(v)
-				HS2_SetSetting("cv_" .. k, v)
-			end
-		end
-	end)
-
-	-- r21: единый присед-бег киллеров — 12 км/ч, включая Withered Bon.
-	timer.Simple(0.9, function()
-		if HS2_GetSetting("r21_pill_crouchrun_migrated", "") ~= "" then return end
-		HS2_SetSetting("r21_pill_crouchrun_migrated", "1")
-		local cv = GetConVar("hs2_kl_crouchrun_kmh")
-		if not cv then return end
-		cv:SetString("12")
-		HS2_SetSetting("cv_hs2_kl_crouchrun_kmh", cv:GetString())
-	end)
-
-	-- r21: старый сохранённый лимит адреналина Runner 40 км/ч поднимаем до 47.
-	timer.Simple(1, function()
-		if HS2_GetSetting("r21_runner_adrenaline_run_migrated", "") ~= "" then return end
-		HS2_SetSetting("r21_runner_adrenaline_run_migrated", "1")
-		local cv = GetConVar("hs2_runner_adrenaline_run_kmh")
-		if not cv or cv:GetFloat() > 40 then return end
-		cv:SetString("47")
-		HS2_SetSetting("cv_hs2_runner_adrenaline_run_kmh", cv:GetString())
-	end)
-
-	-- разовый перенос: старый радиус голоса 1000 был слишком мал -> новый по умолчанию из HS2_DEFAULTS_GEAR
-	timer.Simple(0.5, function()
-		if HS2_GetSetting("vc_radius_migrated", "") ~= "" then return end
-		HS2_SetSetting("vc_radius_migrated", "1")
-		local cv = GetConVar("hs2_voice_radius")
-		if cv and cv:GetFloat() <= 1000 then
-			cv:SetString(HS2_DEFAULTS_GEAR.hs2_voice_radius)
-			HS2_SetSetting("cv_hs2_voice_radius", HS2_DEFAULTS_GEAR.hs2_voice_radius)
-		end
-	end)
-
-	for _, r in ipairs(istable(rows) and rows or {}) do
-		local name = string.sub(r.key, 4)
-
-		if HS2_AdminConVars[name] then
-			local cv = GetConVar(name)
-
-			if cv then
-				cv:SetString(HS2.SettingRetry[r.key] or r.value)
-			end
-		end
-	end
-	-- Track console/other admin changes as well as P-menu writes.
+	HS2.CvarStored={}
+	for _,r in ipairs(rows or {}) do HS2.CvarStored[r.key]=r.value end
+	local missing={}
 	for name in pairs(HS2_AdminConVars) do
 		local cv=GetConVar(name)
 		if cv then
-			HS2.CvarObserved[name]=cv:GetString()
-			cvars.AddChangeCallback(name,function(n,old,new)
-				if HS2.CvarsReady and old~=new then
-					HS2.CvarObserved[n]=new
-					HS2_SetSetting("cv_"..n,new)
-				end
-			end,"HS2_ImmediateSQL")
+			local actual=HS2_ApplySavedCV(name,cv)
+			local key="cv_"..name
+			if final and HS2.CvarStored[key]==nil and HS2.SettingRetry[key]==nil then
+				missing[key]=actual
+			end
+			if final then HS2_ObserveCV(name,cv) end
+		end
+	end
+	if not final then return true end
+	-- Snapshot only never-saved settings, atomically. Existing rows,
+	-- including "0" and values equal to defaults, are not overwritten.
+	if next(missing) then
+		local ok=HS2.SQLAtomic("initialize missing settings",function()
+			for k,v in pairs(missing) do
+				if not HS2.SQLWrite("INSERT OR IGNORE INTO hs2_settings (key,value) VALUES ("..sql.SQLStr(k)..", "..sql.SQLStr(v)..")","initialize "..k) then return false end
+			end
+			return true
+		end)
+		for k,v in pairs(missing) do
+			if ok then HS2.CvarStored[k]=v else HS2.SettingRetry[k]=v end
 		end
 	end
 	HS2.CvarsReady=true
+	for _,ply in ipairs(player.GetAll()) do HS2.SendSettingsSnapshot(ply) end
+	return true
 end
-timer.Create("HS2_CvarRestore",1,1,HS2.RestoreSavedConVars)
+
+-- Apply saved values now, then once after map initialization, while
+-- observation is still disabled. Late engine cfg cannot overwrite SQL
+-- during this startup window. Hot reload has the timer fallback.
+HS2.RestoreSavedConVars(false)
+timer.Create("HS2_CvarRestore",3,1,function() HS2.RestoreSavedConVars(true) end)
+hook.Add("InitPostEntity","HS2_CvarRestoreAfterMap",function()
+	if HS2.CvarsReady then return end
+	timer.Create("HS2_CvarRestore",2,1,function() HS2.RestoreSavedConVars(true) end)
+end)
 timer.Create("HS2_CvarFallback",1,0,function() HS2.FlushChangedCVs() end)
 
 --[[ ===== OnOffJump + FixJump (буквально, без адаптации) ===== ]]
