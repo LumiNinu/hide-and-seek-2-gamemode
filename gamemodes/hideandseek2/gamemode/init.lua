@@ -74,7 +74,9 @@ util.AddNetworkString("HS2_DefaultsData")
 
 -- Persistent server JSON records, migrated without deleting legacy files.
 HS2.RecordRetry = HS2.RecordRetry or {}
+HS2.RecordBlocked=HS2.RecordBlocked or {}
 local function HS2_StoreRecord(key, data)
+	if HS2.RecordBlocked[key] then return HS2.SQLError("record "..key,"original record not loaded; write refused") end
 	local json=HS2.SQLJSON(data,"record "..key)
 	local ok=json and HS2.SQLAtomic("record "..key,function()
 		return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_records (key, value) VALUES ("..sql.SQLStr(key)..", "..sql.SQLStr(json)..")","record "..key)
@@ -84,16 +86,18 @@ local function HS2_StoreRecord(key, data)
 end
 sql.Query("CREATE TABLE IF NOT EXISTS hs2_records (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 local function HS2_LoadRecord(key, legacy)
-	local rows = sql.Query("SELECT value FROM hs2_records WHERE key = " .. sql.SQLStr(key))
-	if rows == false then
-		ErrorNoHalt("[HS2] SQLite read failed: " .. tostring(sql.LastError()) .. "\n")
-		return util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
+	local rows=HS2.SQLQuery("SELECT value FROM hs2_records WHERE key = "..sql.SQLStr(key),"load record "..key)
+	if rows==false then
+		HS2.RecordBlocked[key]=true
+		return util.JSONToTable(file.Read(legacy,"DATA") or "") or {}
 	end
+	HS2.RecordBlocked[key]=nil
 	if rows and rows[1] then
 		local data = util.JSONToTable(rows[1].value or "")
 		if istable(data) then return data end
-		ErrorNoHalt("[HS2] Invalid SQLite record: " .. key .. "\n")
-		return util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
+		HS2.RecordBlocked[key]=true
+		HS2.SQLError("load record "..key,"invalid JSON; original preserved")
+		return util.JSONToTable(file.Read(legacy,"DATA") or "") or {}
 	end
 	local data = util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
 	HS2_StoreRecord(key, data)
@@ -260,6 +264,7 @@ HS2.SettingRetry=HS2.SettingRetry or {}
 local function HS2_GetSetting(k,def)
 	if HS2.SettingRetry[k]~=nil then return HS2.SettingRetry[k] end
 	local rows=HS2.SQLQuery("SELECT value FROM hs2_settings WHERE key = "..sql.SQLStr(k),"read setting "..k)
+	if rows==false then return nil end
 	return istable(rows) and rows[1] and rows[1].value or def
 end
 HS2_SetSetting=function(k,v)
@@ -487,6 +492,7 @@ end
 --[[ PROFILES ]]
 
 HS2.Profiles = HS2.Profiles or {} -- кэш профилей переживает автообновление файла (иначе несохранённое терялось)
+HS2.PendingLoads=HS2.PendingLoads or {}
 HS2.BotProfiles = HS2.BotProfiles or HS2_LoadRecord("bot_profiles", "hs2_bot_profiles.json")
 
 local function HS2_ValidSteamID64(sid)
@@ -779,7 +785,7 @@ local function HS2_MergeProfile(dst, src)
 	for id, value in pairs(istable(src.skins) and src.skins or {}) do dst.skins[id] = value end
 	for id, value in pairs(istable(src.emotes) and src.emotes or {}) do if value then dst.emotes[id] = true end end
 	if isstring(src.cosmetic) and src.cosmetic ~= "" then dst.cosmetic = src.cosmetic end
-	if istable(src.wheel) and next(src.wheel) then dst.wheel = table.Copy(src.wheel) end
+	if istable(src.wheel) and next(src.wheel) and (src.wheel[1]~="hello" or src.wheel[2]~="bowdeep" or table.Count(src.wheel)~=2) then dst.wheel=table.Copy(src.wheel) end
 	if istable(src.appearance) then
 		dst.appearance = dst.appearance or { models = {}, effects = {} }
 		for model, settings in pairs(istable(src.appearance.models) and src.appearance.models or {}) do
@@ -823,6 +829,12 @@ function HS2.GetProfile(ply)
 			ply.HS2_TempProfile=ply.HS2_TempProfile or HS2.DefaultProfile()
 			ply.HS2_TempProfile.HS2_LoadFailed=true
 			return ply.HS2_TempProfile
+		end
+		local pending=HS2.PendingLoads[sid]
+		if pending then
+			HS2_MergeProfile(loaded,pending.profile)
+			loaded.HS2_NeedsSave=true
+			HS2.PendingLoads[sid]=nil
 		end
 		if ply.HS2_TempProfile then
 			HS2_MergeProfile(loaded, ply.HS2_TempProfile)
@@ -1007,7 +1019,9 @@ function HS2.FlushPlaytime(ply)
 		p.playtime = p.playtime + add
 	end
 
-	ply.HS2_LastFlush = now
+	-- Carry fractional seconds over to the next tick.
+	if add>0 then ply.HS2_LastFlush=last+add
+	elseif now<last or not ply.HS2_LastFlush then ply.HS2_LastFlush=now end
 end
 
 -- Retry current live data, not a stale snapshot of a rolled-back purchase.
@@ -1025,6 +1039,17 @@ function HS2.SaveAllProfiles()
 		if ply:IsBot() then botDirty=true
 		elseif not HS2.SaveProfile(ply) then ok=false end
 	end
+	for sid,pending in pairs(HS2.PendingLoads) do
+		if not online[sid] then
+			local loaded=HS2.LoadProfile(sid,pending.aliases)
+			if not loaded.HS2_LoadFailed then
+				HS2_MergeProfile(loaded,pending.profile)
+				HS2.Profiles[sid]=loaded
+				HS2.ProfileRetry[sid]=true
+				HS2.PendingLoads[sid]=nil
+			else ok=false end
+		end
+	end
 	for sid in pairs(HS2.ProfileRetry) do
 		if not online[sid] and HS2.Profiles[sid] then
 			if HS2.SaveProfileByKey(sid,HS2.Profiles[sid]) then HS2.Profiles[sid]=nil else ok=false end
@@ -1035,6 +1060,8 @@ function HS2.SaveAllProfiles()
 end
 function HS2.FlushStorage()
 	local ok=HS2.SaveAllProfiles()
+	if HS2.FlushChangedCVs and not HS2.FlushChangedCVs() then ok=false end
+	if next(HS2.RecordBlocked) or next(HS2.PendingLoads) or not HS2.CvarsReady then ok=false end
 	for k,v in pairs(HS2.SettingRetry) do if not HS2_SetSetting(k,v) then ok=false end end
 	if HS2.RecordRetry.custom_defaults and not HS2_StoreRecord("custom_defaults",HS2_CustomDefaults) then ok=false end
 	return ok
@@ -1052,7 +1079,7 @@ end)
 concommand.Add("hs2_sql_status",function(ply)
 	if IsValid(ply) and not ply:IsSuperAdmin() then return end
 	local msg=string.format("[HS2 SQL] errors=%d pending profiles=%d settings=%d records=%d last=%s",HS2.SQLHealth.errors,
-		table.Count(HS2.ProfileRetry),table.Count(HS2.SettingRetry),table.Count(HS2.RecordRetry),tostring(HS2.SQLHealth.last or "-"))
+		table.Count(HS2.ProfileRetry)+table.Count(HS2.PendingLoads),table.Count(HS2.SettingRetry),table.Count(HS2.RecordRetry)+table.Count(HS2.RecordBlocked),tostring(HS2.SQLHealth.last or "-"))
 	print(msg); if IsValid(ply) then ply:ChatPrint(msg) end
 end)
 
@@ -4226,6 +4253,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 	elseif action == "set_default" then
 		-- field = значение; "" — забыть своё (вернуть встроенное из shared.lua)
 		if not ply:IsSuperAdmin() or not HS2_AdminConVars[target] or not GetConVar(target) then return end
+		if HS2.RecordBlocked.custom_defaults then HS2.SQLNotify(ply); return end
 		if field == "" then
 			HS2_CustomDefaults[target] = nil
 		elseif tonumber(field) and #field <= 32 then
@@ -4238,6 +4266,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 	elseif action == "defaults_save_all" or action == "defaults_clear_all" then
 		-- все текущие значения -> свои умолчания / забыть все свои
 		if not ply:IsSuperAdmin() then return end
+		if HS2.RecordBlocked.custom_defaults then HS2.SQLNotify(ply); return end
 		HS2_CustomDefaults = {}
 		if action == "defaults_save_all" then
 			for k in pairs(HS2_AdminConVars) do
@@ -4401,7 +4430,12 @@ hook.Add("PlayerDisconnected", "HS2_SaveOnLeave", function(ply)
 	HS2.FlushPlaytime(ply)
 	local sid = HS2.ProfileKey(ply)
 	local saved = HS2.SaveProfile(ply)
-	if sid and saved == true then HS2.Profiles[sid] = nil end
+	if sid and saved==true then HS2.Profiles[sid]=nil end
+	if sid and not HS2.Profiles[sid] and ply.HS2_TempProfile then
+		local pending=HS2.PendingLoads[sid]
+		if pending then HS2_MergeProfile(pending.profile,ply.HS2_TempProfile)
+		else HS2.PendingLoads[sid]={profile=ply.HS2_TempProfile,aliases=HS2.ProfileAliases(ply)} end
+	end
 	ply.HS2_TempProfile = nil
 	ply.HS2_ProfilePending = nil
 end)
@@ -5759,16 +5793,34 @@ end)
 
 --[[ DEDICATED: restore P-menu convar values from SQL on map start ]]
 
-timer.Create("HS2_CvarRestore", 1, 1, function()
+HS2.CvarsReady=false
+HS2.CvarObserved={}
+function HS2.FlushChangedCVs()
+	if not HS2.CvarsReady then return false end
+	local ok=true
+	for name in pairs(HS2_AdminConVars) do
+		local cv=GetConVar(name)
+		if cv then
+			local current=cv:GetString()
+			if HS2.CvarObserved[name]~=nil and HS2.CvarObserved[name]~=current then
+				if not HS2_SetSetting("cv_"..name,current) then ok=false end
+			end
+			HS2.CvarObserved[name]=current
+		end
+	end
+	return ok
+end
+function HS2.RestoreSavedConVars()
+	HS2.CvarsReady=false
 	local rows=HS2.SQLQuery("SELECT key, value FROM hs2_settings WHERE key LIKE 'cv_%'","restore settings")
-	if rows==false then timer.Adjust("HS2_CvarRestore",5,1); timer.Start("HS2_CvarRestore"); return end
+	if rows==false then timer.Create("HS2_CvarRestore",5,1,HS2.RestoreSavedConVars); return end
 
 	-- r16: свои умолчания админа — для настроек, которые ни разу не сохраняли
 	local saved = {}
 	for _, r in ipairs(istable(rows) and rows or {}) do saved[string.sub(r.key, 4)] = true end
 	for name, v in pairs(HS2_CustomDefaults) do
 		local cv = HS2_AdminConVars[name] and not saved[name] and GetConVar(name)
-		if cv then cv:SetString(tostring(v)) end
+		if cv and HS2.SettingRetry["cv_"..name]==nil then cv:SetString(tostring(v)) end
 	end
 
 	-- r19: разовый перенос новых умолчаний (только если стояло старое умолчание — свои значения админа не трогаем)
@@ -5849,13 +5901,21 @@ timer.Create("HS2_CvarRestore", 1, 1, function()
 	end
 	-- Track console/other admin changes as well as P-menu writes.
 	for name in pairs(HS2_AdminConVars) do
-		if GetConVar(name) then
+		local cv=GetConVar(name)
+		if cv then
+			HS2.CvarObserved[name]=cv:GetString()
 			cvars.AddChangeCallback(name,function(n,old,new)
-				if old~=new then HS2_SetSetting("cv_"..n,new) end
+				if HS2.CvarsReady and old~=new then
+					HS2.CvarObserved[n]=new
+					HS2_SetSetting("cv_"..n,new)
+				end
 			end,"HS2_ImmediateSQL")
 		end
 	end
-end)
+	HS2.CvarsReady=true
+end
+timer.Create("HS2_CvarRestore",1,1,HS2.RestoreSavedConVars)
+timer.Create("HS2_CvarFallback",1,0,function() HS2.FlushChangedCVs() end)
 
 --[[ ===== OnOffJump + FixJump (буквально, без адаптации) ===== ]]
 

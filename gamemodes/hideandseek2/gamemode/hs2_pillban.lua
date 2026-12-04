@@ -102,6 +102,7 @@ if SERVER then
 	-- Stage cached and offline profiles, ban and notices in one transaction.
 	-- Publish neither coins nor a ban until the database commits.
 	local function RefundAll(pill)
+		if HS2.RecordBlocked.bot_profiles or next(HS2.PendingLoads) then HS2.SQLError("pill ban","unloaded profiles; retry after recovery"); return nil end
 		local chars=ShopCharsFor(pill)
 		local stats={players=0,coins=0,offline=0}
 		local online,cached,staged={}, {}, {}
