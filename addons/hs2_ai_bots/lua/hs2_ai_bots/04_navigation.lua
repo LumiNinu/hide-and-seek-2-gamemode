@@ -241,14 +241,29 @@ function repairActiveWaypoint(p,s,now)
     if onPath and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])) then return false end
     local pos=p:GetPos()
     -- Do not relocate a registered circle or a supported descending stair node.
-    if inWaypointCircle(pos,q,normalWaypointRadius()) and waypointBodyArrived(p,s,q,normalWaypointRadius(),now) then
-        local nextQ=onPath and path[i+1]
-        -- An intermediate contact isn't arrival if the continuation is
-        -- blocked. Leave placement/recovery available in that case.
-        if final and q==s.patrol and not heatCombat(p,s,now) then return false end
-        if nextQ and not (path.tight and path.tight[i+1]) and not (path.mustLand and path.mustLand[i+1])
-            and (not (p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now) or escapeSegmentSafe(pos,nextQ,s.lastSeen))
-            and navShortcut(p,nextQ) then return false end
+    if inWaypointCircle(pos,q,normalWaypointRadius()) then
+        local contact=waypointBodyArrived(p,s,q,normalWaypointRadius(),now)
+        if contact==nil then return false end -- probe budget, not rejection
+        if contact then
+            local nextQ=onPath and path[i+1]
+            if final and q==s.patrol and not heatCombat(p,s,now) then
+                s.pointReject=nil; finishPatrol(p,s,now)
+                return false
+            end
+            if nextQ and not (path.tight and path.tight[i+1]) and not (path.mustLand and path.mustLand[i+1])
+                and (not (p:Team()==TEAM_HS_SURVIVOR and s.lastSeen and (s.seenUntil or 0)>now) or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then
+                local clear,duck=waypointContinuation(p,nextQ)
+                if clear then
+                    s.pathIndex=i+1; s.way=nextQ; s.steer=nil; s.detour=nil; s.detourUntil=0
+                    s.pointReject=nil; s.duck=duck; s.stop=false
+                    s.duckUntil=duck and now+0.6 or 0
+                    s.waypointDetail="capsule -> next"; s.waypointDetailUntil=now+2
+                    return false
+                end
+                -- Try the local checked bypass before moving the registered point.
+                if tryLocalRepath(p,s,now) then return false end
+            end
+        end
     end
     if q.z<pos.z-5 and (q-pos):Length2D()<=150 and stepWay(p,q,p:Crouching()) then return false end
     if (q-pos):Length2D()>180 or math.abs(q.z-pos.z)>navRise(p)+24 then return false end
@@ -270,7 +285,7 @@ function repairActiveWaypoint(p,s,now)
             and (q-pos):Length2D()<=normalWaypointRadius()+36
             and math.abs(q.z-pos.z)<=p:GetStepSize()+3
             and (not threat or escapeSegmentSafe(pos,nextQ,threat)) then
-            local clear,duck=navShortcut(p,nextQ)
+            local clear,duck=waypointContinuation(p,nextQ)
             if clear then
                 s.pathIndex=i+1; s.way=nextQ; s.steer=nil; s.detour=nil; s.detourUntil=0
                 s.duck=duck; s.nextThink=0; s.pointReject=nil

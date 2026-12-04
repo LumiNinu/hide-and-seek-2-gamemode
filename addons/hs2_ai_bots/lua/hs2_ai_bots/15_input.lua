@@ -94,7 +94,7 @@ function inputTick(p,cmd)
                             if d:Length2D()>110 then
                                 lead=groundPoint(p,pos+d:GetNormalized()*100)
                             end
-                            if lead then clear,duck=navShortcut(p,lead) end
+                            if lead then clear,duck=waypointContinuation(p,s.way) end
                             if not clear then
                                 local stair=stairWalkTarget(p,s.way,false)
                                 if stair then clear=true; duck=false; s.steer=stair; s.stairUntil=now+0.5 end

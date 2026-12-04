@@ -82,7 +82,11 @@ local function sendSnapshot(bots,recipients,now)
         end
         net.WriteFloat(radius)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
-        net.WriteFloat(waypointBodyRadius(p))
+        -- White cylinder shows the actual ordinary registration volume.
+        -- Physical movement hull dimensions remain in the HUD text.
+        local path,i=s.path,s.pathIndex
+        local strict=path and i and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i]))
+        net.WriteFloat(radius>0 and not strict and radius or 0)
         net.WriteFloat(heatHeight:GetFloat())
         local bodyBottom,bodyTop=waypointBodyHeight(p)
         net.WriteFloat(bodyBottom); net.WriteFloat(bodyTop)

@@ -46,6 +46,20 @@ function navShortcut(p,q)
     if canDuck(p) and clearWay(p,q,nil,true) then return true,true end
     return false
 end
+-- A long next segment is not inherently blocked merely because the
+-- short NAV shortcut has a range limit. Check its first real movement leg.
+function waypointContinuation(p,q)
+    if not q then return false,false end
+    local pos=p:GetPos(); local delta=q-pos; delta.z=0
+    local len=delta:Length2D()
+    if len<=180 then return navShortcut(p,q) end
+    if math.abs(q.z-pos.z)>p:GetStepSize()+3 then return false,false end
+    local lead=groundPoint(p,pos+delta:GetNormalized()*100)
+    if not lead or math.abs(lead.z-pos.z)>p:GetStepSize()+3 then return false,false end
+    local ok,duck=navShortcut(p,lead)
+    if ok and fullHullRoom(p,lead,duck) then return true,duck end
+    return false,false
+end
 local waypointProps={
     prop_physics=true, prop_physics_multiplayer=true, prop_physics_override=true,
     prop_dynamic=true, prop_dynamic_override=true, func_physbox=true, func_physbox_multiplayer=true,
@@ -96,6 +110,24 @@ local function probeBodyVolume(p,from,q)
     local tr=ray(start,dest)
     if isDoor(tr.Entity) then return false end
     if not blocked(tr) and same then return true end
+    -- A low table or chair can obscure the sample at waypoint height.
+    -- Verify the endpoint's own prop at two body heights.
+    if same and math.abs(q.z-from.z)<=p:GetStepSize()+3 then
+        local low=math.min(mx.z-2,math.max(6,mn.z+6))
+        local high=math.min(mx.z-2,math.max(low+2,mx.z*0.65))
+        for _,h in ipairs({low,high}) do
+            local a=Vector(from.x,from.y,from.z+h)
+            local b=Vector(q.x,q.y,from.z+h)
+            local r=ray(a,b)
+            if isDoor(r.Entity) then return false end
+            if r.Hit and not r.StartSolid and not r.AllSolid and IsValid(r.Entity)
+                and waypointProps[r.Entity:GetClass()] then
+                local at=util.TraceHull({start=b,endpos=b,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),
+                    mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+                if blocked(at) and at.Entity==r.Entity then return true end
+            end
+        end
+    end
 
     local ent=tr.Entity
     local prop=IsValid(ent) and waypointProps[ent:GetClass()]
@@ -133,14 +165,20 @@ function waypointBodyArrived(p,s,q,radius,now)
     if not q or not p:OnGround() or not waypointBodyContains(p,pos,q,radius) then return false end
     local duck=p:Crouching()
     local bottom,top=waypointBodyHeight(p)
+    -- Cache by actual point, not globally for the bot: the old single
+    -- throttle made a second point look rejected after checking the first.
     local cache=s.bodyArrivalCache
-    if cache and cache.q==q and cache.duck==duck and cache.bottom==bottom and cache.top==top
-        and now<cache.untilTime and pos:DistToSqr(cache.pos)<=4^2 then return cache.ok end
-    -- Throttle expensive fallback checks even if several adjacent nodes fail.
-    if now<(s.bodyArrivalNext or 0) then return false end
-    s.bodyArrivalNext=now+0.15
+    if not cache or not cache.entries or now>=cache.untilTime then
+        cache={entries={},untilTime=now+0.12,count=0}; s.bodyArrivalCache=cache
+    end
+    local entry=cache.entries[q]
+    if entry and entry.duck==duck and entry.bottom==bottom and entry.top==top
+        and pos:DistToSqr(entry.pos)<=4^2 then return entry.ok end
+    -- nil is pending, not a confirmed geometric rejection.
+    if cache.count>=3 then return nil end
+    cache.count=cache.count+1
     local ok=probeBodyVolume(p,pos,q)==true
-    s.bodyArrivalCache={q=q,pos=pos,duck=duck,bottom=bottom,top=top,ok=ok,untilTime=now+0.15}
+    cache.entries[q]={pos=pos,duck=duck,bottom=bottom,top=top,ok=ok}
     return ok
 end
 
@@ -543,12 +581,17 @@ function followPath(p,s,now)
                 end
             end
         end
-        if not arrived and not strict and waypointBodyArrived(p,s,q,radius,now) then
+        local bodyArrival
+        if not arrived and not strict then bodyArrival=waypointBodyArrived(p,s,q,radius,now) end
+        if bodyArrival then
             -- Do not skip a necessary climb or portal: a reachable next
             -- segment must exist, or this must be the final patrol goal.
             local nextQ=path[index+1]
             if nextQ and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1]) then
-                local clear,crouch=safeNext(nextQ)
+                local safe=p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
+                    or escapeSegmentSafe(pos,nextQ,s.lastSeen)
+                local clear,crouch
+                if safe then clear,crouch=waypointContinuation(p,nextQ) end
                 if clear then arrived=true; duck=crouch end
             elseif not nextQ and propGoal then
                 arrived=true

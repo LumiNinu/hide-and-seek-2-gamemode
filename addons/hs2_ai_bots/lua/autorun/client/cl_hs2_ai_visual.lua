@@ -110,7 +110,7 @@ hook.Add("PostDrawTranslucentRenderables","HS2_AI_VisualPaths",function(depth,sk
 end)
 hook.Add("HUDPaint","HS2_AI_VisualLabels",function()
     if not activeRows() then return end
-    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door/alignment  red: enemy memory  orange: heat | white: body volume | radial: red blocked / green clear", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
+    draw.SimpleTextOutlined("HS2 AI | blue: path  green: waypoint  yellow: goal  purple: door/alignment  red: enemy memory  orange: heat | white: arrival volume | radial: red blocked / green clear", "DermaDefaultBold", 12, 12,white,TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP,1,black)
     local eye=EyePos()
     for _,r in ipairs(rows) do
         local p=pos(r)

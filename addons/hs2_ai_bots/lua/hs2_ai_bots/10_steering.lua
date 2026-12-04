@@ -239,6 +239,7 @@ function navigateLocal(p,s,now)
         return
     end
     if not s.way then return end
+    if followLocalPatch(p,s,now,false) then return end
     local path,index=s.path,s.pathIndex
     if path and path.mustLand and index and path.mustLand[index] and s.way==path[index]
         and s.way.z-pos.z>p:GetStepSize()+2 and beginHop(p,s,s.way,now) then return end
