@@ -680,7 +680,7 @@ function followPath(p,s,now)
     -- Do not skip height transitions or a corner toward a point behind the bot.
     for _=1,(probe and 2 or 0) do
         local q,nextQ=path[index],path[index+1]
-        if not q or not nextQ or (path.tight and path.tight[index]) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) then break end
+        if not q or not nextQ or (path.tight and (path.tight[index] or path.tight[index+1])) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) then break end
         if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
         local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
         if a:Dot(b)<0 and a:Length2D()>12 then break end

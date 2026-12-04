@@ -282,7 +282,8 @@ function updateRecovery(p,s,now)
         end
         -- Recovery runs before the normal brain. Give a low obstruction a
         -- checked hop here as well, otherwise repeated recovery suppresses jumping.
-        if goal and not looping and not stairs and not s.doorPlan and (beginHop(p,s,s.way or goal,now) or beginClimb(p,s,s.way or goal,now)) then
+        if goal and not looping and not stairs and not s.doorPlan and not nearNarrowPortal(p,s)
+            and (beginHop(p,s,s.way or goal,now) or beginClimb(p,s,s.way or goal,now)) then
             s.stuckPos=nil; s.stuckAt=nil
             return true
         end

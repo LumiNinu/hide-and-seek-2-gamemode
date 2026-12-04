@@ -129,7 +129,10 @@ function planEscape(p,s,threat,now)
         local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize(),rev[i].lane)
         if not aligned then path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
         local pair=aligned and path.portalPairs[#path]
-        local q=i==1 and endpoint or placeNavPoint(p,rev[i].pos,rev[i].a,false,nil,false)
+        local q
+        if i==1 then q=endpoint
+        elseif #rev-i<6 then q=placeNavPoint(p,rev[i].pos,rev[i].a,false,nil,false)
+        elseif fullHullRoom(p,rev[i].pos,false) or canDuck(p) and fullHullRoom(p,rev[i].pos,true) then q=rev[i].pos end
         -- Keep the actual escape endpoint, but avoid redundant intermediate
         -- centres behind a portal just crossed, as in the normal route.
         if q and (i==1 or not pair or (q-pair.post):Dot(pair.dir)>8) then path[#path+1]=q; path.areas[#path]=rev[i].a end

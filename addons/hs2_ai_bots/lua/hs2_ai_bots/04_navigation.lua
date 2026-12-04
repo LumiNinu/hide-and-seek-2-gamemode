@@ -93,8 +93,8 @@ function hullEdgeProbe(ctx,a,b)
     -- In an inset NAV mesh a centre near the NAV edge can still be safe.
     local off=math.min(span,math.max(12,portalHullHalf(p,side,false)+4))
     local offsets=off>=3 and {0,off,-off} or {0}
-    local bestDoor,complete=true,true
-    bestDoor=nil
+    local bestDoor
+    local complete=true
     local function save(mode,pre,post,lane,door)
         local result={mode=mode,pre=pre,post=post,mid=lane,dir=dir,side=side,width=width,
             door=door,untilTime=now+(mode=="blocked" and 2 or 1.5)}
@@ -153,7 +153,8 @@ function appendAligned(p,path,a,b,stepSize,lane)
     if not mid or (width<16 and not (lane and lane.pre)) then return false end
     local side=Vector(-dir.y,dir.x,0)
     local half=portalHullHalf(p,side,false)
-    if width>=math.max(90,2*half+44) and not (lane and lane.pre and lane.mode=="duck") then return false end
+    local shifted=lane and lane.mid and (lane.mid-mid):Length2D()>4
+    if width>=math.max(90,2*half+44) and not (lane and lane.pre and (lane.mode=="duck" or lane.mode=="door" or shifted)) then return false end
     local depth=math.Clamp(portalHullHalf(p,dir,false)+22,32,72)
     local pre=a:GetClosestPointOnArea(Vector(mid.x,mid.y,a:GetCenter().z)-dir*depth)
     local post=b:GetClosestPointOnArea(Vector(mid.x,mid.y,b:GetCenter().z)+dir*depth)
@@ -472,7 +473,12 @@ function route(p, from, goal, danger, allowPartial, useHeat)
             -- Do not turn back toward an area centre after crossing its edge.
             -- Use a fitted interior anchor instead of an unconditionally
             -- inserted centre. If no anchor fits, retain the portal only.
-            local anchor=placeNavPoint(p,center,nextArea,false,nil,false)
+            -- Full relocation only for the first few nearby areas.
+            -- Longer paths use a cheap occupancy probe, and their active
+            -- segments are still revalidated by the movement controller.
+            local anchor
+            if #reversed-i<6 then anchor=placeNavPoint(p,center,nextArea,false,nil,false)
+            elseif fullHullRoom(p,center,false) or canDuck(p) and fullHullRoom(p,center,true) then anchor=center end
             if anchor and (not pair or (anchor-pair.post):Dot(pair.dir)>8) then path[#path+1]=anchor; path.areas[#path]=nextArea end
             last=nextArea
         end
