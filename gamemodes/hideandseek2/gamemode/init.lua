@@ -597,8 +597,10 @@ function HS2.LoadProfile(sid, aliases)
 		if foundKey ~= sid then
 			local target = sql.QueryRow("SELECT steamid FROM hs2_players WHERE steamid = " .. sql.SQLStr(sid))
 			if not target then
-				local migrated = sql.Query("UPDATE hs2_players SET steamid = " .. sql.SQLStr(sid) .. " WHERE steamid = " .. sql.SQLStr(foundKey))
-				if migrated ~= false then p.HS2_DBKey = sid end
+				local migrated=HS2.SQLAtomic("profile key migration",function()
+					return HS2.SQLWrite("UPDATE hs2_players SET steamid = "..sql.SQLStr(sid).." WHERE steamid = "..sql.SQLStr(foundKey),"profile key migration")
+				end)
+				if migrated then p.HS2_DBKey=sid end
 			end
 		end
 	end
@@ -872,7 +874,7 @@ function HS2.WriteProfileByKey(sid,p)
 	local charsJSON=HS2.SQLJSON(chars,"profile chars "..sid)
 	local loadoutJSON=HS2.SQLJSON({ owned = p.owned, owned_skins = p.ownedSkins, equipped = p.equipped, skins = p.skins, cosmetic = p.cosmetic, appearance = p.appearance, emotes = p.emotes, wheel = p.wheel, candy = N(p.candy), halloween_r20_gift = p.halloweenGiftClaimed == true, michael_candy_v1 = p.michaelCandyMigrated == true },"profile loadout "..sid)
 	if not charsJSON or not loadoutJSON then return false end
-	local dbKey = p.HS2_DBKey or sid
+	local dbKey=isstring(p.HS2_DBKey) and p.HS2_DBKey~="0" and p.HS2_DBKey or sid
 	return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_players (steamid, money, malice, playtime, wins_survivor, wins_killer, kills, deaths, lms_survived, rounds, chars, loadout) VALUES ("
 		.. sql.SQLStr(dbKey) .. ", "
 		.. N(p.money) .. ", " .. N(p.malice) .. ", " .. N(p.playtime) .. ", "
@@ -1286,9 +1288,11 @@ end
 function HS2.LoadSpawns()
 	local map = game.GetMap()
 
-	HS2.Spawns = { waiting = {}, survivor = {}, killer = {} }
-
-	local rows = sql.Query("SELECT type, pos, ang FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
+	local rows=HS2.SQLQuery("SELECT type, pos, ang FROM hs2_spawns WHERE map = "..sql.SQLStr(map),"load spawns")
+	HS2.Spawns=HS2.Spawns or {waiting={},survivor={},killer={}}
+	HS2.SpawnsLoaded=rows~=false
+	if not HS2.SpawnsLoaded then return false end
+	HS2.Spawns={waiting={},survivor={},killer={}}
 
 	if istable(rows) then
 		for _, r in ipairs(rows) do
@@ -1305,9 +1309,11 @@ function HS2.LoadSpawns()
 end
 
 function HS2.LoadTasks()
-	HS2.ManualTasks = {}
-
-	local rows = sql.Query("SELECT pos, type FROM hs2_tasks WHERE map = " .. sql.SQLStr(game.GetMap()))
+	local rows=HS2.SQLQuery("SELECT pos, type FROM hs2_tasks WHERE map = "..sql.SQLStr(game.GetMap()),"load tasks")
+	HS2.ManualTasks=HS2.ManualTasks or {}
+	HS2.TasksLoaded=rows~=false
+	if not HS2.TasksLoaded then HS2.ResetTasksToManual(); return false end
+	HS2.ManualTasks={}
 
 	if istable(rows) then
 		for _, r in ipairs(rows) do
@@ -1347,33 +1353,34 @@ include("hs2_tasks_random.lua")
 HS2.LoadSpawns()
 HS2.LoadTasks()
 
-local function HS2_SaveSpawnsToSQL()
-	local map = game.GetMap()
-
-	sql.Query("DELETE FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
-
-	for t, list in pairs(HS2.Spawns) do
-		for _, s in ipairs(list) do
-			local pos = s.pos or Vector(0, 0, 0)
-			local ang = s.ang or Angle(0, 0, 0)
-
-			sql.Query("INSERT INTO hs2_spawns (map, type, pos, ang) VALUES ("
-				.. sql.SQLStr(map) .. ", "
-				.. sql.SQLStr(t) .. ", "
-				.. sql.SQLStr((pos.x or 0) .. "," .. (pos.y or 0) .. "," .. (pos.z or 0)) .. ", "
-				.. sql.SQLStr((ang.p or 0) .. "," .. (ang.y or 0) .. "," .. (ang.r or 0)) .. ")")
+-- Replace a map's lists as one transaction. On any failure leave the
+-- previous rows intact and undo the editor action in RAM.
+local function HS2_SaveMapLists(spawns,tasks)
+	return HS2.SQLAtomic("map editor",function()
+		local map=sql.SQLStr(game.GetMap())
+		if spawns then
+			if not HS2.SQLWrite("DELETE FROM hs2_spawns WHERE map = "..map,"replace spawns") then return false end
+			for t,list in pairs(HS2.Spawns) do
+				for _,point in ipairs(list) do
+					local pos,ang=point.pos,point.ang
+					if not HS2.SQLWrite("INSERT INTO hs2_spawns (map,type,pos,ang) VALUES ("..map..", "..sql.SQLStr(t)..", "..sql.SQLStr(pos.x..","..pos.y..","..pos.z)..", "..sql.SQLStr(ang.p..","..ang.y..","..ang.r)..")","insert spawn") then return false end
+				end
+			end
 		end
-	end
+		if tasks then
+			if not HS2.SQLWrite("DELETE FROM hs2_tasks WHERE map = "..map,"replace tasks") then return false end
+			for _,t in ipairs(HS2.ManualTasks) do
+				if not HS2.SQLWrite("INSERT INTO hs2_tasks (map,pos,type) VALUES ("..map..", "..sql.SQLStr(t.pos.x..","..t.pos.y..","..t.pos.z)..", "..sql.SQLStr(t.type or "")..")","insert task") then return false end
+			end
+		end
+		return true
+	end)
 end
-
-local function HS2_SaveTasksToSQL()
-	local map = game.GetMap()
-
-	sql.Query("DELETE FROM hs2_tasks WHERE map = " .. sql.SQLStr(map))
-
-	for _, t in ipairs(HS2.ManualTasks) do
-		sql.Query("INSERT INTO hs2_tasks (map, pos, type) VALUES (" .. sql.SQLStr(map) .. ", " .. sql.SQLStr(t.pos.x .. "," .. t.pos.y .. "," .. t.pos.z) .. ", " .. sql.SQLStr(t.type or "") .. ")")
-	end
+local function HS2_EditorReady(ply,spawns,tasks)
+	if spawns and not HS2.SpawnsLoaded then HS2.LoadSpawns() end
+	if tasks and not HS2.TasksLoaded then HS2.LoadTasks() end
+	if (spawns and not HS2.SpawnsLoaded) or (tasks and not HS2.TasksLoaded) then HS2.SQLNotify(ply); return false end
+	return true
 end
 
 function HS2.BroadcastSpawns(to)
@@ -1429,22 +1436,21 @@ function HS2_GetEditorPlacePos(ply)
 end
 
 function HS2.AddSpawn(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,true,false) then return end
 	if not HS2.Spawns[ttype] then return end
 
 	local pos = HS2_GetEditorPlacePos(ply)
 	local ang = ply:GetAngles()
 
 	table.insert(HS2.Spawns[ttype], { pos = pos, ang = ang })
-
-	HS2_SaveSpawnsToSQL()
+	if not HS2_SaveMapLists(true,false) then table.remove(HS2.Spawns[ttype]); HS2.SQLNotify(ply); return end
 	HS2.InvalidateTaskPool()
 	HS2.BroadcastSpawns()
 	HS2.NotifyAdmin(ply, "msg_spawn_added", ttype, #HS2.Spawns[ttype])
 end
 
 function HS2.AddTask(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,false,true) then return end
 
 	if ttype and not HS2_TASK_TYPES[ttype] then
 		ttype = nil
@@ -1453,46 +1459,43 @@ function HS2.AddTask(ply, ttype)
 	local pos = HS2_GetEditorPlacePos(ply)
 
 	table.insert(HS2.ManualTasks, { pos = pos, done = false, progress = 0, type = ttype, fixed = ttype ~= nil })
-
-	HS2_SaveTasksToSQL()
+	if not HS2_SaveMapLists(false,true) then table.remove(HS2.ManualTasks); HS2.SQLNotify(ply); return end
 	HS2_ManualTasksChanged()
 	HS2.BroadcastTasks()
 	HS2.NotifyAdmin(ply, "msg_task_added", #HS2.ManualTasks)
 end
 
-function HS2.ClearSpawns(ply, ttype)
-	local map = game.GetMap()
-
-	if ttype == "all" or ttype == "" or not HS2.Spawns[ttype] then
-		HS2.Spawns = { waiting = {}, survivor = {}, killer = {} }
-		sql.Query("DELETE FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
-
-		HS2.ManualTasks = {}
-		HS2_SaveTasksToSQL()
-		HS2_ManualTasksChanged()
-		HS2.BroadcastTasks()
+function HS2.ClearSpawns(ply,ttype)
+	local all=ttype=="all" or ttype=="" or not HS2.Spawns[ttype]
+	if not HS2_EditorReady(ply,true,all) then return end
+	if all then
+		local oldSpawns,oldTasks=HS2.Spawns,HS2.ManualTasks
+		HS2.Spawns={waiting={},survivor={},killer={}}
+		HS2.ManualTasks={}
+		if not HS2_SaveMapLists(true,true) then
+			HS2.Spawns,HS2.ManualTasks=oldSpawns,oldTasks; HS2.SQLNotify(ply); return
+		end
+		HS2_ManualTasksChanged(); HS2.BroadcastTasks()
 	else
-		HS2.Spawns[ttype] = {}
-		HS2_SaveSpawnsToSQL()
+		local old=HS2.Spawns[ttype]
+		HS2.Spawns[ttype]={}
+		if not HS2_SaveMapLists(true,false) then HS2.Spawns[ttype]=old; HS2.SQLNotify(ply); return end
 	end
-
 	HS2.InvalidateTaskPool()
-
 	HS2.BroadcastSpawns()
-	HS2.NotifyAdmin(ply, "msg_spawn_cleared", ttype)
+	HS2.NotifyAdmin(ply,"msg_spawn_cleared",ttype)
 end
-
 function HS2.ClearTasks(ply)
-	HS2.ManualTasks = {}
-
-	HS2_SaveTasksToSQL()
-	HS2_ManualTasksChanged()
-	HS2.BroadcastTasks()
-	HS2.NotifyAdmin(ply, "msg_task_cleared")
+	if not HS2_EditorReady(ply,false,true) then return end
+	local old=HS2.ManualTasks
+	HS2.ManualTasks={}
+	if not HS2_SaveMapLists(false,true) then HS2.ManualTasks=old; HS2.SQLNotify(ply); return end
+	HS2_ManualTasksChanged(); HS2.BroadcastTasks()
+	HS2.NotifyAdmin(ply,"msg_task_cleared")
 end
 
 function HS2.RemoveNearestSpawn(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,true,false) then return end
 	if not HS2.Spawns[ttype] then return end
 
 	local list = HS2.Spawns[ttype]
@@ -1507,9 +1510,8 @@ function HS2.RemoveNearestSpawn(ply, ttype)
 	end
 
 	if bestIdx then
-		table.remove(list, bestIdx)
-
-		HS2_SaveSpawnsToSQL()
+		local old=table.remove(list,bestIdx)
+		if not HS2_SaveMapLists(true,false) then table.insert(list,bestIdx,old); HS2.SQLNotify(ply); return end
 		HS2.InvalidateTaskPool()
 		HS2.BroadcastSpawns()
 		HS2.NotifyAdmin(ply, "msg_spawn_removed", ttype, #list)
@@ -1517,7 +1519,7 @@ function HS2.RemoveNearestSpawn(ply, ttype)
 end
 
 function HS2.RemoveNearestTask(ply)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,false,true) then return end
 
 	local bestIdx, bestDist = nil, 200
 
@@ -1530,9 +1532,8 @@ function HS2.RemoveNearestTask(ply)
 	end
 
 	if bestIdx then
-		table.remove(HS2.ManualTasks, bestIdx)
-
-		HS2_SaveTasksToSQL()
+		local old=table.remove(HS2.ManualTasks,bestIdx)
+		if not HS2_SaveMapLists(false,true) then table.insert(HS2.ManualTasks,bestIdx,old); HS2.SQLNotify(ply); return end
 		HS2_ManualTasksChanged()
 		HS2.BroadcastTasks()
 		HS2.NotifyAdmin(ply, "msg_task_removed", #HS2.ManualTasks)
@@ -3392,9 +3393,9 @@ local function HS2_ResetStats(ply, targetName, field)
 		end
 	end
 
-	HS2.SaveProfile(target)
+	local saved=HS2.SaveProfile(target)
 	HS2.SyncNW(target)
-
+	if not saved then HS2.SQLNotify(ply); return end
 	HS2.NotifyAdmin(ply, "msg_reset", field, target:Nick())
 end
 
@@ -3583,8 +3584,7 @@ sql.Query("CREATE TABLE IF NOT EXISTS hs2_cosmetic_restrict (model TEXT PRIMARY 
 HS2.CosmeticRestrict = {}
 
 do
-	local rows = sql.Query("SELECT model FROM hs2_cosmetic_restrict")
-
+	local rows=HS2.SQLQuery("SELECT model FROM hs2_cosmetic_restrict","load restrictions")
 	if istable(rows) then
 		for _, r in ipairs(rows) do
 			HS2.CosmeticRestrict[r.model] = true
@@ -3598,14 +3598,11 @@ function HS2.IsCosmeticRestricted(model)
 	return HS2.CosmeticRestrict[model] == true
 end
 
-function HS2.SetCosmeticRestrict(model, on)
-	if on then
-		HS2.CosmeticRestrict[model] = true
-		sql.Query("INSERT OR REPLACE INTO hs2_cosmetic_restrict (model) VALUES (" .. sql.SQLStr(model) .. ")")
-	else
-		HS2.CosmeticRestrict[model] = nil
-		sql.Query("DELETE FROM hs2_cosmetic_restrict WHERE model = " .. sql.SQLStr(model))
-	end
+function HS2.SetCosmeticRestrict(model,on)
+	local query=on and "INSERT OR REPLACE INTO hs2_cosmetic_restrict (model) VALUES ("..sql.SQLStr(model)..")" or "DELETE FROM hs2_cosmetic_restrict WHERE model = "..sql.SQLStr(model)
+	if not HS2.SQLAtomic("cosmetic restriction",function() return HS2.SQLWrite(query,"cosmetic restriction") end) then return false end
+	HS2.CosmeticRestrict[model]=on and true or nil
+	return true
 end
 
 function HS2.FindCosmeticByInput(input)
@@ -3618,18 +3615,13 @@ function HS2.FindCosmeticByInput(input)
 	return nil
 end
 
-for model in pairs(HS2.CosmeticRestrict) do
-	if not util.IsValidModel(model) then
-		HS2.CosmeticRestrict[model] = nil
-		sql.Query("DELETE FROM hs2_cosmetic_restrict WHERE model = " .. sql.SQLStr(model))
-	end
-end
+-- Missing content at startup is not permission to delete saved restrictions.
 
 concommand.Add("hs2_clear_restrictions", function(ply)
 	if IsValid(ply) and not ply:IsSuperAdmin() then return end
 
-	HS2.CosmeticRestrict = {}
-	sql.Query("DELETE FROM hs2_cosmetic_restrict")
+	if not HS2.SQLAtomic("clear cosmetic restrictions",function() return HS2.SQLWrite("DELETE FROM hs2_cosmetic_restrict","clear restrictions") end) then HS2.SQLNotify(ply); return end
+	HS2.CosmeticRestrict={}
 
 	net.Start("HS2_RestrictedList")
 	net.WriteTable({})
@@ -4171,8 +4163,9 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 			p.money = math.max(0, (p.money or 0) + amount)
 		end
 
-		HS2.SaveProfile(targetPly)
+		local saved=HS2.SaveProfile(targetPly)
 		HS2.SyncNW(targetPly)
+		if not saved then HS2.SQLNotify(ply); return end
 		HS2.NotifyAdmin(ply, "msg_money_given", targetPly:Nick(), amount)
 	elseif action == "stamina" then
 		local cv=GetConVar("hs2_stamina_enabled")
@@ -4198,7 +4191,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 		local c = HS2.FindCosmeticByInput(target)
 		local model = c and c.model or target
 
-		HS2.SetCosmeticRestrict(model, field ~= "off")
+		if not HS2.SetCosmeticRestrict(model,field~="off") then HS2.SQLNotify(ply); return end
 
 		local all = {}
 
