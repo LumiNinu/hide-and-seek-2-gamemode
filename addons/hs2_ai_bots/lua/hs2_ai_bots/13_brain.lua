@@ -307,7 +307,7 @@ function decide(p,s,now)
                 -- If a refreshed route includes our current area, skip a near
                 -- point behind us only when the following segment is reachable.
                 local index=1
-                if path[2] and not (path.tight and path.tight[1]) and oldWay and not reached(pos,oldWay) and path[1]:DistToSqr(pos)<90^2 and path[1]:DistToSqr(oldWay)>path[2]:DistToSqr(oldWay)
+                if path[2] and not smoothProtected(p,path,1) and not smoothProtected(p,path,2) and oldWay and not reached(pos,oldWay) and path[1]:DistToSqr(pos)<90^2 and path[1]:DistToSqr(oldWay)>path[2]:DistToSqr(oldWay)
                     and (clearWay(p,path[2]) or (canDuck(p) and clearWay(p,path[2],nil,true))) then index=2 end
                 s.path=path; s.pathGoal=goal; s.pathIndex=index; s.pathPartial=partial; s.pathUsesHeat=useHeat
                 s.repathAt=now+(chase and 1.15 or 2.0)+math.Rand(0,0.5)
@@ -359,7 +359,7 @@ function decide(p,s,now)
     end
     if s.way then
         -- Do not overwrite the actual path node; use a separate steering target.
-        s.steer=not killer and not fleeing and not nearNarrowPortal(p,s) and separate(p,s.way) or nil
+        s.steer=not killer and not fleeing and not nearNarrowPortal(p,s) and not stairPathPoint(s) and not stairArea(s.currentArea) and separate(p,s.way) or nil
         if s.steer then
             local delta=s.way-pos; delta.z=0
             if delta:Length2D()>8 then

@@ -573,6 +573,67 @@ function steerPortal(p,s,now)
     return true
 end
 
+local smoothEnabled=CreateConVar("hs2_ai_path_smooth","1",FCVAR_ARCHIVE,"Verified flat NAV path lookahead",0,1)
+-- A shortcut must never erase a portal, staircase, landing, jump/drop,
+-- crouch/walk instruction, or an unclassified path node.
+function smoothProtected(p,path,i)
+    if not path[i] or (path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])
+        or (path.stairs and path.stairs[i]) then return true end
+    local a=path.areas and path.areas[i]
+    if not navValid(a) or stairArea(a) then return true end
+    local flags=bit.bor(NAV_MESH_CROUCH or 1,NAV_MESH_JUMP or 2,NAV_MESH_WALK or 64,NAV_MESH_STOP or 16)
+    return bit.band(a:GetAttributes(),flags)~=0
+end
+local function flatSmoothSweep(p,q,duck)
+    local pos=p:GetPos(); local delta=q-pos
+    local len=delta:Length2D()
+    if len<12 or len>300 or math.abs(delta.z)>8 then return false end
+    local mn,mx=hullFor(p,duck); local f=filter(p)
+    local lift=Vector(0,0,2)
+    local tr=util.TraceHull({start=pos+lift,endpos=q+lift,mins=mn,maxs=mx,
+        mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+    if blocked(tr) then return false end
+    -- No diagonal across an open stairwell, ledge or missing floor.
+    local count=math.ceil(len/24)
+    for k=1,count do
+        local at=pos+delta*(k/count)
+        local floor=util.TraceLine({start=at+Vector(0,0,8),endpos=at-Vector(0,0,12),
+            mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
+        if not floor.Hit or floor.StartSolid or floor.AllSolid or floor.HitNormal.z<0.7
+            or isDoor(floor.Entity) or math.abs(floor.HitPos.z-at.z)>6 then return false end
+        local area=standingNavArea(floor.HitPos)
+        if not navValid(area) or stairArea(area) or navAttr(area,NAV_MESH_CROUCH or 1)
+            or navAttr(area,NAV_MESH_WALK or 64) or navAttr(area,NAV_MESH_JUMP or 2)
+            or navAttr(area,NAV_MESH_STOP or 16) then return false end
+    end
+    return true
+end
+local function smoothForward(p,s,path,index,now)
+    if not smoothEnabled:GetBool() or not p:OnGround() or s.doorPlan or s.unstuck
+        or s.hop or s.drop or s.juke or smoothProtected(p,path,index)
+        or stairArea(s.currentArea) or now<(s.smoothAt or 0) then return index,false end
+    s.smoothAt=now+0.35
+    local pos=p:GetPos(); local first=path[index]-pos; first.z=0
+    if first:Length2D()>150 then return index,false end
+    local last=index
+    for j=index+1,math.min(index+3,#path) do
+        if smoothProtected(p,path,j) or math.abs(path[j].z-path[j-1].z)>8
+            or math.abs(path[j].z-pos.z)>8 or (path[j]-pos):Length2D()>300 then break end
+        local d=path[j]-pos; d.z=0
+        if first:Length2D()>12 and first:Dot(d)<0 then break end
+        last=j
+    end
+    -- Farthest usable forward node, at most three bounded sweeps.
+    for j=last,index+1,-1 do
+        local q=path[j]
+        if (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
+            or escapeSegmentSafe(pos,q,s.lastSeen)) and flatSmoothSweep(p,q,false) then
+            s.waypointDetail="smooth +"..(j-index); s.waypointDetailUntil=now+1.5
+            return j,false
+        end
+    end
+    return index,false
+end
 function followPath(p,s,now)
     local path=s.path
     if not path then return nil end
@@ -716,7 +777,8 @@ function followPath(p,s,now)
                 if not contact then contact=embeddedContact(p,q,radius) end
             end
             for j=index+1,math.min(index+4,#path) do
-                if path.mustLand and path.mustLand[j] then break end
+                if (path.mustLand and path.mustLand[j]) or (path.tight and path.tight[j])
+                    or (path.stairs and path.stairs[j]) or (j>index+1 and smoothProtected(p,path,j)) then break end
                 local candidate=path[j]
                 local toNext=candidate-pos; toNext.z=0
                 local immediate=j==index+1
@@ -739,20 +801,8 @@ function followPath(p,s,now)
             break
         end
     end
-    local probe=now>=(s.followLookAt or 0)
-    if probe then s.followLookAt=now+0.25 end
-    -- Skip at most two near nodes, only when we can physically reach the later node.
-    -- Do not skip height transitions or a corner toward a point behind the bot.
-    for _=1,(probe and 2 or 0) do
-        local q,nextQ=path[index],path[index+1]
-        if not q or not nextQ or (path.tight and (path.tight[index] or path.tight[index+1])) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) or (path.stairs and (path.stairs[index] or path.stairs[index+1])) then break end
-        if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
-        local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
-        if a:Dot(b)<0 and a:Length2D()>12 then break end
-        local ok,crouch=safeNext(nextQ)
-        if not ok then break end
-        index=index+1; duck=crouch
-    end
+    local nextIndex,crouch=smoothForward(p,s,path,index,now)
+    if nextIndex~=index then index=nextIndex; duck=crouch end
     s.pathIndex=index; s.way=path[index]
     if duck then s.duck=true; s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
     return s.way

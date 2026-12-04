@@ -521,7 +521,10 @@ function route(p, from, goal, danger, allowPartial, useHeat)
                 if #reversed-i<6 then anchor=placeNavPoint(p,center,nextArea,false,nil,false)
                 elseif fullHullRoom(p,center,false) or canDuck(p) and fullHullRoom(p,center,true) then anchor=center end
             end
-            if anchor and (not pair or (anchor-pair.post):Dot(pair.dir)>8) then path[#path+1]=anchor; path.areas[#path]=nextArea end
+            if anchor and (not pair or (anchor-pair.post):Dot(pair.dir)>8)
+                and (not path[#path] or path[#path]:DistToSqr(anchor)>12^2) then
+                path[#path+1]=anchor; path.areas[#path]=nextArea
+            end
             last=nextArea
         end
         if complete then
