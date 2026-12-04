@@ -106,7 +106,7 @@ function HS2_PillFinisherGate(ply,ent,v,duration)
 	end
 	-- Keep the victim alive until the pack's own final animation event.
 	-- Prevent two killers from starting simultaneous M1 executions on it.
-	v.HS2_PillFinishLock={pill=ent,untilTime=CurTime()+math.Clamp((tonumber(duration) or 12)+1,1,30)}
+	v.HS2_PillFinishLock={pill=ent,killer=ply,untilTime=CurTime()+math.Clamp((tonumber(duration) or 12)+1,1,30)}
 	return true
 end
 
@@ -320,6 +320,10 @@ do
 	if not meta.HS2_OrigKill then
 		meta.HS2_OrigKill = meta.Kill
 		meta.Kill = function(self, ...)
+			-- A guarded/cancelled native finisher must not leave the
+			-- surviving victim immune to further M1 for the timeout.
+			local finishing=self.HS2_PillFinishLock
+			if finishing and finishing.killer==select(1,...) then self.HS2_PillFinishLock=nil end
 			local priorCredit = self.HS2_KillCredit
 			self.HS2_KillCredit = nil
 			local blockedAt = self.HS2_KillerFriendlyFireAt
@@ -342,6 +346,8 @@ do
 	if meta.KillSilent and not meta.HS2_OrigKillSilent then
 		meta.HS2_OrigKillSilent = meta.KillSilent
 		meta.KillSilent = function(self, ...)
+			local finishing=self.HS2_PillFinishLock
+			if finishing and finishing.killer==select(1,...) then self.HS2_PillFinishLock=nil end
 			local priorCredit = self.HS2_KillCredit
 			self.HS2_KillCredit = nil
 			local blockedAt = self.HS2_KillerFriendlyFireAt

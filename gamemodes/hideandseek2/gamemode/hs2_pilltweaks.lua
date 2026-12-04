@@ -475,7 +475,10 @@ if SERVER then
 			ply:LagCompensation(true)
 			local rawFIS=ents.FindInSphere
 			ents.FindInSphere=function() return {target} end
+			local previous=pill.HS2_MeleeDispatchTarget
+			pill.HS2_MeleeDispatchTarget=target
 			local ok,result=pcall(fn,target)
+			if IsValid(pill) then pill.HS2_MeleeDispatchTarget=previous end
 			ents.FindInSphere=rawFIS
 			ply:LagCompensation(false)
 			return ok,result

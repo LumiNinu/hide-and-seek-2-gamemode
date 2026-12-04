@@ -353,10 +353,11 @@ do
 	CreateConVar("hs2_flash_fov", G.hs2_flash_fov, flags, "Flashlight beam width (degrees)")
 	CreateConVar("hs2_flash_brightness", G.hs2_flash_brightness, flags, "Flashlight brightness")
 	CreateConVar("hs2_flash_others_max", G.hs2_flash_others_max, flags, "Max other players' flashlights rendered as shadowed lights (nearest / in view)", 0, 7)
+	CreateConVar("hs2_pill_m1_damage",G.hs2_pill_m1_damage,flags,"Pill M1 damage and lethal finisher threshold",1,200)
 	-- остальные настройки HS2_DEFAULTS_GEAR без особого описания: одной строкой
 	for _, n in ipairs({ "hs2_flash_fallback", "hs2_nv_range", "hs2_door_bust_kmh", "hs2_exe_boost_chase_kmh",
 		"hs2_bendy_cards_max", "hs2_bendy_slow_time", "hs2_bendy_card_immune", "hs2_bendy_pull_range", "hs2_bendy_pull_width", "hs2_bendy_pull_height", "hs2_bendy_portal_range", "hs2_eyx_leap_radius",
-		"hs2_pill_m1_damage", "hs2_pill_m1_cd", "hs2_pill_melee_range", "hs2_pill_melee_width", "hs2_pill_melee_height",
+		"hs2_pill_m1_cd", "hs2_pill_melee_range", "hs2_pill_melee_width", "hs2_pill_melee_height",
 		"hs2_pill_cam_collide", "hs2_oni_exit_root", "hs2_oni_exit_stun", "hs2_oni_exit_radius",
 		"hs2_bonnie_rush_kmh", "hs2_bonnie_rush_time", "hs2_bonnie_rush_cd", "hs2_chat_cmds" }) do
 		CreateConVar(n, G[n], flags, "HS2 setting (see shared.lua HS2_DEFAULTS_GEAR)")

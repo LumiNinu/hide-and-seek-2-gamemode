@@ -1393,6 +1393,8 @@ pk_pills.register('rpp_herobrine', {
             end
             ent._rpp_last_hitcd = CurTime()+1.1
             ent.HS2_HeroStakeDone = false
+            ent.HS2_HeroSwingTarget = ent.HS2_MeleeDispatchTarget
+            ent.HS2_HeroStrikeUntil = CurTime() + 1
             if SERVER then
                 timer.Simple(0.12, function()
                     if IsValid(ent) and not ent.HS2_HeroStakeDone and not IsValid(ent.jumpscare_entity) then
@@ -1518,16 +1520,21 @@ pk_pills.register('rpp_herobrine', {
             end
 
             if event == "SpawnStake" then
-                if ent.HS2_HeroStakeDone then return end
+                if ent.HS2_HeroStakeDone or (ent.HS2_HeroStrikeUntil or 0)<CurTime() then return end
                 ent.HS2_HeroStakeDone = true
-                if not HS2_MeleeTargets then return end
+                if not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or not HS2_MeleeTargets then return end
 
                 -- r21: use the same frontal volume and wall check as every other pill.
                 ply:LagCompensation(true)
                 local targets = HS2_MeleeTargets(ply)
                 ply:LagCompensation(false)
-                local ent2 = targets[1]
-                if not IsValid(ent2) or not HS2_PillVictimOK(ent2, ply) then return end
+                local selected=ent.HS2_HeroSwingTarget
+                ent.HS2_HeroSwingTarget=nil
+                local ent2=selected or targets[1]
+                -- The checked target may move out during the wind-up.
+                -- Miss rather than redirecting to a different survivor.
+                if selected~=nil and not table.HasValue(targets,selected) then return end
+                if not IsValid(ent2) or not HS2_PillVictimOK(ent2,ply) then return end
 
                 local now = CurTime()
                 if ent.HS2_HeroM1Target == ent2 and now - (ent.HS2_HeroM1At or 0) < 0.75 then return end
