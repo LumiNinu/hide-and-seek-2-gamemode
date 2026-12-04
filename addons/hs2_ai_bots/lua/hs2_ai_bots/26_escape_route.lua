@@ -151,15 +151,24 @@ function planEscape(p,s,threat,now)
     for i=#rev,1,-1 do
         local parent=nodes[rev[i].parent]
         local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize(),rev[i].lane)
-        if not aligned then path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
+        local stairs=parent and stairEdge(parent.a,rev[i].a)
+        if not aligned then
+            if stairs then appendStairPoint(path,stairPortal(parent.a,rev[i].a),rev[i].a)
+            else path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
+        end
         local pair=aligned and path.portalPairs[#path]
         local q
         if i==1 then q=endpoint
-        elseif #rev-i<6 then q=placeNavPoint(p,rev[i].pos,rev[i].a,false,nil,false)
-        elseif fullHullRoom(p,rev[i].pos,false) or canDuck(p) and fullHullRoom(p,rev[i].pos,true) then q=rev[i].pos end
+        elseif not stairArea(rev[i].a) then
+            if #rev-i<6 then q=placeNavPoint(p,rev[i].pos,rev[i].a,false,nil,false)
+            elseif fullHullRoom(p,rev[i].pos,false) or canDuck(p) and fullHullRoom(p,rev[i].pos,true) then q=rev[i].pos end
+        end
         -- Keep the actual escape endpoint, but avoid redundant intermediate
         -- centres behind a portal just crossed, as in the normal route.
-        if q and (i==1 or not pair or (q-pair.post):Dot(pair.dir)>8) then path[#path+1]=q; path.areas[#path]=rev[i].a end
+        if q and (i==1 or not pair or (q-pair.post):Dot(pair.dir)>8) then
+            if stairArea(rev[i].a) then appendStairPoint(path,q,rev[i].a)
+            else path[#path+1]=q; path.areas[#path]=rev[i].a end
+        end
     end
     if #path==0 then return nil end
     return endpoint,path,outlet,best.n.risk

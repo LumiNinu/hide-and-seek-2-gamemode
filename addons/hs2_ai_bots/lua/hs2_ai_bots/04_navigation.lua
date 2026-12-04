@@ -196,6 +196,34 @@ function navHeight(from,to,info)
     end
     return height
 end
+-- Some maps omit the stairs flag. A sloping NAV polygon is also a
+-- candidate; actual tread clearance must still be verified locally.
+function stairArea(a)
+    if not navValid(a) then return false end
+    if navAttr(a,NAV_MESH_STAIRS or 4096) then return true end
+    local i=navInfo(a)
+    return math.abs(i.corner0.z-i.corner2.z)>8
+end
+function stairEdge(a,b)
+    return stairArea(a) or stairArea(b)
+end
+function stairPathPoint(s)
+    local path,i=s.path,s.pathIndex
+    return path and i and path.stairs and path.stairs[i] and not (path.tight and path.tight[i])
+        and not (path.mustLand and path.mustLand[i])
+end
+function stairPortal(a,b)
+    local mid,dir=portalSpan(a,b)
+    if not mid then return portal(a,b) end
+    -- Use the shared edge's axis rather than aiming diagonally at the
+    -- next polygon centre. Keep the point on the destination surface.
+    local z=b:GetCenter().z
+    return b:GetClosestPointOnArea(Vector(mid.x,mid.y,z)+dir*8)
+end
+function appendStairPoint(path,q,a)
+    path.stairs=path.stairs or {}
+    path[#path+1]=q; path.areas[#path]=a; path.stairs[#path]=true
+end
 function portal(from,to)
     local cached=navInfo(from).portals
     local id=to:GetID()
@@ -325,7 +353,7 @@ function repairActiveWaypoint(p,s,now)
     local final=not onPath or i==#path
     local movable=q==s.patrol or q==s.fleeGoal or q==s.searchGoal or q==s.localGoal
     if final and (not movable or s.task or s.ritualGoal or s.attack or IsValid(s.enemy) and p:Team()==TEAM_HS_KILLER) then return false end
-    if onPath and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i])) then return false end
+    if onPath and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i]) or (path.stairs and path.stairs[i])) then return false end
     local pos=p:GetPos()
     -- Do not relocate a registered circle or a supported descending stair node.
     if inWaypointCircle(pos,q,normalWaypointRadius()) then
@@ -438,7 +466,11 @@ function route(p, from, goal, danger, allowPartial, useHeat)
     local a, b = nearest(from), nearest(goal)
     if not navValid(a) or not navValid(b) then return nil end
     local aid, bid = a:GetID(), b:GetID()
-    if aid == bid then return {goal} end
+    if aid == bid then
+        local path={areas={}}
+        if stairArea(a) then appendStairPoint(path,goal,a) else path[1]=goal; path.areas[1]=a end
+        return path
+    end
     local best, prev, areas, closed, heur = {[aid]=0}, {}, {[aid]=a}, {}, {}
     local finish = navInfo(b).center
     local now=CurTime()
@@ -461,13 +493,17 @@ function route(p, from, goal, danger, allowPartial, useHeat)
         for i=#reversed,1,-1 do
             local nextArea=areas[reversed[i]]
             local lane=edgeLanes[nextArea:GetID()]
-            local q=lane and lane.post or portal(last,nextArea)
-            if navHeight(last,nextArea)< -stepSize then
+            local stairs=stairEdge(last,nextArea)
+            local q=stairs and stairPortal(last,nextArea) or lane and lane.post or portal(last,nextArea)
+            if not stairs and navHeight(last,nextArea)< -stepSize then
                 local inward=nextArea:GetCenter()-q; inward.z=0
                 if inward:Length2D()>1 then q=nextArea:GetClosestPointOnArea(q+inward:GetNormalized()*math.min(34,inward:Length2D())) end
             end
             local aligned=appendAligned(p,path,last,nextArea,stepSize,lane)
-            if not aligned then path[#path+1]=q; path.areas[#path]=nextArea end
+            if not aligned then
+                if stairs then appendStairPoint(path,q,nextArea)
+                else path[#path+1]=q; path.areas[#path]=nextArea end
+            end
             local center=nextArea:GetCenter()
             local pair=aligned and path.portalPairs[#path]
             -- Do not turn back toward an area centre after crossing its edge.
@@ -477,12 +513,19 @@ function route(p, from, goal, danger, allowPartial, useHeat)
             -- Longer paths use a cheap occupancy probe, and their active
             -- segments are still revalidated by the movement controller.
             local anchor
-            if #reversed-i<6 then anchor=placeNavPoint(p,center,nextArea,false,nil,false)
-            elseif fullHullRoom(p,center,false) or canDuck(p) and fullHullRoom(p,center,true) then anchor=center end
+            -- A stair flight already has an entry/exit edge. A centre
+            -- between them often introduces a pointless diagonal detour.
+            -- Flat landings still retain their checked turning anchor.
+            if not stairArea(nextArea) then
+                if #reversed-i<6 then anchor=placeNavPoint(p,center,nextArea,false,nil,false)
+                elseif fullHullRoom(p,center,false) or canDuck(p) and fullHullRoom(p,center,true) then anchor=center end
+            end
             if anchor and (not pair or (anchor-pair.post):Dot(pair.dir)>8) then path[#path+1]=anchor; path.areas[#path]=nextArea end
             last=nextArea
         end
-        if complete then path[#path+1]=goal end
+        if complete then
+            if stairArea(b) then appendStairPoint(path,goal,b) else path[#path+1]=goal; path.areas[#path]=b end
+        end
         if #path>0 then return path end
     end
     local expanded=0

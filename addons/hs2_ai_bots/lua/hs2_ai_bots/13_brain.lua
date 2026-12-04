@@ -247,7 +247,7 @@ function decide(p,s,now)
     -- A visible/aura-confirmed high target may not be connected by the NAV.
     -- Commit to a checked approach before A* diverts to a distant ground path.
     if killer and goal.z>pos.z+p:GetStepSize()+3 and (goal-pos):Length2D()<=240
-        and not s.doorPlan and not nearNarrowPortal(p,s) then
+        and not s.doorPlan and not nearNarrowPortal(p,s) and not stairArea(s.currentArea) and not stairPathPoint(s) then
         if (goal-pos):Length2D()<=120 and beginHop(p,s,goal,now) then return end
         if beginClimb(p,s,goal,now) then return end
     end
@@ -334,7 +334,7 @@ function decide(p,s,now)
                 beginDoor(p,s,tr.Entity,toward,tr.HitPos,now); updateDoor(p,s,now); return
             end
         end
-        if (goal-pos):Length2D()<150 and beginHop(p,s,goal,now) then s.way=goal; s.lastPos=nil; return end
+        if not stairArea(s.currentArea) and not stairPathPoint(s) and (goal-pos):Length2D()<150 and beginHop(p,s,goal,now) then s.way=goal; s.lastPos=nil; return end
         if not s.localGoal or (s.localAt or 0)<now or pos:DistToSqr(s.localGoal)<45*45
             or approachingWaypoint(p,s.localGoal) then
             if chase then

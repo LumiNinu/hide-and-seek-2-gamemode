@@ -96,8 +96,12 @@ function inputTick(p,cmd)
                             end
                             if lead then clear,duck=waypointContinuation(p,s.way) end
                             if not clear then
-                                local stair=stairWalkTarget(p,s.way,false)
-                                if stair then clear=true; duck=false; s.steer=stair; s.stairUntil=now+0.5 end
+                                local stair=not (s.path.mustLand and s.path.mustLand[s.pathIndex]) and not (s.path.tight and s.path.tight[s.pathIndex])
+                                    and stairWalkTarget(p,s.way,false,nil,stairPathPoint(s))
+                                if stair then
+                                    clear=true; duck=false; s.steer=stair; s.stairUntil=now+0.5
+                                    s.stairRunUntil=now+0.45; s.stairRunWay=s.way
+                                end
                             end
                         end
                     end
@@ -228,13 +232,15 @@ function inputTick(p,cmd)
     local runNode=(hot or s.pursuitRun) and s.path and s.pathIndex and s.way==s.path[s.pathIndex] and s.path[s.pathIndex+1]
         and not (s.path.tight and s.path.tight[s.pathIndex]) and not (s.path.mustLand and s.path.mustLand[s.pathIndex])
     local runFlow=hot or s.pursuitRun
+    local stairRun=not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch
+        and s.stairRunWay==s.way and (s.stairRunUntil or 0)>now
     local sprint=(not doorway or runFlow and (portalRun or doorRun)) and (s.sprint or runFlow and (portalRun or doorRun)) and p:GetNWFloat("HS2_NoRunUntil",0)<=now and p:GetNWFloat("HS2_ExhUntil",0)<=now
     local duck=not s.doorRam and canDuck(p) and (s.duck or (s.duckUntil or 0)>now or (not hop and personality(p)=="sneaky" and (s.hideUntil or 0)>now))
     if drop then duck=drop.duck and canDuck(p) end
     if hop then duck=canDuck(p) and hop.started~=nil and (not p:OnGround() or now-hop.started>=0.045) end
     if duck then cmd:AddKey(IN_DUCK) end
-    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or (hot or s.pursuitRun) and (portalRun or doorRun or runNode or s.pursuitRun and (activePatch or s.detour and (s.detourUntil or 0)>now)) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
-    if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or (s.stairUntil or 0)>now or s.detour and (s.detourUntil or 0)>now and not s.pursuitRun) then sprint=false end
+    sprint=not drop and not duck and not s.stop and (delta:Length2D()>32 or (hot or s.pursuitRun) and (portalRun or doorRun or runNode or stairRun or s.pursuitRun and (activePatch or s.detour and (s.detourUntil or 0)>now)) and delta:Length2D()>8) and ((not hop and sprint) or (hop and not hop.started and hop.run and hop.prep~="back")) and manageSprint(p,s,true,s.danger,now)
+    if not hop and not s.doorRam and (navAttr(s.currentArea,NAV_MESH_WALK or 64) or s.doorAim or s.unstuck or ((s.stairUntil or 0)>now and not stairRun) or s.detour and (s.detourUntil or 0)>now and not s.pursuitRun) then sprint=false end
     -- Roaming reserve applies even between full AI decisions; combat/ram are exempt.
     if sprint and p:Team()==TEAM_HS_SURVIVOR and not hop and not s.doorRam and not IsValid(s.enemy) and (s.seenUntil or 0)<=now and (s.alertUntil or 0)<=now and not chaseMomentum(s,now) and ((s.roamRunUntil or 0)<=now or staminaFraction(p)<=(personality(p)=="sneaky" and 0.58 or 0.44)) then sprint=false end
     s.runInput=sprint==true
@@ -268,7 +274,7 @@ function inputTick(p,cmd)
             local close=visible and s.closeFollow and s.closeEnemy==s.enemy
             local flow=s.patrol and s.goal==s.patrol and s.flowFor==s.patrol and s.flowLead
                 and now<=(s.flowUntil or 0) and inWaypointCircle(pos,s.patrol,normalWaypointRadius()+50)
-            if not straight and not close and not flow and not doorway and not activePatch and s.doorPhase~="cross" then
+            if not straight and not close and not flow and not doorway and not activePatch and not stairRun and s.doorPhase~="cross" then
                 if not s.unstuck then
                     speed=math.min(speed,math.max(nextPoint and (hot and sprint and 145 or 85) or (hot and sprint and 110 or 24),delta:Length2D()*(nextPoint and 8 or 5)))
                 end
@@ -276,7 +282,7 @@ function inputTick(p,cmd)
         end
         local doorPursuit=p:Team()==TEAM_HS_KILLER and (s.seenUntil or 0)>now and not s.stop and (s.doorPhase=="use door" or s.doorPhase=="approach door" or s.doorPhase=="touch door")
         if s.unstuck then speed=math.min(speed,150,math.max(45,delta:Length2D()*6)) end
-        if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or (s.stairUntil or 0)>now) then speed=math.min(speed,100) end
+        if not hop and not s.doorRam and ((s.door and IsValid(s.door) and s.doorPhase~="approach button" and s.doorPhase~="cross" and not doorPursuit) or ((s.stairUntil or 0)>now and not stairRun)) then speed=math.min(speed,100) end
         local relative=math.rad(math.AngleDifference(delta:Angle().y,ang.y))
         local forward,side=math.cos(relative)*speed,-math.sin(relative)*speed
         cmd:SetForwardMove(forward); cmd:SetSideMove(side)

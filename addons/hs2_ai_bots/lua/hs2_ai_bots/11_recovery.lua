@@ -259,7 +259,7 @@ function updateRecovery(p,s,now)
         end
         local portal=s.portalSteer
         local committed=portal and s.path and s.path.portalPairs and s.path.portalPairs[s.pathIndex or 1]==portal.pair and now<portal.untilTime
-        local stairs=(s.stairUntil or 0)>now or navAttr(s.currentArea,NAV_MESH_STAIRS or 4096)
+        local stairs=(s.stairUntil or 0)>now or stairArea(s.currentArea) or stairPathPoint(s)
         local protected=committed or stairs or s.localPathPatch~=nil
         local looping=walkLoop(p,s,now,s.way or goal,protected)
         -- Measure true displacement in 3D so walking down a stair is
@@ -271,7 +271,7 @@ function updateRecovery(p,s,now)
         end
         local age=now-(s.stuckAt or now)
         local speed=p:GetVelocity():Length2D()
-        local delay=protected and 1.35 or 0.8
+        local delay=stairs and 1.75 or protected and 1.35 or 0.8
         -- Do not interrupt a slow but moving bot on a tight approach.
         if not looping and (age<delay or (speed>=25 and not s.stop and age<delay+0.65)) then return false end
         -- Let the committed portal's bounded progress watchdog try a

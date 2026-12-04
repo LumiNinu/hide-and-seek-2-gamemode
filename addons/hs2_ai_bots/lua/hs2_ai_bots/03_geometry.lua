@@ -101,23 +101,36 @@ function stepWay(p, dest, duck, target)
     return false
 end
 
--- Descend stairs by following supported horizontal steps rather than aiming
--- a lifted hull diagonally through stair risers. Short lookahead, no jumps.
-function stairWalkTarget(p,dest,duck,target)
+-- Follow a supported stair corridor in either direction. A NAV ramp is
+-- an approximation of the individual treads, so project each short target
+-- onto the actual floor rather than tracing a diagonal through the risers.
+function stairWalkTarget(p,dest,duck,target,marked)
     if not p:OnGround() or not dest then return nil end
     local pos=p:GetPos(); local delta=dest-pos; delta.z=0
     local len=delta:Length2D()
-    if len<12 or dest.z>=pos.z-5 then return nil end
+    if len<6 or (not marked and math.abs(dest.z-pos.z)<=5) then return nil end
     local step=math.Clamp(p:GetStepSize(),0,48)
     if step<4 then return nil end
     local dir=delta:GetNormalized()
     local f=filter(p,target)
-    for _,distance in ipairs({math.min(len,64),math.min(len,36)}) do
+    local rising=dest.z>pos.z+5
+    local descending=dest.z<pos.z-5
+    -- Prefer a longer checked lead so a running bot does not brake every
+    -- tread. Fall back to a short segment only if geometry requires it.
+    local reach=math.Clamp(p:GetVelocity():Length2D()*0.22+48,64,100)
+    for _,distance in ipairs({math.min(len,reach),math.min(len,48),math.min(len,24)}) do
         local q=pos+dir*distance
-        local floor=util.TraceLine({start=q+Vector(0,0,step+3),endpos=q-Vector(0,0,math.min(96,step*4+4)),
+        local expected=pos.z+(dest.z-pos.z)*(distance/len)
+        local span=math.min(96,step*4+4)
+        local top=math.min(math.max(pos.z,expected)+step+4,pos.z+span)
+        local bottom=math.max(math.min(pos.z,expected)-step-8,pos.z-span)
+        local floor=util.TraceLine({start=Vector(q.x,q.y,top),endpos=Vector(q.x,q.y,bottom),
             mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
-        if floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65 and not isDoor(floor.Entity)
-            and floor.HitPos.z<pos.z-2 and stepWay(p,floor.HitPos,duck,target) then
+        if floor.Hit and not floor.StartSolid and not floor.AllSolid and floor.HitNormal.z>=0.65 and not isDoor(floor.Entity)
+            and math.abs(floor.HitPos.z-expected)<=step+8
+            and (not rising or floor.HitPos.z>=pos.z-step)
+            and (not descending or floor.HitPos.z<=pos.z+step)
+            and stepWay(p,floor.HitPos,duck,target) then
             return floor.HitPos
         end
     end

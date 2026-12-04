@@ -609,6 +609,7 @@ function followPath(p,s,now)
             break
         end
         local radius=pointRadius(path,index)
+        local stair=path.stairs and path.stairs[index]
         local propGoal=not strict and index==#path and q==s.patrol and s.goal==s.patrol and not heatCombat(p,s,now)
         local pair=path.portalPairs and path.portalPairs[index]
         local arrived=false
@@ -616,10 +617,25 @@ function followPath(p,s,now)
             -- The portal controller owns pre -> post. No generic pre
             -- arrival may send the bot toward a raw corner anchor.
             arrived=strict=="post" and portalRearClear(p,pair,p:Crouching()) and portalInVolume(p,q,radius)
+        elseif stair then
+            -- A stair anchor is reached on its own surface, not by the
+            -- large ordinary cylinder touching a different tread/storey.
+            local gap=(q-pos):Length2D()
+            local nearFloor=math.abs(q.z-pos.z)<=p:GetStepSize()+3
+            if p:OnGround() and nearFloor then
+                if gap<=12 then arrived=true
+                elseif gap<=radius and path[index+1] and not (path.tight and path.tight[index+1])
+                    and not (path.mustLand and path.mustLand[index+1]) and (path.stairs and path.stairs[index+1]) then
+                    local a,b=q-pos,path[index+1]-pos; a.z=0; b.z=0
+                    if a:Dot(b)>0.8*a:Length2D()*b:Length2D()
+                        and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now or escapeSegmentSafe(pos,path[index+1],s.lastSeen))
+                        and stairWalkTarget(p,path[index+1],p:Crouching(),nil,true) then arrived=true end
+                end
+            end
         else
             arrived=sweptArrival(p,q,previous,radius,strict,propGoal)
         end
-        if not arrived and not strict and s.sprint and pursuitPressure(p,s,now) and p:OnGround()
+        if not arrived and not strict and not stair and s.sprint and pursuitPressure(p,s,now) and p:OnGround()
             and path[index+1] and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1])
             and math.abs(q.z-pos.z)<=p:GetStepSize()+3 and math.abs(path[index+1].z-pos.z)<=p:GetStepSize()+3
             and now>=(s.runAdvanceAt or 0) then
@@ -641,7 +657,7 @@ function followPath(p,s,now)
         -- credit a final target, a door alignment or a jump landing.
         local nextQ=path[index+1]
         local area=path.areas and path.areas[index]
-        if not arrived and not strict and nextQ and navValid(area) and p:OnGround()
+        if not arrived and not strict and not stair and nextQ and navValid(area) and p:OnGround()
             and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1])
             and inWaypointCircle(pos,q,radius) and math.abs(q.z-pos.z)<=p:GetStepSize()+3
             and now>=(s.areaArrivalAt or 0) then
@@ -659,7 +675,7 @@ function followPath(p,s,now)
             end
         end
         local bodyArrival
-        if not arrived and not strict then bodyArrival=waypointBodyArrived(p,s,q,radius,now) end
+        if not arrived and not strict and not stair then bodyArrival=waypointBodyArrived(p,s,q,radius,now) end
         if bodyArrival then
             -- Do not skip a necessary climb or portal: a reachable next
             -- segment must exist, or this must be the final patrol goal.
@@ -682,7 +698,7 @@ function followPath(p,s,now)
             -- Leave strict pre/post and landing transitions to their own
             -- controllers; ordinary nodes can immediately continue.
             index=index+1
-        elseif not strict and inWaypointCircle(pos,q,radius) then
+        elseif not strict and not stair and inWaypointCircle(pos,q,radius) then
             -- Contact with an embedded node must not pull the bot back into
             -- the prop. Permit a lateral next segment only with a real hull
             -- sweep, and only for a node at the current floor height.
@@ -729,7 +745,7 @@ function followPath(p,s,now)
     -- Do not skip height transitions or a corner toward a point behind the bot.
     for _=1,(probe and 2 or 0) do
         local q,nextQ=path[index],path[index+1]
-        if not q or not nextQ or (path.tight and (path.tight[index] or path.tight[index+1])) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) then break end
+        if not q or not nextQ or (path.tight and (path.tight[index] or path.tight[index+1])) or (path.mustLand and (path.mustLand[index] or path.mustLand[index+1])) or (path.stairs and (path.stairs[index] or path.stairs[index+1])) then break end
         if (q-pos):Length2D()>110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 or math.abs(nextQ.z-q.z)>p:GetStepSize()+3 then break end
         local a,b=q-pos,nextQ-pos; a.z=0; b.z=0
         if a:Dot(b)<0 and a:Length2D()>12 then break end
@@ -802,7 +818,7 @@ function reverseElevation(p,s,q,now)
 end
 function roamingSprint(p,s,goal,now)
     if not roamSprintEnabled:GetBool() or not goal or s.taskAt or s.ritualGoal or (s.hideUntil or 0)>now or (s.pauseUntil or 0)>now or s.doorPlan then return false end
-    if (s.duckUntil or 0)>now or (s.stairUntil or 0)>now then s.roamRunUntil=0; return false end
+    if (s.duckUntil or 0)>now then s.roamRunUntil=0; return false end
     local f=staminaFraction(p)
     local style=personality(p)
     local reserve=style=="sneaky" and 0.58 or 0.44

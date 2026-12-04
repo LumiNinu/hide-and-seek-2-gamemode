@@ -221,23 +221,28 @@ function navigateLocal(p,s,now)
     local pos=p:GetPos()
     if steerPortal(p,s,now) then return end
     if followLocalPatch(p,s,now,false) then return end
-    -- Try a supported descent before relocating the NAV point, attempting
-    -- a drop, crouching under a false obstruction or starting recovery.
+    -- Checked stair movement takes priority over generic prop placement,
+    -- hops and drops. Stamina/run intent remains owned by the normal mode.
+    s.stairRunUntil=0; s.stairRunWay=nil
     local stairTarget=s.attack and s.enemy or nil
-    if s.way.z<pos.z-5 and not s.doorPlan and not nearNarrowPortal(p,s) then
-        local q=stairWalkTarget(p,s.way,false,stairTarget)
+    local path,index=s.path,s.pathIndex
+    local mandatory=path and index and path.mustLand and path.mustLand[index]
+    local marked=not mandatory and (stairPathPoint(s) or stairArea(s.currentArea))
+    if not mandatory and (marked or math.abs(s.way.z-pos.z)>5) and not s.doorPlan and not nearNarrowPortal(p,s) then
+        local q=stairWalkTarget(p,s.way,false,stairTarget,marked)
         local duck=false
-        if not q and canDuck(p) then q=stairWalkTarget(p,s.way,true,stairTarget); duck=q~=nil end
+        if not q and canDuck(p) then q=stairWalkTarget(p,s.way,true,stairTarget,marked); duck=q~=nil end
         if q then
             s.steer=q; s.duck=duck; s.duckUntil=duck and now+0.5 or 0
-            s.stop=false; s.sprint=false; s.stairUntil=now+0.6
+            s.stop=false; s.sprint=not duck and s.pursuitRun or false; s.stairUntil=now+0.6
+            s.stairRunUntil=not duck and now+0.45 or 0; s.stairRunWay=s.way
             s.detour=nil; s.detourUntil=0; s.door=nil; s.moveIntent=now+1
-            s.waypointDetail="walk down stairs"; s.waypointDetailUntil=now+1
+            s.waypointDetail=duck and "stairs: duck" or s.sprint and "stairs: run" or "stairs: walk"; s.waypointDetailUntil=now+1
             return
         end
     end
     if repairActiveWaypoint(p,s,now) then
-        if s.way and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
+        if s.way and not marked and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
         if s.way and tryLocalRepath(p,s,now) then return end
         return
     end
@@ -253,7 +258,7 @@ function navigateLocal(p,s,now)
     local dir=dest-pos; dir.z=0
     local len=dir:Length2D()
     -- Follow a checked drop using ordinary forward movement; the player falls by gravity.
-    if dest.z<pos.z-p:GetStepSize()-2 and p:OnGround() and now>=(s.dropFailedUntil or 0) then
+    if not marked and dest.z<pos.z-p:GetStepSize()-2 and p:OnGround() and now>=(s.dropFailedUntil or 0) then
         local q=dest
         local stand=dropWay(p,q,false)
         local crouch=not stand and canDuck(p) and dropWay(p,q,true)
@@ -271,7 +276,7 @@ function navigateLocal(p,s,now)
             s.moveIntent=now+0.9
         end
         if math.abs(dest.z-pos.z)>p:GetStepSize()+3 then
-            if beginHop(p,s,dest,now) then return end
+            if not marked and beginHop(p,s,dest,now) then return end
             s.stop=true; s.moveIntent=now+1.5
         end
         return
@@ -294,9 +299,10 @@ function navigateLocal(p,s,now)
         end
         crouchNav=navAttr(s.steerNavArea,crouchFlag)
     end
-    local stairs=navAttr(s.currentArea,NAV_MESH_STAIRS or 4096) or math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
-    if stairs and p:OnGround() and stepWay(p,look,false,target) then
-        s.door=nil; s.sprint=false; s.stairUntil=now+0.6; s.duckUntil=0; return
+    local stairs=marked or math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
+    if stairs and not mandatory and p:OnGround() and stepWay(p,look,false,target) then
+        s.door=nil; s.sprint=s.pursuitRun; s.stairUntil=now+0.6; s.duckUntil=0
+        s.stairRunUntil=now+0.45; s.stairRunWay=s.way; s.steer=look; return
     end
     local holdDuck=canDuck(p) and ((s.duckUntil or 0)>now or (p:Crouching() and not fullHullRoom(p,pos,false,target)))
     if canDuck(p) and (crouchNav or blocked(tr) or holdDuck) then
@@ -349,7 +355,7 @@ function navigateLocal(p,s,now)
     end
     -- Low obstacles get a checked jump before radial avoidance or edge seeking.
     -- Use the actual path node rather than a lateral detour as the jump direction.
-    if not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
+    if not marked and not nearNarrowPortal(p,s) and (beginHop(p,s,s.way,now) or beginClimb(p,s,s.way,now)) then return end
     if tryLocalRepath(p,s,now) then return end
     local path,index=s.path,s.pathIndex
     local waypoint=s.way==s.patrol or (path and index and s.way==path[index] and not (path.tight and path.tight[index]))
