@@ -274,7 +274,9 @@ function updateRecovery(p,s,now)
         local delay=protected and 1.35 or 0.8
         -- Do not interrupt a slow but moving bot on a tight approach.
         if not looping and (age<delay or (speed>=25 and not s.stop and age<delay+0.65)) then return false end
-        if committed then s.portalSteer=nil end
+        -- Let the committed portal's bounded progress watchdog try a
+        -- different lane before generic recovery discards its history.
+        if committed then return false end
         if looping then
             s.waypointDetail="route oscillation"; s.waypointDetailUntil=now+3
             if tryLocalRepath(p,s,now) then s.stuckPos=nil; s.stuckAt=nil; return true end

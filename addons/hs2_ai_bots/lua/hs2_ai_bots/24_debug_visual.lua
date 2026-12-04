@@ -76,21 +76,27 @@ local function sendSnapshot(bots,recipients,now)
         net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
         net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
         local radius=0
-        if s.way and not s.doorPlan and not (s.hop and s.hop.started) and not s.drop and not s.unstuck then
-            local path,i=s.path,s.pathIndex
-            radius=path and i and s.way==path[i] and pointRadius(path,i) or normalWaypointRadius()
+        local path,i=s.path,s.pathIndex
+        local strict=path and i and path.tight and path.tight[i]
+        local landing=path and i and path.mustLand and path.mustLand[i]
+        local portal=s.portalSteer
+        local activePortal=portal and path and i and path.portalPairs and path.portalPairs[i]==portal.pair and now<portal.untilTime
+        local visualWay=activePortal and portal.goal or s.way
+        if visualWay and not s.doorPlan and not (s.hop and s.hop.started) and not s.drop and not s.unstuck then
+            radius=landing and waypointBodyRadius(p) or (path and i and s.way==path[i] and pointRadius(path,i) or normalWaypointRadius())
         end
         net.WriteFloat(radius)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
-        -- White cylinder shows the actual ordinary registration volume.
-        -- Physical movement hull dimensions remain in the HUD text.
-        local path,i=s.path,s.pathIndex
-        local strict=path and i and ((path.tight and path.tight[i]) or (path.mustLand and path.mustLand[i]))
-        net.WriteFloat(radius>0 and not strict and radius or 0)
+        -- Small circles keep a small registration cylinder.
+        net.WriteFloat(radius)
         net.WriteFloat(heatHeight:GetFloat())
         local bodyBottom,bodyTop=waypointBodyHeight(p)
+        if strict then
+            local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
+            bodyBottom=math.max(bodyBottom,-tolerance); bodyTop=math.min(bodyTop,tolerance)
+        elseif landing then bodyBottom,bodyTop=-8,8 end
         net.WriteFloat(bodyBottom); net.WriteFloat(bodyTop)
-        writePoint(s.goal); writePoint((radius>0 and s.way) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
+        writePoint(s.goal); writePoint((radius>0 and visualWay) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
         if s.path then for i=first,math.min(#s.path,first+7) do path[#path+1]=s.path[i] end end
         net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end

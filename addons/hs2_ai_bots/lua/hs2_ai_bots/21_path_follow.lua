@@ -369,6 +369,35 @@ function pointRadius(path,i)
     if path and path.tight and path.tight[i] then return alignRadius:GetFloat() end
     return normalWaypointRadius()
 end
+-- Small registration volumes still require the same floor and real
+-- outgoing hull clearance. Do not confuse arrival with physics collision.
+function portalInVolume(p,q,radius)
+    local pos=p:GetPos()
+    return q and p:OnGround() and waypointBodyContains(p,pos,q,radius)
+        and math.abs(q.z-pos.z)<=math.Clamp(p:GetStepSize()+3,12,24)
+end
+local function portalRearClear(p,pair,duck)
+    return (p:GetPos()-pair.mid):Dot(pair.dir)>=portalHullHalf(p,pair.dir,duck)+3
+end
+local function portalExitPoint(p,pair,q,duck)
+    if not q then return nil end
+    local depth=portalHullHalf(p,pair.dir,duck)+4
+    local progress=(q-pair.mid):Dot(pair.dir)
+    if progress>=depth then return q end
+    -- A short NAV rectangle can clamp the post anchor inside the frame.
+    local point=groundPoint(p,q+pair.dir*(depth+6-progress))
+    if not point or math.abs(point.z-q.z)>p:GetStepSize()+3
+        or (point-pair.mid):Dot(pair.dir)<depth or not fullHullRoom(p,point,duck) then return nil end
+    return point
+end
+local function portalFailed(s,plan,now)
+    local f=s.portalFailure
+    if not f or f.pair~=plan.pair or now>=f.untilTime then f={pair=plan.pair,count=0,lanes={}} end
+    f.count=f.count+1; f.untilTime=now+5
+    f.lanes[#f.lanes+1]={q=plan.entry or plan.goal,duck=plan.duck}
+    s.portalFailure=f
+    s.portalSteer=nil; s.steer=nil; s.stop=true; s.nextThink=0
+end
 function nearNarrowPortal(p,s)
     local path,i=s.path,s.pathIndex
     if not path or not path.tight or not i then return false end
@@ -383,8 +412,10 @@ function alignRetry(p,s,now)
     local path,i=s.path,s.pathIndex
     if not doorAlign:GetBool() or not path or not path.tight or not i or (s.alignRetryAt or 0)>now then return false end
     if path.tight[i]~="post" or path.tight[i-1]~="pre" or s.way~=path[i] then return false end
+    local pair=path.portalPairs and path.portalPairs[i]
+    if pair and (p:GetPos()-pair.mid):Dot(pair.dir)>=0 then return false end
     local q=path[i-1]
-    if navReached(p,q,alignRadius:GetFloat()) then return false end
+    if portalInVolume(p,q,alignRadius:GetFloat()) then return false end
     local ok,duck=navShortcut(p,q)
     if not ok then return false end
     if s.alignRetryPath==path and s.alignRetryIndex==i then return false end
@@ -405,31 +436,39 @@ function fastPortalAdvance(p,s,now)
         or s.doorPlan or s.unstuck or s.hop or s.drop then return false end
     local pos=p:GetPos(); local pair=plan.pair
     local function abandon()
-        s.portalSteer=nil; s.steer=nil; s.stop=true; s.nextThink=0
+        portalFailed(s,plan,now)
         return false
     end
-    if now>=plan.untilTime then return abandon() end
+    local distance=(pos-plan.goal):Length2D()
+    if not plan.progressAt or distance<(plan.bestDistance or math.huge)-5 then
+        plan.bestDistance=distance; plan.progressAt=now
+        plan.untilTime=math.min(plan.hardUntil or now+4,math.max(plan.untilTime,now+1.5))
+    end
+    if now>=plan.untilTime or now-(plan.progressAt or now)>1.4 then return abandon() end
     if not p:OnGround() or math.abs(pos.z-plan.goal.z)>p:GetStepSize()+3 then return false end
-    local speed=p:GetVelocity():Length2D()
+    local radius=pointRadius(path,i)
     if not plan.cross then
-        local reach=math.Clamp(speed*0.14+12,14,44)
-        if (pos-plan.goal):Length2D()<=reach and now>=(plan.switchAt or 0) then
+        if portalInVolume(p,plan.goal,radius) and now>=(plan.switchAt or 0) then
             plan.switchAt=now+0.10
             if doorSegment(p,pos,plan.exit,plan.duck) then
                 plan.cross=true; plan.goal=plan.exit; plan.checkAt=now+0.25
+                plan.bestDistance=nil; plan.progressAt=nil
+                if path.tight[i]=="pre" and path.portalPairs[i+1]==pair then i=i+1; s.pathIndex=i end
                 s.steer=plan.exit; s.way=path[i]; s.stop=false
                 s.duck=plan.duck; s.duckUntil=plan.duck and now+0.5 or 0
-            elseif (pos-plan.goal):Length2D()<=5 then return abandon() end
+                s.waypointDetail="small cylinder -> cross"; s.waypointDetailUntil=now+1
+            elseif distance<=5 then return abandon() end
         end
         return false
     end
     -- Do not finish until the rear of the actual hull clears the doorway.
-    if (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+4
-        or ((pos-plan.exit):Length2D()>math.Clamp(speed*0.14+14,18,44) and ((pos-plan.exit):Dot(pair.dir)<0 or math.abs((pos-plan.exit):Dot(pair.side))>24)) then return false end
+    if not portalRearClear(p,pair,p:Crouching()) then return false end
+    local passed=(pos-plan.exit):Dot(pair.dir)>=0 and math.abs((pos-plan.exit):Dot(pair.side))<=radius
+    if not portalInVolume(p,plan.exit,radius) and not passed then return false end
     local j=i
     if path.tight[j]=="pre" and path.portalPairs[j+1]==pair then j=j+1 end
     local nextQ=path[j+1]
-    s.pathIndex=j+1; s.way=nextQ; s.steer=nil; s.portalSteer=nil
+    s.pathIndex=j+1; s.way=nextQ; s.steer=nil; s.portalSteer=nil; s.portalFailure=nil
     s.detour=nil; s.detourUntil=0; s.nextThink=0
     s.waypointDetail="portal crossed"; s.waypointDetailUntil=now+2
     -- Keep walking immediately if the next segment is physically clear.
@@ -437,7 +476,7 @@ function fastPortalAdvance(p,s,now)
     local clear,duck
     if nextQ and not (path.mustLand and path.mustLand[j+1])
         and (p:Team()~=TEAM_HS_SURVIVOR or not s.lastSeen or (s.seenUntil or 0)<=now
-            or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then clear,duck=navShortcut(p,nextQ) end
+            or escapeSegmentSafe(pos,nextQ,s.lastSeen)) then clear,duck=waypointContinuation(p,nextQ) end
     s.stop=not clear
     if clear then s.duck=duck; s.duckUntil=duck and now+0.5 or 0; s.sprint=not duck and (s.pursuitRun or pursuitPressure(p,s,now)) end
     return true
@@ -454,16 +493,32 @@ function steerPortal(p,s,now)
     if not plan then
         if now<(s.portalProbeAt or 0) then return false end
         s.portalProbeAt=now+0.35
-        -- Test the exact lane selected during route search first.
+        local failure=s.portalFailure
+        if failure and (failure.pair~=pair or now>=failure.untilTime) then failure=nil; s.portalFailure=nil end
+        local function failedLane(a,duck)
+            if not failure then return false end
+            for _,v in ipairs(failure.lanes) do
+                if v.duck==duck and (a-v.q):Length2D()<8 then return true end
+            end
+            return false
+        end
+        local function makePlan(a,b,duck)
+            b=portalExitPoint(p,pair,b,duck)
+            if not a or not b or failedLane(a,duck) then return nil end
+            local progress=(pos-pair.mid):Dot(pair.dir)
+            local close=portalInVolume(p,a,pointRadius(path,i))
+            local past=progress>=-portalHullHalf(p,pair.dir,duck)
+            -- From the small volume, a clear exit matters more than
+            -- touching the nominal pre anchor hidden in the corner.
+            if (close or past or path.tight[i]=="post") and doorSegment(p,pos,b,duck) then
+                return {pair=pair,entry=a,goal=b,exit=b,duck=duck,cross=true,untilTime=now+2.4,hardUntil=now+5.5}
+            end
+            if progress>=0 or not doorSegment(p,a,b,duck) or not doorSegment(p,pos,a,duck) then return nil end
+            return {pair=pair,entry=a,goal=a,exit=b,duck=duck,cross=false,untilTime=now+2.4,hardUntil=now+5.5}
+        end
         if pair.pre and pair.post then
             for _,duck in ipairs({false,true}) do
-                if (not duck or canDuck(p)) and doorSegment(p,pair.pre,pair.post,duck) then
-                    if (pos-pair.mid):Dot(pair.dir)>=-portalHullHalf(p,pair.dir,duck) and doorSegment(p,pos,pair.post,duck) then
-                        plan={pair=pair,goal=pair.post,exit=pair.post,duck=duck,cross=true,untilTime=now+2.4}
-                    elseif doorSegment(p,pos,pair.pre,duck) then
-                        plan={pair=pair,goal=pair.pre,exit=pair.post,duck=duck,cross=false,untilTime=now+2.4}
-                    end
-                end
+                if not duck or canDuck(p) then plan=makePlan(pair.pre,pair.post,duck) end
                 if plan then break end
             end
         end
@@ -478,15 +533,8 @@ function steerPortal(p,s,now)
                     local mid=pair.mid+pair.side*off
                     local a=groundPoint(p,mid-pair.dir*depth)
                     local b=groundPoint(p,mid+pair.dir*depth)
-                    if a and b and doorSegment(p,a,b,duck) then
-                        local past=(pos-mid):Dot(pair.dir)>=-depth+8
-                        if past and doorSegment(p,pos,b,duck) then
-                            plan={pair=pair,goal=b,exit=b,duck=duck,cross=true,untilTime=now+2.4}
-                        elseif doorSegment(p,pos,a,duck) then
-                            plan={pair=pair,goal=a,exit=b,duck=duck,cross=false,untilTime=now+2.4}
-                        end
-                        if plan then break end
-                    end
+                    if a and b then plan=makePlan(a,b,duck) end
+                    if plan then break end
                 end
             end
             if plan then break end
@@ -496,10 +544,11 @@ function steerPortal(p,s,now)
             -- aligned. A confirmed blocked edge is not a jump target.
             if pair.from and pair.to and (pos-pair.mid):Length2D()<100 then
                 local mode=hullEdgeProbe(newHullSearch(p,now),pair.from,pair.to)
-                if mode=="blocked" then
+                local tr=doorHullTrace(p,pos,path[i],p:Crouching())
+                if mode=="blocked" or (failure and failure.count>=2 and not isDoor(tr.Entity)) then
                     local id=pair.from:GetID()..":"..pair.to:GetID()
                     s.badEdges=s.badEdges or {}; s.badEdges[id]=now+4
-                    failRoute(p,s,now); s.stop=true; s.nextThink=0
+                    failRoute(p,s,now); s.portalFailure=nil; s.stop=true; s.nextThink=0
                     s.waypointDetail="hull: portal blocked"; s.waypointDetailUntil=now+2
                     return true
                 end
@@ -507,12 +556,15 @@ function steerPortal(p,s,now)
             return false
         end
         s.portalSteer=plan
+        if plan.cross and path.tight[i]=="pre" and path.portalPairs[i+1]==pair then
+            i=i+1; s.pathIndex=i; s.way=path[i]
+        end
     end
     if fastPortalAdvance(p,s,now) then return true end
     if s.portalSteer~=plan then return false end
     if now>=(plan.checkAt or 0) then
         plan.checkAt=now+0.25
-        if not doorSegment(p,pos,plan.goal,plan.duck) then s.portalSteer=nil; return false end
+        if not doorSegment(p,pos,plan.goal,plan.duck) then portalFailed(s,plan,now); return false end
     end
     s.steer=plan.goal; s.stop=false; s.sprint=plan.cross and not plan.duck and (s.pursuitRun or pursuitPressure(p,s,now)); s.duck=plan.duck
     s.duckUntil=plan.duck and now+0.5 or 0
@@ -558,17 +610,15 @@ function followPath(p,s,now)
         end
         local radius=pointRadius(path,index)
         local propGoal=not strict and index==#path and q==s.patrol and s.goal==s.patrol and not heatCombat(p,s,now)
-        local aligned=false
-        if strict=="pre" and path.tight[index+1]=="post" and inWaypointCircle(pos,q,radius+8)
-            and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
-            local axis=path[index+1]-q; axis.z=0
-            local ahead=path[index+1]-pos; ahead.z=0
-            if axis:Length2D()>8 and ahead:Dot(axis)>0 then
-                local clear,crouch=safeNext(path[index+1])
-                if clear then aligned=true; duck=crouch end
-            end
+        local pair=path.portalPairs and path.portalPairs[index]
+        local arrived=false
+        if strict and pair then
+            -- The portal controller owns pre -> post. No generic pre
+            -- arrival may send the bot toward a raw corner anchor.
+            arrived=strict=="post" and portalRearClear(p,pair,p:Crouching()) and portalInVolume(p,q,radius)
+        else
+            arrived=sweptArrival(p,q,previous,radius,strict,propGoal)
         end
-        local arrived=aligned or sweptArrival(p,q,previous,radius,strict,propGoal)
         if not arrived and not strict and s.sprint and pursuitPressure(p,s,now) and p:OnGround()
             and path[index+1] and not (path.tight and path.tight[index+1]) and not (path.mustLand and path.mustLand[index+1])
             and math.abs(q.z-pos.z)<=p:GetStepSize()+3 and math.abs(path[index+1].z-pos.z)<=p:GetStepSize()+3
@@ -584,8 +634,7 @@ function followPath(p,s,now)
                 if clear and not crouch then arrived=true; duck=false end
             end
         end
-        local pair=path.portalPairs and path.portalPairs[index]
-        if strict=="post" and pair and (pos-pair.mid):Dot(pair.dir)<portalHullHalf(p,pair.dir,p:Crouching())+3 then arrived=false end
+        if strict=="post" and pair and not portalRearClear(p,pair,p:Crouching()) then arrived=false end
         -- A NAV area is a region, not a dot. When the feet have already
         -- entered this node's real area and circle, accept an ordinary
         -- intermediate point if the next leg is reachable. This does not
