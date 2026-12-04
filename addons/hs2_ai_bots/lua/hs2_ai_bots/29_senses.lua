@@ -71,7 +71,12 @@ function updateSenses(p,s,enemy,now)
     if lms and not s.lmsAlert then
         s.lmsAlert=true; s.lmsBurstUntil=now+3; s.scanLookAt=now+(killer and 0 or 3)
         s.patrol=nil; s.patrolAt=0; s.task=nil; s.taskAt=nil; s.hideUntil=nil; s.pauseUntil=nil
-    elseif not lms then s.lmsAlert=nil; s.lmsBurstUntil=nil end
+        s.lmsGoal=nil; s.lmsTry=0; s.lmsNavInfo=nil; s.lmsOrigin=p:GetPos()
+        if not killer and not s.doorPlan and not s.fleeGoal then
+            s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.portalSteer=nil; s.localPathPatch=nil
+            s.localGoal=nil; s.localAt=0
+        end
+    elseif not lms then s.lmsAlert=nil; s.lmsBurstUntil=nil; s.lmsNavInfo=nil end
     if phase>=4 and was<4 then
         s.musicLost=nil
         s.scanLookAt=now+(killer and 0 or survivorLookInterval:GetFloat())

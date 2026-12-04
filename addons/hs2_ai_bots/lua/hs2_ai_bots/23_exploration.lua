@@ -27,20 +27,32 @@ function intentionalIdle(s,now)
 end
 function explorationWatch(p,s,now)
     recordCoverage(p,s,now)
-    if heatCombat(p,s,now) or intentionalIdle(s,now) or s.doorPlan or s.ambush or s.juke then
+    local lms=GetGlobalBool("HS2_LMS",false) and p:Team()==TEAM_HS_SURVIVOR
+    local threatened=IsValid(s.enemy) or (s.seenUntil or 0)>now
+    if (heatCombat(p,s,now) and (not lms or threatened)) or intentionalIdle(s,now) or s.doorPlan or s.ambush or s.juke then
         s.idleOrigin=nil; s.idleSince=nil; s.sectorOrigin=nil; s.sectorSince=nil; return
     end
     local pos=p:GetPos()
     if not s.idleOrigin or pos:DistToSqr(s.idleOrigin)>55^2 then s.idleOrigin=pos; s.idleSince=now end
     if not s.sectorOrigin or pos:DistToSqr(s.sectorOrigin)>330^2 then s.sectorOrigin=pos; s.sectorSince=now end
     local idle=now-(s.idleSince or now)>6
-    local confined=now-(s.sectorSince or now)>20
+    local confined=now-(s.sectorSince or now)>(lms and 12 or 20)
     if not idle and not confined then return end
+    -- Do not interrupt a genuine long route because a winding corridor
+    -- takes time. Only reset a confined LMS bot with no active NAV progress.
+    if lms and not idle and s.path and s.path[s.pathIndex or 1] and s.pathGoal
+        and not s.stop and p:GetVelocity():Length2D()>35 then
+        if s.lmsWatchPath~=s.path or (s.pathIndex or 1)>(s.lmsWatchIndex or 0) then
+            s.lmsWatchPath=s.path; s.lmsWatchIndex=s.pathIndex or 1
+            s.sectorSince=now; return
+        end
+    end
     -- Keep valid combat, special actions, and door sessions outside this watchdog.
     s.exploreFrom=pos; s.forceExploreUntil=now+18
     s.lastExploreReset=idle and "idle >6s" or "same sector >20s"
     rememberRoam(s,s.goal or pos,now)
     failRoute(p,s,now)
+    if lms then s.lmsGoal=nil; s.lmsTry=0; s.lmsOrigin=pos end
     s.badGoal=pos; s.badGoalUntil=now+16
     s.patrolTry=0; s.ritualTry=now+18; s.squadExploreUntil=now+18
     s.nextHide=now+18; s.roamDoorAt=now+18; s.detour=nil; s.detourUntil=0
@@ -97,7 +109,9 @@ function finishPatrol(p,s,now)
         return groundPoint(p,pos+delta:GetNormalized()*120)
     end
     local previewLead=leadTo(nextGoal)
-    if flow and (not previewLead or not navShortcut(p,previewLead)) then
+    -- A local lead is only a fallback when no strategic preview exists.
+    -- Do not replace a far goal merely because the direct first leg is blocked.
+    if flow and not nextGoal then
         local clear,duck=navShortcut(p,flow)
         if clear and (flow-pos):Length2D()>normalWaypointRadius()+8 then nextGoal=flow end
     end

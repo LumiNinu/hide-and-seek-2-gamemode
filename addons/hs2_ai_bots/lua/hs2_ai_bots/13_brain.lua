@@ -65,6 +65,10 @@ function decide(p,s,now)
     if s.path and s.pathUsesHeat and heatCombat(p,s,now) then
         s.path=nil; s.pathGoal=nil; s.pathIndex=nil; s.pathRetryAt=0
     end
+    if not killer and s.lmsGoal and (not lms or IsValid(enemy) or (s.seenUntil or 0)>now) then
+        if s.pathGoal==s.lmsGoal then s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.portalSteer=nil; s.localPathPatch=nil end
+        s.lmsGoal=nil; s.lmsTry=0; s.lmsNavInfo=nil; s.fleeTry=0
+    end
     if IsValid(enemy) then
         if killer then rememberEnemy(p,s,enemy,now) else rememberThreat(p,s,enemy:GetPos(),now,reason or "LOS") end
         s.hideUntil=nil; s.pauseUntil=nil; s.ritualGoal=nil; s.patrol=nil; s.roamDoorGoal=nil; s.squadExploreUntil=nil
@@ -93,6 +97,19 @@ function decide(p,s,now)
         local threat=s.lastSeen
         s.ritualGoal=nil; s.hideUntil=nil; s.task=nil; s.taskAt=nil
         goal=fleeGoalV17(p,s,threat,now); s.sprint=true
+    elseif not killer and lms then
+        -- Keep a usable last escape route until it is consumed; otherwise
+        -- choose a new distant NAV relocation without enemy knowledge.
+        s.patrol=nil; s.patrolAt=0; s.task=nil; s.taskAt=nil; s.ritualGoal=nil
+        if s.fleeGoal and s.path and s.pathGoal==s.fleeGoal and s.path[s.pathIndex or 1]
+            and not ((s.pathIndex or 1)==#s.path and sweptArrival(p,s.fleeGoal,nil,65,false,false)) then
+            goal=s.fleeGoal
+            s.lmsNavInfo="LMS: continue escape route"
+        else
+            s.fleeGoal=nil; s.escapePlan=nil; s.fleeThreat=nil
+            goal=lmsRelocate(p,s,now)
+        end
+        s.sprint=goal~=nil and chaseMomentum(s,now)
     elseif not killer and chaseMomentum(s,now) then
         -- With no fresh direction, continue the already chosen escape
         -- instead of returning to a squad, tasks or random door exploration.
@@ -208,7 +225,12 @@ function decide(p,s,now)
     if not distance and (s.pauseUntil or 0)>now then s.sprint=false; s.path=nil; s.lastPos=nil; return end
     if s.attack and (clearWay(p,goal,enemy) or (canDuck(p) and clearWay(p,goal,enemy,true))) then s.way=goal; navigateLocal(p,s,now); return end
     if not goal then
-        if (s.localAt or 0)<now or (s.localGoal and approachingWaypoint(p,s.localGoal)) then s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true); s.localAt=now+1.3 end
+        if not s.localGoal or (s.localAt or 0)<now or approachingWaypoint(p,s.localGoal) or navReached(p,s.localGoal,35) then
+            local old=s.localGoal
+            if not killer and lms and old then rememberRoam(s,old,now) end
+            s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true,not killer and lms and "relocate" or nil)
+            s.localAt=now+1.3
+        end
         s.way=s.localGoal
         if s.way then
             s.sprint=manageSprint(p,s,killer or chaseMomentum(s,now) or roamingSprint(p,s,s.way,now),s.danger,now)
@@ -258,7 +280,7 @@ function decide(p,s,now)
         s.directSince=s.directSince or now
         if now-s.directSince<0.6 then direct=false; s.way=nil end
     elseif not direct then s.directSince=nil end
-    if keepLocal then direct=false; s.way=nil end
+    if keepLocal or (not killer and lms and s.path and s.pathGoal==goal and s.path[s.pathIndex or 1]) then direct=false; s.way=nil end
     if direct then
         s.path=nil; s.pathGoal=nil; s.pathIndex=nil; s.way=s.way or goal
     else
@@ -268,7 +290,8 @@ function decide(p,s,now)
             and approachingWaypoint(p,s.path[s.pathIndex])
         local switched=IsValid(enemy) and IsValid(previous) and previous~=enemy
         if switched then s.repathAt=0 end
-        if not keepLocal and (not (fleeing and s.escapePlan==goal and not exhausted and not changed)) and (exhausted or partialEnd or switched or ((changed or s.pathPartial) and (s.repathAt or 0)<=now) or (chase and (s.repathAt or 0)+3<=now)) and now>=nextPath and now>=(s.pathRetryAt or 0) then
+        if not keepLocal and not (not killer and lms and not exhausted and s.pathGoal==goal and not s.pathPartial)
+            and (not (fleeing and s.escapePlan==goal and not exhausted and not changed)) and (exhausted or partialEnd or switched or ((changed or s.pathPartial) and (s.repathAt or 0)<=now) or (chase and (s.repathAt or 0)+3<=now)) and now>=nextPath and now>=(s.pathRetryAt or 0) then
             nextPath=now+0.20
             local useHeat=heatEnabled:GetBool() and not chase and not fleeing and not s.task and not s.ritualGoal
                 and goal==s.patrol and not heatCombat(p,s,now)

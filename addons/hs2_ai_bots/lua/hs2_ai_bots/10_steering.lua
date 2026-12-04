@@ -211,6 +211,7 @@ function failRoute(p,s,now)
     s.badGoal=s.way or s.goal; s.badGoalUntil=now+8
     s.path=nil; s.pathGoal=nil; s.repathAt=0; s.pathRetryAt=0; s.roamDoorGoal=nil; s.patrol=nil; s.patrolAt=0; s.fleeGoal=nil; s.fleeAt=0; s.fleeTry=0; s.escapePlan=nil
     s.localGoal=nil; s.localAt=0; s.ritualGoal=nil; s.ritualTry=now+2
+    s.lmsGoal=nil; s.lmsTry=0; s.lmsNavInfo=nil
     s.way=nil; s.steer=nil; s.sprint=false; s.lastPos=nil; s.localPathPatch=nil; clearDoorPlan(s)
 end
 function navigateLocal(p,s,now)

@@ -171,6 +171,10 @@ function patrol(p, enemy, now, localOnly, mode)
         if floor.Hit and floor.HitNormal.z>0.6 and (clearWay(p,floor.HitPos) or (canDuck(p) and clearWay(p,floor.HitPos,nil,true))) then
             local v=(enemy and floor.HitPos:Distance(enemy) or -math.abs(off))-penalty(floor.HitPos)*spread
             v=v-roamPenalty(s,floor.HitPos,now)
+            if mode=="relocate" then
+                v=v-coveragePenalty(p,s,floor.HitPos,now)
+                if s.lmsOrigin then v=v+math.min(floor.HitPos:Distance(s.lmsOrigin),450)*1.5 end
+            end
             if exploring then
                 local area=heatEnabled:GetBool() and standingNavArea(floor.HitPos)
                 if area then v=v-heatValue(p,s,area,now)*420 else v=v-coveragePenalty(p,s,floor.HitPos,now) end
