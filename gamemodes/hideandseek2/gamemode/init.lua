@@ -193,6 +193,9 @@ SetGlobalBool("HS2_LMS", false)
 SetGlobalFloat("HS2_LMS_EndTime", 0)
 SetGlobalString("HS2_LMS_Player", "")
 SetGlobalFloat("HS2_AutoStartAt", 0)
+SetGlobalInt("HS2_IntermissionCount",0)
+SetGlobalInt("HS2_IntermissionNeed",0)
+SetGlobalBool("HS2_IntermissionReady",false)
 
 HS2.NextUpdate = 0
 HS2.LastUpdate = CurTime()
@@ -2171,6 +2174,70 @@ end)
 
 --[[ ROUND FLOW ]]
 
+-- Keep WAITING as the lobby state: shops, AFK, appearance and bots do not
+-- need a new round state. The countdown is a separate replicated deadline.
+function HS2.ResetIntermission()
+	HS2.AutoStartAt=0
+	HS2.IntermissionConfig=nil
+	SetGlobalFloat("HS2_AutoStartAt",0)
+	SetGlobalInt("HS2_IntermissionCount",0)
+	SetGlobalInt("HS2_IntermissionNeed",0)
+	SetGlobalBool("HS2_IntermissionReady",false)
+end
+
+function HS2.IntermissionTick()
+	-- Wait for successful SQL restore before using archived ConVars.
+	if not HS2.CvarsReady or HS2.GetState()~=HS2.State.WAITING
+		or not GetConVar("hs2_intermission_enabled"):GetBool() then
+		if HS2.IntermissionConfig or (HS2.AutoStartAt or 0)>0 or GetGlobalBool("HS2_IntermissionReady",false) then HS2.ResetIntermission() end
+		return
+	end
+	local list=HS2_ActivePlayers and HS2_ActivePlayers() or player.GetAll()
+	local count,total=0,0
+	local bots=GetConVar("hs2_intermission_count_bots"):GetBool()
+	for _,ply in ipairs(list) do
+		if IsValid(ply) and not (HS2_IsAFK and HS2_IsAFK(ply)) then
+			total=total+1
+			if bots or not ply:IsBot() then count=count+1 end
+		end
+	end
+	local need=math.Clamp(GetConVar("hs2_intermission_min_players"):GetInt(),2,128)
+	local duration=math.Clamp(GetConVar("hs2_intermission_time"):GetInt(),0,600)
+	-- A forced two-killer round must leave at least one survivor.
+	if HS2.IsDoubleTrouble() then need=math.max(need,3) end
+	local config=duration..":"..need..":"..tostring(bots)
+	if HS2.IntermissionConfig~=config then
+		HS2.ResetIntermission()
+		HS2.IntermissionConfig=config
+	end
+	SetGlobalInt("HS2_IntermissionCount",count)
+	SetGlobalInt("HS2_IntermissionNeed",need)
+	SetGlobalBool("HS2_IntermissionReady",true)
+	if count<need or total<2 then
+		HS2.AutoStartAt=0
+		SetGlobalFloat("HS2_AutoStartAt",0)
+		return
+	end
+	local now=CurTime()
+	if (HS2.AutoStartAt or 0)<=0 then
+		HS2.AutoStartAt=now+duration
+		SetGlobalFloat("HS2_AutoStartAt",HS2.AutoStartAt)
+	end
+	if now<HS2.AutoStartAt then return end
+	-- Re-evaluated eligible players above on this same tick. The normal
+	-- StartRound function selects roles and runs the existing introduction.
+	HS2.ResetIntermission()
+	if not HS2.StartRound() then
+		-- Avoid a tight retry loop if another round-start rule rejects it.
+		HS2.IntermissionRetryAt=now+2
+	end
+end
+
+timer.Create("HS2_Intermission",0.25,0,function()
+	if CurTime()<(HS2.IntermissionRetryAt or 0) then return end
+	HS2.IntermissionTick()
+end)
+
 function HS2.StartRound(forcedKiller)
 	if HS2.GetState() == HS2.State.ACTIVE then
 		HS2.StopRound()
@@ -2255,6 +2322,7 @@ function HS2.StartRound(forcedKiller)
 		table.insert(names, k:Nick())
 	end
 
+	HS2.ResetIntermission()
 	HS2.SetState(HS2.State.ACTIVE)
 	SetGlobalBool("HS2_LMS", false)
 	SetGlobalString("HS2_LMS_Player", "")
@@ -2355,6 +2423,7 @@ function HS2.StopLMS()
 end
 
 function HS2.StopRound(key, ...)
+	HS2.ResetIntermission()
 	if HS2.GetState() == HS2.State.WAITING then return end
 
 	HS2.StopLMS()

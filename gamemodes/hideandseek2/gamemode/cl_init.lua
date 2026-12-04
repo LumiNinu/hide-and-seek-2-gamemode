@@ -2072,6 +2072,14 @@ function HS2_OpenAdminMenu()
 		Tip(Num("Отсрочка для убийства на последних секундах, сек", "hs2_kill_grace", 0, 60),
 			"Время раунда или LMS вышло, а пилл уже начал анимацию убийства — раунд ждёт её конца, но не дольше этого числа секунд. Жертва умерла и выживших не осталось — победа киллера, иначе победа выживших. 0 = выкл. Рекомендуется 25")
 
+		Group("Intermission")
+		Tip(Check(HS2_TR("Автоматический старт раундов", "Automatic round start", "Início automático das rodadas", "Inicio automático de rondas"), "hs2_intermission_enabled"),
+			HS2_TR("Вкл — после ожидания в лобби раунд начинается автоматически. Выкл — только ручной старт.", "Start rounds automatically after the lobby countdown. Off: manual start only.", "Inicia a rodada após a contagem. Desativado: início manual.", "Inicia la ronda tras la cuenta atrás. Desactivado: inicio manual."))
+		Num(HS2_TR("Время ожидания, сек", "Countdown, seconds", "Contagem, segundos", "Cuenta atrás, segundos"), "hs2_intermission_time", 0, 600)
+		Num(HS2_TR("Минимум игроков", "Minimum players", "Mínimo de jogadores", "Mínimo de jugadores"), "hs2_intermission_min_players", 2, 128)
+		Tip(Check(HS2_TR("Учитывать ботов", "Count bots", "Contar bots", "Contar bots"), "hs2_intermission_count_bots"),
+			HS2_TR("Боты учитываются только при проверке минимума. AFK не учитываются. При нехватке игроков таймер сбрасывается.", "Bots count toward the threshold. AFK players do not count. Countdown resets when too few players remain.", "Bots contam para o mínimo; AFK não. A contagem reinicia se faltarem jogadores.", "Los bots cuentan para el mínimo; AFK no. La cuenta se reinicia si faltan jugadores."))
+
 		Group(HS2_T("admin_grp_tasks"))
 		Check(HS2_T("srv_tasks_on"), "hs2_tasks_enabled")
 		Tip(Check("Задание «Цифры по порядку»", "hs2_task_type_order"),
@@ -4547,6 +4555,25 @@ function GM:ShouldCollide(a, b)
 end
 
 --[[ LOBBY KEY HINTS ]]
+
+hook.Add("HUDPaint","HS2_IntermissionHUD",function()
+	if GetGlobalInt("HS2_State",0)~=0 or not GetGlobalBool("HS2_IntermissionReady",false) then return end
+	local cv=GetConVar("hs2_intermission_enabled")
+	if not cv or not cv:GetBool() or not IsValid(LocalPlayer()) then return end
+	local count=GetGlobalInt("HS2_IntermissionCount",0)
+	local need=GetGlobalInt("HS2_IntermissionNeed",2)
+	local deadline=GetGlobalFloat("HS2_AutoStartAt",0)
+	local title=HS2_TR("ПЕРЕРЫВ", "INTERMISSION", "INTERVALO", "INTERMEDIO")
+	local line
+	if count<need or deadline<=0 then
+		line=HS2_TR("Ожидание игроков", "Waiting for players", "Aguardando jogadores", "Esperando jugadores").."  "..count.."/"..need
+	else
+		local left=math.max(0,math.ceil(deadline-CurTime()))
+		line=HS2_TR("До начала раунда", "Round starts in", "A rodada começa em", "La ronda empieza en").."  "..string.format("%02d:%02d",math.floor(left/60),left%60).."   ·   "..count.."/"..need
+	end
+	local x,y=ScrW()/2,ScrH()-182
+	HS2_ArtChip(title.."  |  "..line,"HS2_ScoreSmall",x,y,1,822,nil,240)
+end)
 
 hook.Add("HUDPaint", "HS2_LobbyHints", function()
 	if GetGlobalInt("HS2_State", 0) ~= 0 then return end

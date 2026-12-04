@@ -48,6 +48,10 @@ HS2_TASK_ROUNDS = {
 }
 
 HS2_DEFAULTS = {
+	hs2_intermission_enabled = "0",
+	hs2_intermission_time = "60",
+	hs2_intermission_min_players = "2",
+	hs2_intermission_count_bots = "1",
 	-- Хэллоуин «Тыквенная ночь» (hs2_halloween.lua)
 	hs2_halloween = "1", -- r25: главный выключатель ивента (0 — ни тыкв, ни конфет; купленное остаётся)
 	hs2_halloween_max = "12", -- тыкв на карте одновременно
@@ -259,6 +263,10 @@ do
 	end
 
 	CreateConVar("hs2_round_time", "605", flags, "Round time in seconds")
+	CreateConVar("hs2_intermission_enabled", D.hs2_intermission_enabled, flags, "Automatically start rounds after lobby countdown", 0, 1)
+	CreateConVar("hs2_intermission_time", D.hs2_intermission_time, flags, "Lobby countdown seconds", 0, 600)
+	CreateConVar("hs2_intermission_min_players", D.hs2_intermission_min_players, flags, "Minimum eligible players for automatic start", 2, 128)
+	CreateConVar("hs2_intermission_count_bots", D.hs2_intermission_count_bots, flags, "Include bots in automatic start threshold", 0, 1)
 	CreateConVar("hs2_stamina_survivor", D.hs2_stamina_survivor, flags, "Survivor max stamina")
 	CreateConVar("hs2_stamina_killer", D.hs2_stamina_killer, flags, "Killer max stamina")
 	CreateConVar("hs2_sprint_drain", D.hs2_sprint_drain, flags, "Survivor stamina drain per second while sprinting (0.25-75)", 0.25, 75)
