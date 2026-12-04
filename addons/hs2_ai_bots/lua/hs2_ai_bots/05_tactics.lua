@@ -210,12 +210,12 @@ function patrol(p, enemy, now, localOnly, mode)
 end
 -- Opportunistic exploration of a real, visible doorway when there is no threat.
 -- A cooldown and per-door memory avoid oscillating through the same door.
-function exploreDoor(p,s,now)
+function exploreDoor(p,s,now,preferExit)
     if s.roamDoorGoal and now<(s.roamDoorUntil or 0) and p:GetPos():DistToSqr(s.roamDoorGoal)>45^2 then return s.roamDoorGoal end
     s.roamDoorGoal=nil
     if now<(s.roamDoorAt or 0) then return nil end
-    s.roamDoorAt=now+math.Rand(8,13)
-    if math.Rand(0,1)>0.65 then return nil end
+    s.roamDoorAt=now+(preferExit and 3 or math.Rand(8,13))
+    if not preferExit and math.Rand(0,1)>0.65 then return nil end
     local pos=p:GetPos(); local eye=p:EyePos(); local best,score
     s.roamDoors=s.roamDoors or {}
     for e,untilTime in pairs(s.roamDoors) do if not IsValid(e) or untilTime<=now then s.roamDoors[e]=nil end end

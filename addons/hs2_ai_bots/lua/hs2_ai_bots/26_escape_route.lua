@@ -202,6 +202,7 @@ function lmsRelocate(p,s,now)
     return nil
 end
 function fleeGoalV17(p,s,threat,now)
+    s.lmsNavInfo=nil
     local pos=p:GetPos(); local area=s.currentArea
     s.fleeVisited=s.fleeVisited or {}
     if navValid(area) then s.fleeVisited[area:GetID()]=now end
@@ -211,7 +212,8 @@ function fleeGoalV17(p,s,threat,now)
     local threatChanged=not s.fleeThreat or threat:DistToSqr(s.fleeThreat)>140^2
     local unsafe=path and not escapeSegmentSafe(pos,path,threat)
     local nearingEnd=goal and path and s.pathIndex==#s.path and not (s.path.tight and s.path.tight[s.pathIndex])
-        and approachingWaypoint(p,goal) and navShortcut(p,goal)
+        and not (s.path.mustLand and s.path.mustLand[s.pathIndex])
+        and not GetGlobalBool("HS2_LMS",false) and approachingWaypoint(p,goal) and navShortcut(p,goal)
     local atEnd=goal and (not path or s.pathIndex==#s.path and not (s.path.tight and s.path.tight[s.pathIndex]) and not (s.path.mustLand and s.path.mustLand[s.pathIndex]))
         and sweptArrival(p,goal,nil,65,false,false)
     local invalid=not goal or nearingEnd or atEnd or (s.badGoal and (s.badGoalUntil or 0)>now and goal:DistToSqr(s.badGoal)<100^2)

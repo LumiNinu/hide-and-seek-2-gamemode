@@ -55,7 +55,7 @@ function explorationWatch(p,s,now)
     if lms then s.lmsGoal=nil; s.lmsTry=0; s.lmsOrigin=pos end
     s.badGoal=pos; s.badGoalUntil=now+16
     s.patrolTry=0; s.ritualTry=now+18; s.squadExploreUntil=now+18
-    s.nextHide=now+18; s.roamDoorAt=now+18; s.detour=nil; s.detourUntil=0
+    s.nextHide=now+18; s.roamDoorAt=lms and now or now+18; s.detour=nil; s.detourUntil=0
     s.idleOrigin=pos; s.idleSince=now; s.sectorOrigin=pos; s.sectorSince=now
 end
 function forcedExplore(s,now) return (s.forceExploreUntil or 0)>now end
@@ -108,7 +108,6 @@ function finishPatrol(p,s,now)
         if delta:Length2D()<=120 then return q end
         return groundPoint(p,pos+delta:GetNormalized()*120)
     end
-    local previewLead=leadTo(nextGoal)
     -- A local lead is only a fallback when no strategic preview exists.
     -- Do not replace a far goal merely because the direct first leg is blocked.
     if flow and not nextGoal then

@@ -102,7 +102,8 @@ function decide(p,s,now)
         -- choose a new distant NAV relocation without enemy knowledge.
         s.patrol=nil; s.patrolAt=0; s.task=nil; s.taskAt=nil; s.ritualGoal=nil
         if s.fleeGoal and s.path and s.pathGoal==s.fleeGoal and s.path[s.pathIndex or 1]
-            and not ((s.pathIndex or 1)==#s.path and sweptArrival(p,s.fleeGoal,nil,65,false,false)) then
+            and not ((s.pathIndex or 1)==#s.path and not (s.path.tight and s.path.tight[s.pathIndex])
+                and not (s.path.mustLand and s.path.mustLand[s.pathIndex]) and sweptArrival(p,s.fleeGoal,nil,65,false,false)) then
             goal=s.fleeGoal
             s.lmsNavInfo="LMS: continue escape route"
         else
@@ -225,11 +226,16 @@ function decide(p,s,now)
     if not distance and (s.pauseUntil or 0)>now then s.sprint=false; s.path=nil; s.lastPos=nil; return end
     if s.attack and (clearWay(p,goal,enemy) or (canDuck(p) and clearWay(p,goal,enemy,true))) then s.way=goal; navigateLocal(p,s,now); return end
     if not goal then
+        local relocate=not killer and lms and (s.seenUntil or 0)<=now
         if not s.localGoal or (s.localAt or 0)<now or approachingWaypoint(p,s.localGoal) or navReached(p,s.localGoal,35) then
             local old=s.localGoal
-            if not killer and lms and old then rememberRoam(s,old,now) end
-            s.localGoal=patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true,not killer and lms and "relocate" or nil)
-            s.localAt=now+1.3
+            if relocate and old then rememberRoam(s,old,now) end
+            -- Missing or disconnected NAV: prefer a newly visible exit,
+            -- with the same per-door cooldown and normal interaction.
+            local exit=relocate and exploreDoor(p,s,now,true) or nil
+            s.localGoal=exit or patrol(p,not killer and (s.seenUntil or 0)>now and s.lastSeen or nil,now,true,relocate and "relocate" or nil)
+            s.localAt=now+(relocate and 3 or 1.3)
+            if relocate then s.lmsNavInfo=exit and "LMS: local door exit" or "LMS: local fallback / NAV retry" end
         end
         s.way=s.localGoal
         if s.way then
