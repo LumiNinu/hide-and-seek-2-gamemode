@@ -202,6 +202,7 @@ function tryLocalRepath(p,s,now)
 end
 
 function failRoute(p,s,now)
+    directorRouteFailed(s,now)
     local a,b=nearest(p:GetPos()),s.way and nearest(s.way)
     local pair=s.path and s.path.portalPairs and s.path.portalPairs[s.pathIndex or 1]
     if pair and navValid(pair.from) and navValid(pair.to) then a,b=pair.from,pair.to end

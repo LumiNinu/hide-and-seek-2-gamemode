@@ -56,7 +56,7 @@ function planEscape(p,s,threat,now)
                     -math.max(0,n.len-distance)*0.28-novelty(center,id)
                 if sectorID(center)==sectorID(pos) or distance<320 then score=score-1600 end
                 if s.lmsOrigin and center:DistToSqr(s.lmsOrigin)<400^2 then score=score-900 end
-                score=score-roamPenalty(s,center,now)*0.5
+                score=score-roamPenalty(s,center,now)*0.5-directorDangerCost(p,s,center,now)
             else
                 score=progress*1.65+math.min(n.len,lms and 1300 or 650)*(lms and 0.42 or 0.20)-n.len*0.28-n.risk*0.72
                 if lms then score=score+math.min(distance,950)*0.45-novelty(center,id)*0.45 end
@@ -91,7 +91,7 @@ function planEscape(p,s,threat,now)
                         if pass then
                             local dest=neighbor.center; local len=center:Distance(q)+q:Distance(dest)
                             local risk=threat and (fleeEdgeRisk(center,q,threat)+fleeEdgeRisk(q,dest,threat)) or 0
-                            local cost=n.cost+len+risk+(door and 140 or 0)+(h>step and 65 or 0)+(mode=="duck" and 55 or mode=="unknown" and 15 or 0)
+                            local cost=n.cost+len+risk+(relocating and directorDangerCost(p,s,dest,now)*len/900 or 0)+(door and 140 or 0)+(h>step and 65 or 0)+(mode=="duck" and 55 or mode=="unknown" and 15 or 0)
                             graph[id][#graph[id]+1]=k
                             if not seen[k] and (not open[k] or cost<open[k].cost) and n.len+len<=maxLen+180 then
                                 open[k]={a=a,pos=dest,q=q,lane=lane,parent=id,len=n.len+len,risk=n.risk+risk,cost=cost}

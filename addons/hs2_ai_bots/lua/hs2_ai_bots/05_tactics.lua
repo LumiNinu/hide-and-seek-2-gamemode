@@ -71,13 +71,13 @@ function patrol(p, enemy, now, localOnly, mode)
         local visited={[near:GetID()]=true}
         local candidates={}
         local qi=1
-        local limit=mode=="hunt" and 170 or (not enemy and mode~="ritual" and 120 or 80)
+        local limit=(mode=="hunt" or mode=="director") and 170 or (not enemy and mode~="ritual" and 120 or 80)
         local maxRise=navRise(p)
         local stepSize=p:GetStepSize()
         local duck=canDuck(p)
         local drop=math.max(stepSize+2,maxDrop:GetFloat())
         local hullSearch=newHullSearch(p,now)
-        local radius=mode=="hunt" and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
+        local radius=(mode=="hunt" or mode=="director") and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
         while qi<=#queue and qi<=limit do
             local node=queue[qi]; qi=qi+1
             local info=navInfo(node.a)
@@ -109,7 +109,11 @@ function patrol(p, enemy, now, localOnly, mode)
                     end
                     if reverseElevation(p,s,center,now) then v=v-2500 end
                 end
-                candidates[#candidates+1]={pos=center,score=v,node=node}
+                if not enemy then v=v-directorDangerCost(p,s,center,now) end
+                local hint=mode=="director" and directorCandidate(s,center,now) or nil
+                if mode~="director" or hint~=nil then
+                    candidates[#candidates+1]={pos=center,score=v+(hint or 0),node=node}
+                end
             end
             if node.cost<radius then
                 local noJumpFrom=bit.band(info.attrs,NAV_MESH_NO_JUMP or 8)~=0
@@ -162,7 +166,7 @@ function patrol(p, enemy, now, localOnly, mode)
         end
         if best then return best end
     end
-    if mode=="ritual" then return nil end
+    if mode=="ritual" or mode=="director" then return nil end
     local away=enemy and (pos-enemy):Angle().y or math.Rand(-180,180)
     local best,score
     for _,off in ipairs({0,35,-35,70,-70,110,-110,180}) do
@@ -170,7 +174,7 @@ function patrol(p, enemy, now, localOnly, mode)
         local floor=util.TraceLine({start=point+Vector(0,0,32),endpos=point-Vector(0,0,math.max(56,maxDrop:GetFloat())),mask=MASK_PLAYERSOLID,filter=filter(p)})
         if floor.Hit and floor.HitNormal.z>0.6 and (clearWay(p,floor.HitPos) or (canDuck(p) and clearWay(p,floor.HitPos,nil,true))) then
             local v=(enemy and floor.HitPos:Distance(enemy) or -math.abs(off))-penalty(floor.HitPos)*spread
-            v=v-roamPenalty(s,floor.HitPos,now)
+            v=v-roamPenalty(s,floor.HitPos,now)-directorDangerCost(p,s,floor.HitPos,now)
             if mode=="relocate" then
                 v=v-coveragePenalty(p,s,floor.HitPos,now)
                 if s.lmsOrigin then v=v+math.min(floor.HitPos:Distance(s.lmsOrigin),450)*1.5 end

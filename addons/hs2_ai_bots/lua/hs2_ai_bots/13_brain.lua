@@ -25,6 +25,7 @@ function decide(p,s,now)
     end
     s.pursuitRun=false; s.enemy=enemy; s.enemyClaimUntil=IsValid(enemy) and now+2 or 0; s.attack=false; s.sprint=false; s.way=nil; s.steer=nil; s.duck=false; s.stop=false; s.doorAim=nil; s.useTarget=nil
     updateSenses(p,s,enemy,now)
+    directorRefresh(p,s,enemy,now)
     manageSprint(p,s,false,nil,now)
     local pos=p:GetPos()
     local style=personality(p)
@@ -169,6 +170,10 @@ function decide(p,s,now)
             end
         end
         s.taskAt=nil
+        if killer and not goal then
+            goal=directorSearchGoal(p,s,now)
+            if goal then s.sprint=pos:DistToSqr(goal)>100^2 end
+        end
         if not goal and not killer and not lms and not forcedExplore(s,now) then goal=exploreDoor(p,s,now) end
         if not goal then
             local patrolMode=killer and "hunt" or ((lms or style=="sneaky") and "hide" or nil)

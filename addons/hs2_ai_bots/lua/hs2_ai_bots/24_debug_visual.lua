@@ -66,7 +66,7 @@ local function sendSnapshot(bots,recipients,now)
         local killer=p:Team()==TEAM_HS_KILLER
         local proximity=cvnum(killer and "hs2_stamina_proximity" or "hs2_stamina_proximity_surv",killer and 1 or 0)~=0
         local free=proximity and isfunction(HS2_StaminaEnemyNear) and not HS2_StaminaEnemyNear(p,killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER)
-        net.WriteString(tostring(s.perception or "none")..(s.lmsNavInfo and " | "..s.lmsNavInfo or "").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now))
+        net.WriteString(tostring(s.perception or "none")..(s.lmsNavInfo and " | "..s.lmsNavInfo or "")..(s.directorInfo and " | "..s.directorInfo or "").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now))
             ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z)
             .." | Shift "..(p:KeyDown(IN_SPEED) and "on" or "off").." | "..(s.recover and "regen" or "ready")
             ..(free and " | proximity free" or ""))

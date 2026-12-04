@@ -55,6 +55,7 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
     local now=CurTime()
     installRoundPolicy()
     updateLMSClock(now)
+    directorUpdate(now)
     local bots=player.GetBots()
     local count=#bots
     if count==0 then return end

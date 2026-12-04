@@ -1,0 +1,4 @@
+# Part 4: AI Director
+Server-only delayed 640x640x192 cells sampled every four seconds; previous snapshot only. Killer searches up to three reachable NAV points per hint; visit memory, distinct region preference for two killers, camping weight and cooldown after real combat. Survivors get a soft regional risk weight in patrol and LMS relocation, never fake LOS or lastSeen. Normal combat and tasks retain priority.
+Defaults: hs2_ai_director 1, hs2_ai_director_interval 20 (LMS average 15), hs2_ai_director_radius 650. Set hs2_ai_director 0 to disable and hs2_ai_path_smooth 0 to disable optional smoothing. Debug text: Director search / Director danger region. The yellow goal is a NAV point, not enemy coordinates.
+Runtime checks: stationary hidden survivor, moving target, chase interruption, expired hint, two killers, LMS routing, no NAV, disabled director, round reset and CPU with seven bots. No changes to native abilities or stamina.
