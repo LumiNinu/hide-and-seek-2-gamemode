@@ -1,0 +1,3 @@
+# Part 3: route smoothing
+The existing waypoint lookahead is replaced by a bounded flat full-hull sweep with floor samples every 24 units and NAV attribute checks. Up to three forward points / 300 units, no more than once per 0.35 seconds per bot. Strict portals, stair anchors, required landings, height transitions, unknown nodes and special NAV attributes are not skipped. Known threat safety remains checked. Duplicate nearby interior anchors are omitted. No separation offset on stair flights.
+Disable optional lookahead with hs2_ai_path_smooth 0. Runtime tests: corridor zigzag, inside corner, thin wall, floor gap, doorway, stairs, low ceiling, chase and escape. This is not a full geometric funnel or whole-map proof.

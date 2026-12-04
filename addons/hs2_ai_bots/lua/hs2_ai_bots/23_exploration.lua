@@ -27,23 +27,35 @@ function intentionalIdle(s,now)
 end
 function explorationWatch(p,s,now)
     recordCoverage(p,s,now)
-    if heatCombat(p,s,now) or intentionalIdle(s,now) or s.doorPlan then
+    local lms=GetGlobalBool("HS2_LMS",false) and p:Team()==TEAM_HS_SURVIVOR
+    local threatened=IsValid(s.enemy) or (s.seenUntil or 0)>now
+    if (heatCombat(p,s,now) and (not lms or threatened)) or intentionalIdle(s,now) or s.doorPlan or s.ambush or s.juke then
         s.idleOrigin=nil; s.idleSince=nil; s.sectorOrigin=nil; s.sectorSince=nil; return
     end
     local pos=p:GetPos()
     if not s.idleOrigin or pos:DistToSqr(s.idleOrigin)>55^2 then s.idleOrigin=pos; s.idleSince=now end
     if not s.sectorOrigin or pos:DistToSqr(s.sectorOrigin)>330^2 then s.sectorOrigin=pos; s.sectorSince=now end
     local idle=now-(s.idleSince or now)>6
-    local confined=now-(s.sectorSince or now)>20
+    local confined=now-(s.sectorSince or now)>(lms and 12 or 20)
     if not idle and not confined then return end
+    -- Do not interrupt a genuine long route because a winding corridor
+    -- takes time. Only reset a confined LMS bot with no active NAV progress.
+    if lms and not idle and s.path and s.path[s.pathIndex or 1] and s.pathGoal
+        and not s.stop and p:GetVelocity():Length2D()>35 then
+        if s.lmsWatchPath~=s.path or (s.pathIndex or 1)>(s.lmsWatchIndex or 0) then
+            s.lmsWatchPath=s.path; s.lmsWatchIndex=s.pathIndex or 1
+            s.sectorSince=now; return
+        end
+    end
     -- Keep valid combat, special actions, and door sessions outside this watchdog.
     s.exploreFrom=pos; s.forceExploreUntil=now+18
     s.lastExploreReset=idle and "idle >6s" or "same sector >20s"
     rememberRoam(s,s.goal or pos,now)
     failRoute(p,s,now)
+    if lms then s.lmsGoal=nil; s.lmsTry=0; s.lmsOrigin=pos end
     s.badGoal=pos; s.badGoalUntil=now+16
     s.patrolTry=0; s.ritualTry=now+18; s.squadExploreUntil=now+18
-    s.nextHide=now+18; s.roamDoorAt=now+18; s.detour=nil; s.detourUntil=0
+    s.nextHide=now+18; s.roamDoorAt=lms and now or now+18; s.detour=nil; s.detourUntil=0
     s.idleOrigin=pos; s.idleSince=now; s.sectorOrigin=pos; s.sectorSince=now
 end
 function forcedExplore(s,now) return (s.forceExploreUntil or 0)>now end
@@ -54,22 +66,69 @@ function takePatrolPreview(s,now)
     return nextGoal
 end
 
+-- Prepare a short, supported continuation before reaching the circle.
+-- This runs only in the budgeted brain, not in every movement command.
+function preparePatrolFlow(p,s,now)
+    local q=s.patrol
+    if not q or heatCombat(p,s,now) or s.doorPlan or nearNarrowPortal(p,s)
+        or now<(s.flowProbeAt or 0) then return end
+    local pos=p:GetPos(); local delta=q-pos; delta.z=0
+    if delta:Length2D()>normalWaypointRadius()+110 or math.abs(q.z-pos.z)>p:GetStepSize()+3 then return end
+    s.flowProbeAt=now+0.55+(p:EntIndex()%4)*0.03
+    local dir=p:GetVelocity(); dir.z=0
+    if dir:Length2D()<30 then dir=delta end
+    if dir:Length2D()<8 then dir=p:GetForward(); dir.z=0 end
+    if dir:Length2D()<1 then return end
+    local yaw=dir:Angle().y
+    local best,score
+    for _,off in ipairs({0,35,-35,75,-75}) do
+        local lead=groundPoint(p,pos+Angle(0,yaw+off,0):Forward()*150)
+        if lead and (lead-q):Length2D()>normalWaypointRadius()+12 then
+            local clear,duck=navShortcut(p,lead)
+            if clear and fullHullRoom(p,lead,duck) then
+                local v=math.abs(off)+(duck and 20 or 0)
+                if not score or v<score then best,score=lead,v end
+            end
+        end
+    end
+    s.flowFor=q; s.flowLead=best; s.flowUntil=now+1.25
+end
+
 function finishPatrol(p,s,now)
+    local previous=s.patrol
+    local flow=s.flowFor==previous and now<=(s.flowUntil or 0) and s.flowLead or nil
     local nextGoal=takePatrolPreview(s,now)
+    s.flowFor=nil; s.flowLead=nil; s.flowUntil=nil
+    local pos=p:GetPos()
+    -- A preview beyond local trace range can still have a clear first
+    -- leg. Prefer it rather than changing direction at each circle.
+    local function leadTo(q)
+        if not q then return nil end
+        local delta=q-pos; delta.z=0
+        if delta:Length2D()<=120 then return q end
+        return groundPoint(p,pos+delta:GetNormalized()*120)
+    end
+    -- A local lead is only a fallback when no strategic preview exists.
+    -- Do not replace a far goal merely because the direct first leg is blocked.
+    if flow and not nextGoal then
+        local clear,duck=navShortcut(p,flow)
+        if clear and (flow-pos):Length2D()>normalWaypointRadius()+8 then nextGoal=flow end
+    end
     s.patrol=nextGoal; s.goal=nextGoal; s.patrolAt=nextGoal and now+20 or 0; s.patrolTry=0
     s.patrolExtensions=0; s.path=nil; s.pathIndex=nil; s.pathGoal=nil; s.pathRetryAt=0
     s.way=nil; s.steer=nil; s.detour=nil; s.detourUntil=0; s.nextThink=0
     if not nextGoal then return end
     rememberRoam(s,nextGoal,now)
-    local pos=p:GetPos()
-    local delta=nextGoal-pos; delta.z=0
-    local lead=nextGoal
-    if delta:Length2D()>120 then lead=groundPoint(p,pos+delta:GetNormalized()*120) end
+    local lead=leadTo(nextGoal)
     if lead then
         local clear,duck=navShortcut(p,lead)
         if clear then
-            s.way=lead; s.stop=false
-            if duck then s.duckUntil=math.max(s.duckUntil or 0,now+1.4) end
+            s.way=lead; s.stop=false; s.moveIntent=now+1
+            s.duck=duck==true
+            if duck then s.duckUntil=math.max(s.duckUntil or 0,now+0.6)
+            elseif fullHullRoom(p,pos,false) then s.duckUntil=0 end
+            s.sprint=not duck and s.pursuitRun or false
+            s.waypointDetail="circle -> next"; s.waypointDetailUntil=now+2
         end
     end
 end

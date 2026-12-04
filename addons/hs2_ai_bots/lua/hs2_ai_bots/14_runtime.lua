@@ -40,11 +40,22 @@ end
 -- Decisions are staggered and traces/pathfinding do not run on every user command.
 local cursor=0
 local lastError=setmetatable({}, {__mode="k"})
+local function updateAbilityMove(p,s,now)
+    local ok,result=xpcall(function() return abilityMoveTick(p,s,now) end,debug.traceback)
+    if ok then return result end
+    if s.abilityMove then s.abilityMove.move=false; s.abilityMove.exit=true end
+    if (lastError[p] or 0)<=now then
+        lastError[p]=now+10
+        ErrorNoHalt("[HS2 AI] Special movement: "..tostring(result).."\n")
+    end
+    return true
+end
 timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
     if not ready() then return end
     local now=CurTime()
     installRoundPolicy()
     updateLMSClock(now)
+    directorUpdate(now)
     local bots=player.GetBots()
     local count=#bots
     if count==0 then return end
@@ -56,8 +67,13 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
         local p=bots[cursor]
         if owned(p) then
             if enabled:GetBool() and not active() and not p.HS2_AIClassPrepared and HS2.GetProfile and HS2_CHARACTERS then prepareClasses(p) end
-            if myersHeld(p,now) then
+            if states[p] and states[p].abilityMove and updateAbilityMove(p,states[p],now) then
+                -- Special native movement must run before allowed() rejects FLY/NOCLIP.
+            elseif myersHeld(p,now) then
                 local s=state(p); s.way=nil; s.steer=nil; s.hop=nil; s.attack=false; s.sprint=false
+            elseif owned(p) and (p:GetNWString("HS2_CharID","")=="The_Locust" or p:GetNWString("HS2_CharID","")=="Bendy_RedRawn")
+                and IsValid(p.pk_pill_ent) and (p.pk_pill_ent:GetNWBool("locust_indomain_gen",false) or p.pk_pill_ent:GetNWBool("EnterPortal_redrawn",false)) then
+                local s=state(p); s.way=nil; s.steer=nil; s.attack=false; s.sprint=false
             elseif allowed(p) then
                 if pendingSpawns[p] then pendingSpawns[p]=nil; repairSpawn(p) end
                 local s=state(p)
@@ -66,7 +82,8 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
                     local ok,err=xpcall(function()
                         if not updateRecovery(p,s,now) then decide(p,s,now) end
                     end,debug.traceback)
-                    s.nextThink=now+aiThinkInterval:GetFloat()+math.Rand(0,0.12)
+                    local urgent=s.unstuck or s.stop or s.doorPlan or s.climb or s.lookYaw or pursuitPressure(p,s,now) or (s.blockedSince and now-s.blockedSince>0.25)
+                    s.nextThink=now+(urgent and math.min(aiThinkInterval:GetFloat(),0.20) or aiThinkInterval:GetFloat())+math.Rand(0,urgent and 0.06 or 0.12)
                     if not ok then
                         clearDoorPlan(s); s.way=nil; s.steer=nil; s.attack=false; s.sprint=false; s.stop=true
                         s.nextThink=now+2
@@ -77,7 +94,7 @@ timer.Create("HS2_StandaloneAI_Think",0.1,0,function()
                     end
                 end
             elseif not active() or not p:Alive() then reset(p)
-            elseif states[p] then states[p].unstuck=nil; states[p].stuckAt=nil; states[p].stuckPos=nil; clearDoorPlan(states[p]) end
+            elseif states[p] then states[p].unstuck=nil; states[p].stuckAt=nil; states[p].stuckPos=nil; states[p].walkWatch=nil; clearDoorPlan(states[p]) end
         end
         if SysTime()>=deadline then break end
     end

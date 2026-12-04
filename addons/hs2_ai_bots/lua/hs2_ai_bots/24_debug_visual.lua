@@ -1,5 +1,5 @@
 -- V16: opt-in, administrator-only snapshots. No traffic without subscribers.
-local channel="HS2_AI_VisualV19"
+local channel="HS2_AI_VisualV25"
 util.AddNetworkString(channel)
 AddCSLuaFile("autorun/client/cl_hs2_ai_visual.lua")
 local subscribers=setmetatable({}, {__mode="k"})
@@ -19,7 +19,9 @@ local function label(p,s,now)
     end
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if IsValid(pill) and (pill.plyFrozen or pill.animFreeze) then return "pill animation lock" end
-    if s.unstuck then return "unstuck" end
+    if s.ambush then return "ambush: "..s.ambush.phase end
+    if s.juke then return s.juke.index==1 and "juke feint" or "juke exit" end
+    if s.unstuck then return s.lastUnstuck or "unstuck" end
     if s.doorPlan then return "door: "..tostring(s.doorPhase or s.doorPlan.phase) end
     if s.hop then return "jump" end
     if s.drop then return "drop" end
@@ -29,6 +31,7 @@ local function label(p,s,now)
     if s.resting then return "stamina rest" end
     if s.stop then return "blocked" end
     if IsValid(s.enemy) then return p:Team()==TEAM_HS_KILLER and "chase" or "flee" end
+    if chaseMomentum(s,now) then return p:Team()==TEAM_HS_KILLER and "chase memory" or "escape memory" end
     if (s.seenUntil or 0)>now then return "enemy memory" end
     if s.ritualGoal then return "ritual search" end
     if not s.way then return "no waypoint" end
@@ -58,20 +61,42 @@ local function sendSnapshot(bots,recipients,now)
         net.WriteUInt(math.Clamp(math.floor(staminaFraction(p)*100),0,100),7)
         net.WriteUInt(math.Clamp(math.floor(p:GetVelocity():Length2D()),0,4095),12)
         net.WriteString(navValid(s.currentArea) and tostring(s.currentArea:GetID()) or "none")
-        net.WriteString(tostring(s.perception or "none").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now)))
+        local mn,mx=hullFor(p,p:Crouching())
+        local size=mx-mn
+        local killer=p:Team()==TEAM_HS_KILLER
+        local proximity=cvnum(killer and "hs2_stamina_proximity" or "hs2_stamina_proximity_surv",killer and 1 or 0)~=0
+        local free=proximity and isfunction(HS2_StaminaEnemyNear) and not HS2_StaminaEnemyNear(p,killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER)
+        net.WriteString(tostring(s.perception or "none")..(s.lmsNavInfo and " | "..s.lmsNavInfo or "")..(s.directorInfo and " | "..s.directorInfo or "").." | music "..tostring(s.musicPhase or 0).." | heat "..string.format("%.1f",heatValue(p,s,s.currentArea,now))
+            ..string.format(" | hull %.0fx%.0fx%.0f",size.x,size.y,size.z)
+            .." | Shift "..(p:KeyDown(IN_SPEED) and "on" or "off").." | "..(s.recover and "regen" or "ready")
+            ..(free and " | proximity free" or ""))
         local d=s.doorPlan
         net.WriteString(d and IsValid(d.ent) and (d.ent:GetClass().." #"..d.ent:MapCreationID()) or "-")
-        net.WriteString(tostring((d and s.doorDetail) or (s.hop and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
+        net.WriteString(tostring((d and s.doorDetail) or ((s.hop or s.climb) and s.jumpDetail) or ((s.waypointDetailUntil or 0)>now and s.waypointDetail) or ((s.jumpProbeUntil or 0)>now and s.jumpDetail) or s.escapeInfo or s.revealStatus or s.lastExploreReset or s.lastUnstuck or s.jumpDetail or "-"))
         net.WriteUInt(math.Clamp(math.floor(now-(s.idleSince or now)),0,255),8)
         net.WriteUInt(math.Clamp(math.floor(now-(s.sectorSince or now)),0,255),8)
         local radius=0
-        if s.way and not s.doorPlan and not (s.hop and s.hop.started) and not s.drop and not s.unstuck then
-            local path,i=s.path,s.pathIndex
-            radius=path and i and s.way==path[i] and pointRadius(path,i) or normalWaypointRadius()
+        local path,i=s.path,s.pathIndex
+        local strict=path and i and path.tight and path.tight[i]
+        local landing=path and i and path.mustLand and path.mustLand[i]
+        local portal=s.portalSteer
+        local activePortal=portal and path and i and path.portalPairs and path.portalPairs[i]==portal.pair and now<portal.untilTime
+        local visualWay=activePortal and portal.goal or s.way
+        if visualWay and not s.doorPlan and not (s.hop and s.hop.started) and not s.drop and not s.unstuck then
+            radius=landing and waypointBodyRadius(p) or (path and i and s.way==path[i] and pointRadius(path,i) or normalWaypointRadius())
         end
         net.WriteFloat(radius)
         net.WriteFloat(heatEnabled:GetBool() and not heatCombat(p,s,now) and heatRadius:GetFloat() or 0)
-        writePoint(s.goal); writePoint((radius>0 and s.way) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
+        -- Small circles keep a small registration cylinder.
+        net.WriteFloat(radius)
+        net.WriteFloat(heatHeight:GetFloat())
+        local bodyBottom,bodyTop=waypointBodyHeight(p)
+        if strict then
+            local tolerance=math.Clamp(p:GetStepSize()+3,12,24)
+            bodyBottom=math.max(bodyBottom,-tolerance); bodyTop=math.min(bodyTop,tolerance)
+        elseif landing then bodyBottom,bodyTop=-8,8 end
+        net.WriteFloat(bodyBottom); net.WriteFloat(bodyTop)
+        writePoint(s.goal); writePoint((radius>0 and visualWay) or (s.hop and (s.hop.prep=="back" and s.hop.back or s.hop.goal)) or s.steer or s.way); writePoint(s.lastSeen and (s.seenUntil or 0)>now and s.lastSeen or nil)
         local path={}; local first=s.pathIndex or 1
         if s.path then for i=first,math.min(#s.path,first+7) do path[#path+1]=s.path[i] end end
         net.WriteUInt(#path,4); for _,q in ipairs(path) do net.WriteVector(q) end
@@ -81,6 +106,13 @@ local function sendSnapshot(bots,recipients,now)
         elseif d and IsValid(d.button) then bypass[1]=d.buttonGoal or d.button:WorldSpaceCenter(); if d.cross then bypass[2]=d.cross end
         elseif d and d.cross then bypass[1]=d.cross end
         net.WriteUInt(math.min(#bypass,3),2); for i=1,math.min(#bypass,3) do net.WriteVector(bypass[i]) end
+        local scan=s.radialScan
+        local show=scan and scan.untilTime>now
+        net.WriteBool(show==true)
+        if show then
+            net.WriteVector(scan.origin); net.WriteUInt(math.floor(scan.radius),8)
+            for i=1,12 do net.WriteUInt(math.Clamp(math.floor(scan.fractions[i]*15+0.5),0,15),4) end
+        end
     end
     net.Send(recipients)
 end

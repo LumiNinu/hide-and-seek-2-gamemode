@@ -27,6 +27,7 @@ if not HS2.NetReceive then
 	end
 end
 
+include("sv_hs2_storage.lua")
 include("shared.lua")
 
 HS2_CHARACTERS = HS2_CHARACTERS or {}
@@ -72,25 +73,31 @@ util.AddNetworkString("HS2_SettingsData")
 util.AddNetworkString("HS2_DefaultsData")
 
 -- Persistent server JSON records, migrated without deleting legacy files.
+HS2.RecordRetry = HS2.RecordRetry or {}
+HS2.RecordBlocked=HS2.RecordBlocked or {}
 local function HS2_StoreRecord(key, data)
-	local json = util.TableToJSON(data)
-	if not json then return false end
-	local result = sql.Query("INSERT OR REPLACE INTO hs2_records (key, value) VALUES (" .. sql.SQLStr(key) .. ", " .. sql.SQLStr(json) .. ")")
-	if result == false then ErrorNoHalt("[HS2] SQLite write failed: " .. tostring(sql.LastError()) .. "\n") end
-	return result ~= false
+	if HS2.RecordBlocked[key] then return HS2.SQLError("record "..key,"original record not loaded; write refused") end
+	local json=HS2.SQLJSON(data,"record "..key)
+	local ok=json and HS2.SQLAtomic("record "..key,function()
+		return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_records (key, value) VALUES ("..sql.SQLStr(key)..", "..sql.SQLStr(json)..")","record "..key)
+	end)
+	HS2.RecordRetry[key]=not ok and true or nil
+	return ok==true
 end
 sql.Query("CREATE TABLE IF NOT EXISTS hs2_records (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 local function HS2_LoadRecord(key, legacy)
-	local rows = sql.Query("SELECT value FROM hs2_records WHERE key = " .. sql.SQLStr(key))
-	if rows == false then
-		ErrorNoHalt("[HS2] SQLite read failed: " .. tostring(sql.LastError()) .. "\n")
-		return util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
+	local rows=HS2.SQLQuery("SELECT value FROM hs2_records WHERE key = "..sql.SQLStr(key),"load record "..key)
+	if rows==false then
+		HS2.RecordBlocked[key]=true
+		return util.JSONToTable(file.Read(legacy,"DATA") or "") or {}
 	end
+	HS2.RecordBlocked[key]=nil
 	if rows and rows[1] then
 		local data = util.JSONToTable(rows[1].value or "")
 		if istable(data) then return data end
-		ErrorNoHalt("[HS2] Invalid SQLite record: " .. key .. "\n")
-		return util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
+		HS2.RecordBlocked[key]=true
+		HS2.SQLError("load record "..key,"invalid JSON; original preserved")
+		return util.JSONToTable(file.Read(legacy,"DATA") or "") or {}
 	end
 	local data = util.JSONToTable(file.Read(legacy, "DATA") or "") or {}
 	HS2_StoreRecord(key, data)
@@ -119,8 +126,9 @@ function HS2_SendDefaults(to)
 end
 
 local function HS2_SaveDefaults()
-	HS2_StoreRecord("custom_defaults", HS2_CustomDefaults)
+	local ok=HS2_StoreRecord("custom_defaults", HS2_CustomDefaults)
 	HS2_SendDefaults()
+	return ok
 end
 
 local HS2_SetSetting
@@ -130,8 +138,7 @@ local function HS2_ResetCV(name)
 	local cv, d = GetConVar(name), HS2_DefaultOf(name)
 	if not cv or not d or cv:GetString() == d then return false end
 	cv:SetString(d)
-	HS2_SetSetting("cv_" .. name, d)
-	return true
+	return HS2_SetSetting("cv_" .. name, cv:GetString())
 end
 
 HS2.NetReceive("HS2_SettingsReq", 1, 3, function(len, ply)
@@ -186,6 +193,9 @@ SetGlobalBool("HS2_LMS", false)
 SetGlobalFloat("HS2_LMS_EndTime", 0)
 SetGlobalString("HS2_LMS_Player", "")
 SetGlobalFloat("HS2_AutoStartAt", 0)
+SetGlobalInt("HS2_IntermissionCount",0)
+SetGlobalInt("HS2_IntermissionNeed",0)
+SetGlobalBool("HS2_IntermissionReady",false)
 
 HS2.NextUpdate = 0
 HS2.LastUpdate = CurTime()
@@ -252,13 +262,21 @@ local PACK_PLY_NWINTS = { -- блоки движения Gentoi-паков «д�
 	"DisableMovement_jumpscare_pill_ignited"
 }
 
-local function HS2_GetSetting(k, def)
-	local row = sql.QueryRow("SELECT value FROM hs2_settings WHERE key = " .. sql.SQLStr(k))
-	return row and row.value or def
+HS2.SQLWrite("CREATE TABLE IF NOT EXISTS hs2_settings (key TEXT PRIMARY KEY, value TEXT)","settings schema")
+HS2.SettingRetry=HS2.SettingRetry or {}
+local function HS2_GetSetting(k,def)
+	if HS2.SettingRetry[k]~=nil then return HS2.SettingRetry[k] end
+	local rows=HS2.SQLQuery("SELECT value FROM hs2_settings WHERE key = "..sql.SQLStr(k),"read setting "..k)
+	if rows==false then return nil end
+	return istable(rows) and rows[1] and rows[1].value or def
 end
-
-HS2_SetSetting = function(k, v)
-	sql.Query("INSERT OR REPLACE INTO hs2_settings (key, value) VALUES (" .. sql.SQLStr(k) .. ", " .. sql.SQLStr(tostring(v)) .. ")")
+HS2_SetSetting=function(k,v)
+	v=tostring(v)
+	local ok=HS2.SQLAtomic("setting "..k,function()
+		return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_settings (key, value) VALUES ("..sql.SQLStr(k)..", "..sql.SQLStr(v)..")","setting "..k)
+	end)
+	HS2.SettingRetry[k]=not ok and v or nil
+	return ok
 end
 	timer.Simple(0.8, function()
 		if HS2_GetSetting("pill_jump_equal_migrated", "") ~= "" then return end
@@ -477,17 +495,24 @@ end
 --[[ PROFILES ]]
 
 HS2.Profiles = HS2.Profiles or {} -- кэш профилей переживает автообновление файла (иначе несохранённое терялось)
+HS2.PendingLoads=HS2.PendingLoads or {}
 HS2.BotProfiles = HS2.BotProfiles or HS2_LoadRecord("bot_profiles", "hs2_bot_profiles.json")
 
 local function HS2_ValidSteamID64(sid)
-	return isstring(sid) and sid:match("^7656119%d+$") ~= nil and sid ~= "0"
+	-- Steam individual public accounts span both 7656119 and 7656120.
+	-- Keep the 64-bit identifier as a string (Lua numbers lose precision).
+	return isstring(sid) and #sid==17 and sid:match("^%d+$")~=nil
+		and sid>"76561197960265728" and sid<="76561202255233023"
 end
 
 function HS2.ProfileKey(ply)
 	if not IsValid(ply) then return nil end
 	if ply:IsBot() then return "bot:" .. ply:Nick() end
-	local sid = ply:SteamID64()
-	if HS2_ValidSteamID64(sid) then return sid end
+	local sid=ply:SteamID64()
+	if HS2_ValidSteamID64(sid) then ply.HS2_ValidatedProfileKey=sid; return sid end
+	-- Steam may become unavailable during teardown. This key was obtained
+	-- from this same player entity while authenticated.
+	if HS2_ValidSteamID64(ply.HS2_ValidatedProfileKey) then return ply.HS2_ValidatedProfileKey end
 	return nil
 end
 
@@ -587,8 +612,10 @@ function HS2.LoadProfile(sid, aliases)
 		if foundKey ~= sid then
 			local target = sql.QueryRow("SELECT steamid FROM hs2_players WHERE steamid = " .. sql.SQLStr(sid))
 			if not target then
-				local migrated = sql.Query("UPDATE hs2_players SET steamid = " .. sql.SQLStr(sid) .. " WHERE steamid = " .. sql.SQLStr(foundKey))
-				if migrated ~= false then p.HS2_DBKey = sid end
+				local migrated=HS2.SQLAtomic("profile key migration",function()
+					return HS2.SQLWrite("UPDATE hs2_players SET steamid = "..sql.SQLStr(sid).." WHERE steamid = "..sql.SQLStr(foundKey),"profile key migration")
+				end)
+				if migrated then p.HS2_DBKey=sid end
 			end
 		end
 	end
@@ -603,8 +630,16 @@ function HS2.LoadProfile(sid, aliases)
 	end
 
 	if row then
+		for _,column in ipairs({"chars","loadout"}) do
+			local raw=row[column]
+			if raw and raw~="" and raw~="NULL" and not istable(util.JSONToTable(raw)) then
+				p.HS2_LoadFailed=true
+				HS2.SQLError("profile "..sid,"invalid "..column.." JSON; original preserved")
+				return p
+			end
+		end
 		for key in pairs(p) do
-			if key ~= "chars" and key ~= "owned" and key ~= "ownedSkins" and key ~= "equipped" and key ~= "skins" and key ~= "cosmetic" and key ~= "appearance" and key ~= "emotes" and key ~= "wheel" and key ~= "halloweenGiftClaimed" and key ~= "michaelCandyMigrated" then
+			if key ~= "HS2_DBKey" and key ~= "chars" and key ~= "owned" and key ~= "ownedSkins" and key ~= "equipped" and key ~= "skins" and key ~= "cosmetic" and key ~= "appearance" and key ~= "emotes" and key ~= "wheel" and key ~= "halloweenGiftClaimed" and key ~= "michaelCandyMigrated" then
 				p[key] = tonumber(row[key]) or 0
 			end
 		end
@@ -625,9 +660,7 @@ function HS2.LoadProfile(sid, aliases)
 				charsMigrated = true
 			end
 		end
-		if charsMigrated then
-			sql.Query("UPDATE hs2_players SET chars = " .. sql.SQLStr(util.TableToJSON(p.chars) or "{}") .. " WHERE steamid = " .. sql.SQLStr(sid))
-		end
+		if charsMigrated then p.HS2_NeedsSave=true end
 
 		local loadout = util.JSONToTable(row.loadout or "")
 		if istable(loadout) then p.candy = math.max(0, math.floor(tonumber(loadout.candy) or 0)) end -- конфеты Хэллоуина
@@ -731,7 +764,7 @@ function HS2.LoadProfile(sid, aliases)
 			if istable(loadout.equipped) and loadout.equipped.killer == "killer_michael_myers" then loadout.equipped.killer = HS2.CHAR_KILLER end
 			loadout.michael_candy_v1 = true
 			p.michaelCandyMigrated = true
-			sql.Query("UPDATE hs2_players SET loadout = " .. sql.SQLStr(util.TableToJSON(loadout) or "{}") .. " WHERE steamid = " .. sql.SQLStr(sid))
+			p.HS2_NeedsSave=true
 		end
 	end
 
@@ -761,7 +794,7 @@ local function HS2_MergeProfile(dst, src)
 	for id, value in pairs(istable(src.skins) and src.skins or {}) do dst.skins[id] = value end
 	for id, value in pairs(istable(src.emotes) and src.emotes or {}) do if value then dst.emotes[id] = true end end
 	if isstring(src.cosmetic) and src.cosmetic ~= "" then dst.cosmetic = src.cosmetic end
-	if istable(src.wheel) then dst.wheel = table.Copy(src.wheel) end
+	if istable(src.wheel) and next(src.wheel) and (src.wheel[1]~="hello" or src.wheel[2]~="bowdeep" or table.Count(src.wheel)~=2) then dst.wheel=table.Copy(src.wheel) end
 	if istable(src.appearance) then
 		dst.appearance = dst.appearance or { models = {}, effects = {} }
 		for model, settings in pairs(istable(src.appearance.models) and src.appearance.models or {}) do
@@ -798,8 +831,21 @@ function HS2.GetProfile(ply)
 
 	local p = HS2.Profiles[sid]
 	if not p then
+		if ply.HS2_TempProfile and (ply.HS2_LoadRetryAt or 0)>CurTime() then return ply.HS2_TempProfile end
 		local loaded = HS2.LoadProfile(sid, HS2.ProfileAliases(ply))
-		if ply.HS2_TempProfile and not loaded.HS2_LoadFailed then
+		if loaded.HS2_LoadFailed then
+			ply.HS2_ProfilePending=true; ply.HS2_LoadRetryAt=CurTime()+5
+			ply.HS2_TempProfile=ply.HS2_TempProfile or HS2.DefaultProfile()
+			ply.HS2_TempProfile.HS2_LoadFailed=true
+			return ply.HS2_TempProfile
+		end
+		local pending=HS2.PendingLoads[sid]
+		if pending then
+			HS2_MergeProfile(loaded,pending.profile)
+			loaded.HS2_NeedsSave=true
+			HS2.PendingLoads[sid]=nil
+		end
+		if ply.HS2_TempProfile then
 			HS2_MergeProfile(loaded, ply.HS2_TempProfile)
 			loaded.HS2_NeedsSave = true
 			ply.HS2_TempProfile = nil
@@ -808,6 +854,7 @@ function HS2.GetProfile(ply)
 		if not p.HS2_LoadFailed then HS2.Profiles[sid] = p end
 	end
 	ply.HS2_ProfilePending = nil
+	if p.HS2_NeedsSave and HS2.SaveProfile(ply) then p.HS2_NeedsSave=nil end
 
 	if not p.HS2_LoadFailed and not p.halloweenGiftClaimed and HS2_HalloweenOn and HS2_HalloweenOn() then
 		local oldMoney, oldCandy = p.money, p.candy
@@ -831,22 +878,8 @@ function HS2.SaveBotProfiles()
 	return HS2_StoreRecord("bot_profiles", HS2.BotProfiles)
 end
 
-function HS2.SaveProfile(ply, deferBotWrite)
-	if not IsValid(ply) then return end
-
-	local sid = HS2.ProfileKey(ply)
-	if not sid then return false end
-	local p = ply:IsBot() and HS2.BotProfiles[sid] or HS2.Profiles[sid]
-
-	if not p then return false end
-	if p.HS2_LoadFailed then return false end
-
-	if ply:IsBot() then
-		HS2.BotProfiles[sid] = p
-		if deferBotWrite then return true end
-		return HS2.SaveBotProfiles()
-	end
-
+function HS2.WriteProfileByKey(sid,p)
+	if not p or p.HS2_LoadFailed or not HS2_ValidSteamID64(sid) then return false end
 	-- числа без NaN/inf: иначе запрос падает целиком и не сохраняется ничего (ни монеты, ни уровни)
 	local function N(v)
 		v = tonumber(v) or 0
@@ -859,22 +892,36 @@ function HS2.SaveProfile(ply, deferBotWrite)
 		if isstring(id) then chars[id] = (isnumber(xp) or isstring(xp)) and N(xp) or xp end
 	end
 
-	local dbKey = p.HS2_DBKey or sid
-	local ok = sql.Query("INSERT OR REPLACE INTO hs2_players (steamid, money, malice, playtime, wins_survivor, wins_killer, kills, deaths, lms_survived, rounds, chars, loadout) VALUES ("
+	local charsJSON=HS2.SQLJSON(chars,"profile chars "..sid)
+	local loadoutJSON=HS2.SQLJSON({ owned = p.owned, owned_skins = p.ownedSkins, equipped = p.equipped, skins = p.skins, cosmetic = p.cosmetic, appearance = p.appearance, emotes = p.emotes, wheel = p.wheel, candy = N(p.candy), halloween_r20_gift = p.halloweenGiftClaimed == true, michael_candy_v1 = p.michaelCandyMigrated == true },"profile loadout "..sid)
+	if not charsJSON or not loadoutJSON then return false end
+	local dbKey=isstring(p.HS2_DBKey) and p.HS2_DBKey~="0" and p.HS2_DBKey or sid
+	return HS2.SQLWrite("INSERT OR REPLACE INTO hs2_players (steamid, money, malice, playtime, wins_survivor, wins_killer, kills, deaths, lms_survived, rounds, chars, loadout) VALUES ("
 		.. sql.SQLStr(dbKey) .. ", "
 		.. N(p.money) .. ", " .. N(p.malice) .. ", " .. N(p.playtime) .. ", "
 		.. N(p.wins_survivor) .. ", " .. N(p.wins_killer) .. ", " .. N(p.kills) .. ", " .. N(p.deaths) .. ", "
 		.. N(p.lms_survived) .. ", " .. N(p.rounds) .. ", "
-		.. sql.SQLStr(util.TableToJSON(chars) or "{}") .. ", "
-		.. sql.SQLStr(util.TableToJSON({ owned = p.owned, owned_skins = p.ownedSkins, equipped = p.equipped, skins = p.skins, cosmetic = p.cosmetic, appearance = p.appearance, emotes = p.emotes, wheel = p.wheel, candy = N(p.candy), halloween_r20_gift = p.halloweenGiftClaimed == true, michael_candy_v1 = p.michaelCandyMigrated == true }) or "{}") .. ")")
+		.. sql.SQLStr(charsJSON) .. ", "
+		.. sql.SQLStr(loadoutJSON) .. ")", "profile "..sid)
 
-	if ok == false and (ply.HS2_SaveErrAt or 0) < CurTime() then
-		-- раз в 30 сек на игрока, чтобы не засорять консоль
-		ply.HS2_SaveErrAt = CurTime() + 30
-		MsgC(Color(255, 90, 90), "[HS2] Профиль " .. ply:Nick() .. " не сохранён: " .. tostring(sql.LastError()) .. "\n")
+end
+HS2.ProfileRetry=HS2.ProfileRetry or {}
+function HS2.SaveProfileByKey(sid,p)
+	local ok=HS2.SQLAtomic("profile "..sid,function() return HS2.WriteProfileByKey(sid,p) end)
+	HS2.ProfileRetry[sid]=not ok and true or nil
+	return ok
+end
+function HS2.SaveProfile(ply,deferBotWrite)
+	if not IsValid(ply) then return false end
+	local sid=HS2.ProfileKey(ply)
+	if not sid then return false end
+	local p=ply:IsBot() and HS2.BotProfiles[sid] or HS2.Profiles[sid]
+	if not p or p.HS2_LoadFailed then return false end
+	if ply:IsBot() then
+		if deferBotWrite then return true end
+		return HS2.SaveBotProfiles()
 	end
-
-	return ok ~= false
+	return HS2.SaveProfileByKey(sid,p)
 end
 
 concommand.Add("hs2_profile_status", function(ply, _, args)
@@ -970,6 +1017,7 @@ function HS2.FlushPlaytime(ply)
 	local key = HS2.ProfileKey(ply)
 	local p = ply:IsBot() and HS2.BotProfiles[key] or HS2.Profiles[key]
 
+	if not p then p=ply.HS2_TempProfile end
 	if not p then return end
 
 	local now = CurTime()
@@ -980,33 +1028,113 @@ function HS2.FlushPlaytime(ply)
 		p.playtime = p.playtime + add
 	end
 
-	ply.HS2_LastFlush = now
+	-- Carry fractional seconds over to the next tick.
+	if add>0 then ply.HS2_LastFlush=last+add
+	elseif now<last or not ply.HS2_LastFlush then ply.HS2_LastFlush=now end
 end
 
--- Если где-то открыли транзакцию (sql.Begin) и упали с ошибкой до sql.Commit, база остаётся в открытой
--- транзакции: ВСЕ дальнейшие сохранения копятся в ней и пропадают при выключении/зависании сервера.
--- Закрываем такую транзакцию (без открытой транзакции COMMIT просто возвращает ошибку — безвредно).
-function HS2.SQLCloseDangling()
-	sql.Query("COMMIT")
-end
-HS2.SQLCloseDangling()
-
-function HS2.SaveAllProfiles()
-	HS2.SQLCloseDangling()
-	local botDirty = false
-
-	for _, ply in ipairs(player.GetAll()) do
-		HS2.FlushPlaytime(ply)
-		HS2.SaveProfile(ply, true)
-		if ply:IsBot() then botDirty = true end
+-- Compare temporary profiles without their load-error metadata.
+local function HS2_HasPendingProfile(p)
+	if not p then return false end
+	local function equal(a,b)
+		if type(a)~=type(b) then return false end
+		if not istable(a) then return a==b end
+		for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+		for k in pairs(b) do if a[k]==nil then return false end end
+		return true
 	end
-	if botDirty then HS2.SaveBotProfiles() end
+	for k,v in pairs(HS2.DefaultProfile()) do
+		if not equal(p[k],v) then return true end
+	end
+	return false
 end
 
-timer.Create("HS2_StatsTick", 15, 0, function() HS2.SaveAllProfiles() end)
-
--- хост listen-сервера при выходе не получает PlayerDisconnected: сохраняем всех при выключении
-hook.Add("ShutDown", "HS2_SaveProfilesOnShutdown", function() HS2.SaveAllProfiles() end)
+-- Save loaded cache entries even when the player entity is gone. An
+-- uninitialized or already-saved-and-removed entity is not a failed SQL write.
+function HS2.SaveAllProfiles(shuttingDown, issues)
+	issues=issues or {}
+	local online={}
+	local botDirty=false
+	for _,ply in ipairs(player.GetAll()) do
+		if IsValid(ply) then
+			local sid=HS2.ProfileKey(ply)
+			if not shuttingDown and ply.HS2_ProfilePending then
+				HS2.GetProfile(ply)
+				if not ply.HS2_ProfilePending then HS2.SyncNW(ply); HS2.SyncAppearanceNW(ply) end
+			end
+			HS2.FlushPlaytime(ply)
+			if sid then online[sid]=true end
+			if ply:IsBot() then
+				if sid and HS2.BotProfiles[sid] then botDirty=true end
+			elseif HS2_HasPendingProfile(ply.HS2_TempProfile) then
+				issues[#issues+1]="temporary profile "..tostring(sid or ply:Nick()).." awaiting identity/load"
+			end
+		end
+	end
+	for sid,pending in pairs(HS2.PendingLoads) do
+		if not online[sid] then
+			local loaded=HS2.LoadProfile(sid,pending.aliases)
+			if not loaded.HS2_LoadFailed then
+				HS2_MergeProfile(loaded,pending.profile)
+				HS2.Profiles[sid]=loaded
+				HS2.ProfileRetry[sid]=true
+				HS2.PendingLoads[sid]=nil
+			else issues[#issues+1]="pending profile "..sid.." could not load" end
+		else issues[#issues+1]="pending profile "..sid.." awaiting merge" end
+	end
+	for sid,profile in pairs(HS2.Profiles) do
+		if HS2.SaveProfileByKey(sid,profile) then
+			if not online[sid] then HS2.Profiles[sid]=nil end
+		else issues[#issues+1]="profile "..sid.." write failed" end
+	end
+	if botDirty or HS2.RecordRetry.bot_profiles or (shuttingDown and next(HS2.BotProfiles)) then
+		if not HS2.SaveBotProfiles() then issues[#issues+1]="bot_profiles write failed" end
+	end
+	return #issues==0
+end
+function HS2.FlushStorage(shuttingDown)
+	local issues={}
+	HS2.SaveAllProfiles(shuttingDown,issues)
+	if HS2.CvarsReady and HS2.FlushChangedCVs then
+		-- Failed callback/fallback writes are retried below. Only report
+		-- settings which remain unsaved after this retry.
+		HS2.FlushChangedCVs()
+	elseif HS2.CvarRestoreError then
+		issues[#issues+1]="settings read failed during initialization"
+	end
+	for k,v in pairs(HS2.SettingRetry) do
+		if not HS2_SetSetting(k,v) then issues[#issues+1]="setting "..k.." write failed" end
+	end
+	if HS2.RecordRetry.custom_defaults then
+		if not HS2_StoreRecord("custom_defaults",HS2_CustomDefaults) then issues[#issues+1]="custom_defaults write failed" end
+	end
+	for k in pairs(HS2.RecordBlocked) do issues[#issues+1]="record "..k.." blocked: original not loaded" end
+	HS2.SQLHealth.flushIssues=issues
+	return #issues==0,issues
+end
+timer.Create("HS2_StatsTick",5,0,function() HS2.FlushStorage() end)
+hook.Add("ShutDown","HS2_SaveProfilesOnShutdown",function()
+	local ok,issues=HS2.FlushStorage(true)
+	if not ok then
+		-- Summary only; keep the original SQLite error and its context.
+		MsgC(Color(255,90,90),"[HS2 SQL] Shutdown incomplete: "..table.concat(issues,"; ").."\n")
+		if HS2.SQLHealth.last then print("[HS2 SQL] Last SQL error: "..HS2.SQLHealth.last) end
+	end
+end)
+concommand.Add("hs2_sql_save",function(ply)
+	if IsValid(ply) and not ply:IsSuperAdmin() then return end
+	local ok,issues=HS2.FlushStorage()
+	local msg="[HS2 SQL] "..(ok and "Save OK" or "Save incomplete: "..table.concat(issues,"; "))
+	print(msg); if IsValid(ply) then ply:ChatPrint(msg) end
+end)
+concommand.Add("hs2_sql_status",function(ply)
+	if IsValid(ply) and not ply:IsSuperAdmin() then return end
+	local msg=string.format("[HS2 SQL] errors=%d pending profiles=%d settings=%d records=%d last=%s",HS2.SQLHealth.errors,
+		table.Count(HS2.ProfileRetry)+table.Count(HS2.PendingLoads),table.Count(HS2.SettingRetry),table.Count(HS2.RecordRetry)+table.Count(HS2.RecordBlocked),tostring(HS2.SQLHealth.last or "-"))
+	print(msg); if IsValid(ply) then ply:ChatPrint(msg) end
+	local issues=HS2.SQLHealth.flushIssues or {}
+	if #issues>0 then print("[HS2 SQL] Last flush: "..table.concat(issues,"; ")) end
+end)
 
 function HS2.GetLevel(xp)
 	return math.floor(math.sqrt(math.max(0, xp) / 100)) + 1
@@ -1240,9 +1368,11 @@ end
 function HS2.LoadSpawns()
 	local map = game.GetMap()
 
-	HS2.Spawns = { waiting = {}, survivor = {}, killer = {} }
-
-	local rows = sql.Query("SELECT type, pos, ang FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
+	local rows=HS2.SQLQuery("SELECT type, pos, ang FROM hs2_spawns WHERE map = "..sql.SQLStr(map),"load spawns")
+	HS2.Spawns=HS2.Spawns or {waiting={},survivor={},killer={}}
+	HS2.SpawnsLoaded=rows~=false
+	if not HS2.SpawnsLoaded then return false end
+	HS2.Spawns={waiting={},survivor={},killer={}}
 
 	if istable(rows) then
 		for _, r in ipairs(rows) do
@@ -1259,9 +1389,11 @@ function HS2.LoadSpawns()
 end
 
 function HS2.LoadTasks()
-	HS2.ManualTasks = {}
-
-	local rows = sql.Query("SELECT pos, type FROM hs2_tasks WHERE map = " .. sql.SQLStr(game.GetMap()))
+	local rows=HS2.SQLQuery("SELECT pos, type FROM hs2_tasks WHERE map = "..sql.SQLStr(game.GetMap()),"load tasks")
+	HS2.ManualTasks=HS2.ManualTasks or {}
+	HS2.TasksLoaded=rows~=false
+	if not HS2.TasksLoaded then HS2.ResetTasksToManual(); return false end
+	HS2.ManualTasks={}
 
 	if istable(rows) then
 		for _, r in ipairs(rows) do
@@ -1301,33 +1433,34 @@ include("hs2_tasks_random.lua")
 HS2.LoadSpawns()
 HS2.LoadTasks()
 
-local function HS2_SaveSpawnsToSQL()
-	local map = game.GetMap()
-
-	sql.Query("DELETE FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
-
-	for t, list in pairs(HS2.Spawns) do
-		for _, s in ipairs(list) do
-			local pos = s.pos or Vector(0, 0, 0)
-			local ang = s.ang or Angle(0, 0, 0)
-
-			sql.Query("INSERT INTO hs2_spawns (map, type, pos, ang) VALUES ("
-				.. sql.SQLStr(map) .. ", "
-				.. sql.SQLStr(t) .. ", "
-				.. sql.SQLStr((pos.x or 0) .. "," .. (pos.y or 0) .. "," .. (pos.z or 0)) .. ", "
-				.. sql.SQLStr((ang.p or 0) .. "," .. (ang.y or 0) .. "," .. (ang.r or 0)) .. ")")
+-- Replace a map's lists as one transaction. On any failure leave the
+-- previous rows intact and undo the editor action in RAM.
+local function HS2_SaveMapLists(spawns,tasks)
+	return HS2.SQLAtomic("map editor",function()
+		local map=sql.SQLStr(game.GetMap())
+		if spawns then
+			if not HS2.SQLWrite("DELETE FROM hs2_spawns WHERE map = "..map,"replace spawns") then return false end
+			for t,list in pairs(HS2.Spawns) do
+				for _,point in ipairs(list) do
+					local pos,ang=point.pos,point.ang
+					if not HS2.SQLWrite("INSERT INTO hs2_spawns (map,type,pos,ang) VALUES ("..map..", "..sql.SQLStr(t)..", "..sql.SQLStr(pos.x..","..pos.y..","..pos.z)..", "..sql.SQLStr(ang.p..","..ang.y..","..ang.r)..")","insert spawn") then return false end
+				end
+			end
 		end
-	end
+		if tasks then
+			if not HS2.SQLWrite("DELETE FROM hs2_tasks WHERE map = "..map,"replace tasks") then return false end
+			for _,t in ipairs(HS2.ManualTasks) do
+				if not HS2.SQLWrite("INSERT INTO hs2_tasks (map,pos,type) VALUES ("..map..", "..sql.SQLStr(t.pos.x..","..t.pos.y..","..t.pos.z)..", "..sql.SQLStr(t.type or "")..")","insert task") then return false end
+			end
+		end
+		return true
+	end)
 end
-
-local function HS2_SaveTasksToSQL()
-	local map = game.GetMap()
-
-	sql.Query("DELETE FROM hs2_tasks WHERE map = " .. sql.SQLStr(map))
-
-	for _, t in ipairs(HS2.ManualTasks) do
-		sql.Query("INSERT INTO hs2_tasks (map, pos, type) VALUES (" .. sql.SQLStr(map) .. ", " .. sql.SQLStr(t.pos.x .. "," .. t.pos.y .. "," .. t.pos.z) .. ", " .. sql.SQLStr(t.type or "") .. ")")
-	end
+local function HS2_EditorReady(ply,spawns,tasks)
+	if spawns and not HS2.SpawnsLoaded then HS2.LoadSpawns() end
+	if tasks and not HS2.TasksLoaded then HS2.LoadTasks() end
+	if (spawns and not HS2.SpawnsLoaded) or (tasks and not HS2.TasksLoaded) then HS2.SQLNotify(ply); return false end
+	return true
 end
 
 function HS2.BroadcastSpawns(to)
@@ -1383,22 +1516,21 @@ function HS2_GetEditorPlacePos(ply)
 end
 
 function HS2.AddSpawn(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,true,false) then return end
 	if not HS2.Spawns[ttype] then return end
 
 	local pos = HS2_GetEditorPlacePos(ply)
 	local ang = ply:GetAngles()
 
 	table.insert(HS2.Spawns[ttype], { pos = pos, ang = ang })
-
-	HS2_SaveSpawnsToSQL()
+	if not HS2_SaveMapLists(true,false) then table.remove(HS2.Spawns[ttype]); HS2.SQLNotify(ply); return end
 	HS2.InvalidateTaskPool()
 	HS2.BroadcastSpawns()
 	HS2.NotifyAdmin(ply, "msg_spawn_added", ttype, #HS2.Spawns[ttype])
 end
 
 function HS2.AddTask(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,false,true) then return end
 
 	if ttype and not HS2_TASK_TYPES[ttype] then
 		ttype = nil
@@ -1407,46 +1539,43 @@ function HS2.AddTask(ply, ttype)
 	local pos = HS2_GetEditorPlacePos(ply)
 
 	table.insert(HS2.ManualTasks, { pos = pos, done = false, progress = 0, type = ttype, fixed = ttype ~= nil })
-
-	HS2_SaveTasksToSQL()
+	if not HS2_SaveMapLists(false,true) then table.remove(HS2.ManualTasks); HS2.SQLNotify(ply); return end
 	HS2_ManualTasksChanged()
 	HS2.BroadcastTasks()
 	HS2.NotifyAdmin(ply, "msg_task_added", #HS2.ManualTasks)
 end
 
-function HS2.ClearSpawns(ply, ttype)
-	local map = game.GetMap()
-
-	if ttype == "all" or ttype == "" or not HS2.Spawns[ttype] then
-		HS2.Spawns = { waiting = {}, survivor = {}, killer = {} }
-		sql.Query("DELETE FROM hs2_spawns WHERE map = " .. sql.SQLStr(map))
-
-		HS2.ManualTasks = {}
-		HS2_SaveTasksToSQL()
-		HS2_ManualTasksChanged()
-		HS2.BroadcastTasks()
+function HS2.ClearSpawns(ply,ttype)
+	local all=ttype=="all" or ttype=="" or not HS2.Spawns[ttype]
+	if not HS2_EditorReady(ply,true,all) then return end
+	if all then
+		local oldSpawns,oldTasks=HS2.Spawns,HS2.ManualTasks
+		HS2.Spawns={waiting={},survivor={},killer={}}
+		HS2.ManualTasks={}
+		if not HS2_SaveMapLists(true,true) then
+			HS2.Spawns,HS2.ManualTasks=oldSpawns,oldTasks; HS2.SQLNotify(ply); return
+		end
+		HS2_ManualTasksChanged(); HS2.BroadcastTasks()
 	else
-		HS2.Spawns[ttype] = {}
-		HS2_SaveSpawnsToSQL()
+		local old=HS2.Spawns[ttype]
+		HS2.Spawns[ttype]={}
+		if not HS2_SaveMapLists(true,false) then HS2.Spawns[ttype]=old; HS2.SQLNotify(ply); return end
 	end
-
 	HS2.InvalidateTaskPool()
-
 	HS2.BroadcastSpawns()
-	HS2.NotifyAdmin(ply, "msg_spawn_cleared", ttype)
+	HS2.NotifyAdmin(ply,"msg_spawn_cleared",ttype)
 end
-
 function HS2.ClearTasks(ply)
-	HS2.ManualTasks = {}
-
-	HS2_SaveTasksToSQL()
-	HS2_ManualTasksChanged()
-	HS2.BroadcastTasks()
-	HS2.NotifyAdmin(ply, "msg_task_cleared")
+	if not HS2_EditorReady(ply,false,true) then return end
+	local old=HS2.ManualTasks
+	HS2.ManualTasks={}
+	if not HS2_SaveMapLists(false,true) then HS2.ManualTasks=old; HS2.SQLNotify(ply); return end
+	HS2_ManualTasksChanged(); HS2.BroadcastTasks()
+	HS2.NotifyAdmin(ply,"msg_task_cleared")
 end
 
 function HS2.RemoveNearestSpawn(ply, ttype)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,true,false) then return end
 	if not HS2.Spawns[ttype] then return end
 
 	local list = HS2.Spawns[ttype]
@@ -1461,9 +1590,8 @@ function HS2.RemoveNearestSpawn(ply, ttype)
 	end
 
 	if bestIdx then
-		table.remove(list, bestIdx)
-
-		HS2_SaveSpawnsToSQL()
+		local old=table.remove(list,bestIdx)
+		if not HS2_SaveMapLists(true,false) then table.insert(list,bestIdx,old); HS2.SQLNotify(ply); return end
 		HS2.InvalidateTaskPool()
 		HS2.BroadcastSpawns()
 		HS2.NotifyAdmin(ply, "msg_spawn_removed", ttype, #list)
@@ -1471,7 +1599,7 @@ function HS2.RemoveNearestSpawn(ply, ttype)
 end
 
 function HS2.RemoveNearestTask(ply)
-	if not IsValid(ply) then return end
+	if not IsValid(ply) or not HS2_EditorReady(ply,false,true) then return end
 
 	local bestIdx, bestDist = nil, 200
 
@@ -1484,9 +1612,8 @@ function HS2.RemoveNearestTask(ply)
 	end
 
 	if bestIdx then
-		table.remove(HS2.ManualTasks, bestIdx)
-
-		HS2_SaveTasksToSQL()
+		local old=table.remove(HS2.ManualTasks,bestIdx)
+		if not HS2_SaveMapLists(false,true) then table.insert(HS2.ManualTasks,bestIdx,old); HS2.SQLNotify(ply); return end
 		HS2_ManualTasksChanged()
 		HS2.BroadcastTasks()
 		HS2.NotifyAdmin(ply, "msg_task_removed", #HS2.ManualTasks)
@@ -2047,6 +2174,70 @@ end)
 
 --[[ ROUND FLOW ]]
 
+-- Keep WAITING as the lobby state: shops, AFK, appearance and bots do not
+-- need a new round state. The countdown is a separate replicated deadline.
+function HS2.ResetIntermission()
+	HS2.AutoStartAt=0
+	HS2.IntermissionConfig=nil
+	SetGlobalFloat("HS2_AutoStartAt",0)
+	SetGlobalInt("HS2_IntermissionCount",0)
+	SetGlobalInt("HS2_IntermissionNeed",0)
+	SetGlobalBool("HS2_IntermissionReady",false)
+end
+
+function HS2.IntermissionTick()
+	-- Wait for successful SQL restore before using archived ConVars.
+	if not HS2.CvarsReady or HS2.GetState()~=HS2.State.WAITING
+		or not GetConVar("hs2_intermission_enabled"):GetBool() then
+		if HS2.IntermissionConfig or (HS2.AutoStartAt or 0)>0 or GetGlobalBool("HS2_IntermissionReady",false) then HS2.ResetIntermission() end
+		return
+	end
+	local list=HS2_ActivePlayers and HS2_ActivePlayers() or player.GetAll()
+	local count,total=0,0
+	local bots=GetConVar("hs2_intermission_count_bots"):GetBool()
+	for _,ply in ipairs(list) do
+		if IsValid(ply) and not (HS2_IsAFK and HS2_IsAFK(ply)) then
+			total=total+1
+			if bots or not ply:IsBot() then count=count+1 end
+		end
+	end
+	local need=math.Clamp(GetConVar("hs2_intermission_min_players"):GetInt(),2,128)
+	local duration=math.Clamp(GetConVar("hs2_intermission_time"):GetInt(),0,600)
+	-- A forced two-killer round must leave at least one survivor.
+	if HS2.IsDoubleTrouble() then need=math.max(need,3) end
+	local config=duration..":"..need..":"..tostring(bots)
+	if HS2.IntermissionConfig~=config then
+		HS2.ResetIntermission()
+		HS2.IntermissionConfig=config
+	end
+	SetGlobalInt("HS2_IntermissionCount",count)
+	SetGlobalInt("HS2_IntermissionNeed",need)
+	SetGlobalBool("HS2_IntermissionReady",true)
+	if count<need or total<2 then
+		HS2.AutoStartAt=0
+		SetGlobalFloat("HS2_AutoStartAt",0)
+		return
+	end
+	local now=CurTime()
+	if (HS2.AutoStartAt or 0)<=0 then
+		HS2.AutoStartAt=now+duration
+		SetGlobalFloat("HS2_AutoStartAt",HS2.AutoStartAt)
+	end
+	if now<HS2.AutoStartAt then return end
+	-- Re-evaluated eligible players above on this same tick. The normal
+	-- StartRound function selects roles and runs the existing introduction.
+	HS2.ResetIntermission()
+	if not HS2.StartRound() then
+		-- Avoid a tight retry loop if another round-start rule rejects it.
+		HS2.IntermissionRetryAt=now+2
+	end
+end
+
+timer.Create("HS2_Intermission",0.25,0,function()
+	if CurTime()<(HS2.IntermissionRetryAt or 0) then return end
+	HS2.IntermissionTick()
+end)
+
 function HS2.StartRound(forcedKiller)
 	if HS2.GetState() == HS2.State.ACTIVE then
 		HS2.StopRound()
@@ -2131,6 +2322,7 @@ function HS2.StartRound(forcedKiller)
 		table.insert(names, k:Nick())
 	end
 
+	HS2.ResetIntermission()
 	HS2.SetState(HS2.State.ACTIVE)
 	SetGlobalBool("HS2_LMS", false)
 	SetGlobalString("HS2_LMS_Player", "")
@@ -2231,6 +2423,7 @@ function HS2.StopLMS()
 end
 
 function HS2.StopRound(key, ...)
+	HS2.ResetIntermission()
 	if HS2.GetState() == HS2.State.WAITING then return end
 
 	HS2.StopLMS()
@@ -2585,6 +2778,7 @@ function HS2.StartLMS(lastSurvivor, killer)
 		net.WriteColor(Color(255, 60, 60))
 		net.WriteFloat(whInterval)
 		net.Send(lastSurvivor)
+		hook.Run("HS2_AI_LMSReveal", lastSurvivor, killer, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30))
 	end
 
 	-- Зелёный WH: последний выживший -> все живые киллеры
@@ -2597,6 +2791,9 @@ function HS2.StartLMS(lastSurvivor, killer)
 		net.WriteColor(Color(255, 60, 190))
 		net.WriteFloat(whInterval)
 		net.Send(killersAlive)
+		for _, k in ipairs(killersAlive) do
+			hook.Run("HS2_AI_LMSReveal", k, lastSurvivor, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30))
+		end
 	end
 
 	-- Список аур энтитями (клиент хранит, лишний слой не рисует)
@@ -2813,7 +3010,10 @@ function HS2.UpdateStamina(ply, deltaTime)
 	-- r16: трата, если зажат Shift (и нажата клавиша движения) ИЛИ горизонтальная скорость
 	-- не ниже hs2_stamina_drain_kmh (45 км/ч) даже без Shift; скорость меряем у пилла, если игрок в нём
 	local pill = HS2.GetPillEnt(ply)
-	local speed = (IsValid(pill) and pill or ply):GetVelocity():Length2D()
+	-- Costume pills are parented visual entities; the player owns their movement.
+	-- Only a physical pill has independent movement velocity.
+	local physicalPill = IsValid(pill) and pill.formTable and pill.formTable.type == "phys"
+	local speed = (physicalPill and pill or ply):GetVelocity():Length2D()
 	local now = CurTime()
 	local hasMoveInput = ply:KeyDown(IN_FORWARD) or ply:KeyDown(IN_BACK) or ply:KeyDown(IN_MOVELEFT) or ply:KeyDown(IN_MOVERIGHT)
 	local shift = ply:KeyDown(IN_SPEED) and hasMoveInput and speed > HS2_KmhToU(0.5)
@@ -3339,9 +3539,9 @@ local function HS2_ResetStats(ply, targetName, field)
 		end
 	end
 
-	HS2.SaveProfile(target)
+	local saved=HS2.SaveProfile(target)
 	HS2.SyncNW(target)
-
+	if not saved then HS2.SQLNotify(ply); return end
 	HS2.NotifyAdmin(ply, "msg_reset", field, target:Nick())
 end
 
@@ -3418,6 +3618,7 @@ end
 
 function HS2.TryBuy(ply, id)
 	local p = HS2.GetProfile(ply)
+	if p.HS2_LoadFailed or not HS2.ProfileKey(ply) then return false,"profile_save_failed" end
 
 	local emote = HS2_EMOTE_BY_ID[id]
 	if emote then
@@ -3529,8 +3730,7 @@ sql.Query("CREATE TABLE IF NOT EXISTS hs2_cosmetic_restrict (model TEXT PRIMARY 
 HS2.CosmeticRestrict = {}
 
 do
-	local rows = sql.Query("SELECT model FROM hs2_cosmetic_restrict")
-
+	local rows=HS2.SQLQuery("SELECT model FROM hs2_cosmetic_restrict","load restrictions")
 	if istable(rows) then
 		for _, r in ipairs(rows) do
 			HS2.CosmeticRestrict[r.model] = true
@@ -3544,14 +3744,11 @@ function HS2.IsCosmeticRestricted(model)
 	return HS2.CosmeticRestrict[model] == true
 end
 
-function HS2.SetCosmeticRestrict(model, on)
-	if on then
-		HS2.CosmeticRestrict[model] = true
-		sql.Query("INSERT OR REPLACE INTO hs2_cosmetic_restrict (model) VALUES (" .. sql.SQLStr(model) .. ")")
-	else
-		HS2.CosmeticRestrict[model] = nil
-		sql.Query("DELETE FROM hs2_cosmetic_restrict WHERE model = " .. sql.SQLStr(model))
-	end
+function HS2.SetCosmeticRestrict(model,on)
+	local query=on and "INSERT OR REPLACE INTO hs2_cosmetic_restrict (model) VALUES ("..sql.SQLStr(model)..")" or "DELETE FROM hs2_cosmetic_restrict WHERE model = "..sql.SQLStr(model)
+	if not HS2.SQLAtomic("cosmetic restriction",function() return HS2.SQLWrite(query,"cosmetic restriction") end) then return false end
+	HS2.CosmeticRestrict[model]=on and true or nil
+	return true
 end
 
 function HS2.FindCosmeticByInput(input)
@@ -3564,18 +3761,13 @@ function HS2.FindCosmeticByInput(input)
 	return nil
 end
 
-for model in pairs(HS2.CosmeticRestrict) do
-	if not util.IsValidModel(model) then
-		HS2.CosmeticRestrict[model] = nil
-		sql.Query("DELETE FROM hs2_cosmetic_restrict WHERE model = " .. sql.SQLStr(model))
-	end
-end
+-- Missing content at startup is not permission to delete saved restrictions.
 
 concommand.Add("hs2_clear_restrictions", function(ply)
 	if IsValid(ply) and not ply:IsSuperAdmin() then return end
 
-	HS2.CosmeticRestrict = {}
-	sql.Query("DELETE FROM hs2_cosmetic_restrict")
+	if not HS2.SQLAtomic("clear cosmetic restrictions",function() return HS2.SQLWrite("DELETE FROM hs2_cosmetic_restrict","clear restrictions") end) then HS2.SQLNotify(ply); return end
+	HS2.CosmeticRestrict={}
 
 	net.Start("HS2_RestrictedList")
 	net.WriteTable({})
@@ -4117,14 +4309,19 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 			p.money = math.max(0, (p.money or 0) + amount)
 		end
 
-		HS2.SaveProfile(targetPly)
+		local saved=HS2.SaveProfile(targetPly)
 		HS2.SyncNW(targetPly)
+		if not saved then HS2.SQLNotify(ply); return end
 		HS2.NotifyAdmin(ply, "msg_money_given", targetPly:Nick(), amount)
 	elseif action == "stamina" then
-		GetConVar("hs2_stamina_enabled"):SetInt(target == "1" and 1 or 0)
+		local cv=GetConVar("hs2_stamina_enabled")
+		cv:SetInt(target=="1" and 1 or 0)
+		if not HS2_SetSetting("cv_hs2_stamina_enabled",cv:GetString()) then HS2.SQLNotify(ply) end
 		HS2.NotifyAdmin(ply, target == "1" and "msg_stam_on" or "msg_stam_off")
 	elseif action == "lms" then
-		GetConVar("hs2_lms_mode"):SetInt(target == "1" and 1 or 0)
+		local cv=GetConVar("hs2_lms_mode")
+		cv:SetInt(target=="1" and 1 or 0)
+		if not HS2_SetSetting("cv_hs2_lms_mode",cv:GetString()) then HS2.SQLNotify(ply) end
 		HS2.NotifyAdmin(ply, target == "1" and "msg_lms_char" or "msg_lms_random")
 	elseif action == "lms_force" then
 		if target == "auto" then
@@ -4140,7 +4337,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 		local c = HS2.FindCosmeticByInput(target)
 		local model = c and c.model or target
 
-		HS2.SetCosmeticRestrict(model, field ~= "off")
+		if not HS2.SetCosmeticRestrict(model,field~="off") then HS2.SQLNotify(ply); return end
 
 		local all = {}
 
@@ -4175,6 +4372,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 	elseif action == "set_default" then
 		-- field = значение; "" — забыть своё (вернуть встроенное из shared.lua)
 		if not ply:IsSuperAdmin() or not HS2_AdminConVars[target] or not GetConVar(target) then return end
+		if HS2.RecordBlocked.custom_defaults then HS2.SQLNotify(ply); return end
 		if field == "" then
 			HS2_CustomDefaults[target] = nil
 		elseif tonumber(field) and #field <= 32 then
@@ -4182,11 +4380,12 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 		else
 			return
 		end
-		HS2_SaveDefaults()
+		if not HS2_SaveDefaults() then HS2.SQLNotify(ply) end
 
 	elseif action == "defaults_save_all" or action == "defaults_clear_all" then
 		-- все текущие значения -> свои умолчания / забыть все свои
 		if not ply:IsSuperAdmin() then return end
+		if HS2.RecordBlocked.custom_defaults then HS2.SQLNotify(ply); return end
 		HS2_CustomDefaults = {}
 		if action == "defaults_save_all" then
 			for k in pairs(HS2_AdminConVars) do
@@ -4194,7 +4393,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 				if cv and cv:GetString() ~= cv:GetDefault() then HS2_CustomDefaults[k] = cv:GetString() end
 			end
 		end
-		HS2_SaveDefaults()
+		if not HS2_SaveDefaults() then HS2.SQLNotify(ply) end
 
 	elseif action == "setconvar" then
 		if not ply:IsSuperAdmin() then return end
@@ -4205,7 +4404,7 @@ HS2.NetReceive("HS2_AdminCmd", 10, 20, function(len, ply)
 		if not cv then return end
 
 		cv:SetString(field)
-		HS2_SetSetting("cv_" .. target, field)
+		if not HS2_SetSetting("cv_" .. target, cv:GetString()) then HS2.SQLNotify(ply) end
 	end
 end)
 
@@ -4350,7 +4549,15 @@ hook.Add("PlayerDisconnected", "HS2_SaveOnLeave", function(ply)
 	HS2.FlushPlaytime(ply)
 	local sid = HS2.ProfileKey(ply)
 	local saved = HS2.SaveProfile(ply)
-	if sid and saved == true then HS2.Profiles[sid] = nil end
+	if sid and saved==true then HS2.Profiles[sid]=nil end
+	if sid and not HS2.Profiles[sid] and HS2_HasPendingProfile(ply.HS2_TempProfile) then
+		local pending=HS2.PendingLoads[sid]
+		if pending then HS2_MergeProfile(pending.profile,ply.HS2_TempProfile)
+		else HS2.PendingLoads[sid]={profile=ply.HS2_TempProfile,aliases=HS2.ProfileAliases(ply)} end
+	end
+	if not sid and HS2_HasPendingProfile(ply.HS2_TempProfile) then
+		HS2.SQLError("disconnect","temporary progress without authenticated SteamID: "..ply:Nick())
+	end
 	ply.HS2_TempProfile = nil
 	ply.HS2_ProfilePending = nil
 end)
@@ -5081,18 +5288,12 @@ end)
 
 --[[ RESOURCE ]]
 
+local addedMusic={}
 local function HS2_AddMusic(f)
-	if not f or f == "" then return end
-
-	if file.Exists("sound/hs2/" .. f, "GAME") then
-		resource.AddFile("sound/hs2/" .. f)
-		return
-	end
-
-	local gm = "gamemodes/hideandseek2/"
-
-	if file.Exists(gm .. f, "GAME") then
-		resource.AddFile(gm .. f)
+	local path=HS2.ResolveMusicPath(f)
+	if path and not addedMusic[path] then
+		addedMusic[path]=true
+		resource.AddFile(path)
 	end
 end
 
@@ -5708,15 +5909,38 @@ end)
 
 --[[ DEDICATED: restore P-menu convar values from SQL on map start ]]
 
-timer.Create("HS2_CvarRestore", 1, 1, function()
-	local rows = sql.Query("SELECT key, value FROM hs2_settings WHERE key LIKE 'cv_%'")
+HS2.CvarsReady=false
+HS2.CvarObserved={}
+function HS2.FlushChangedCVs()
+	if not HS2.CvarsReady then return false end
+	local ok=true
+	for name in pairs(HS2_AdminConVars) do
+		local cv=GetConVar(name)
+		if cv then
+			local current=cv:GetString()
+			if HS2.CvarObserved[name]~=nil and HS2.CvarObserved[name]~=current then
+				if not HS2_SetSetting("cv_"..name,current) then ok=false end
+			end
+			HS2.CvarObserved[name]=current
+		end
+	end
+	return ok
+end
+function HS2.RestoreSavedConVars()
+	HS2.CvarsReady=false
+	local rows=HS2.SQLQuery("SELECT key, value FROM hs2_settings WHERE key LIKE 'cv_%'","restore settings")
+	if rows==false then
+		HS2.CvarRestoreError=true
+		timer.Create("HS2_CvarRestore",5,1,HS2.RestoreSavedConVars); return
+	end
+	HS2.CvarRestoreError=nil
 
 	-- r16: свои умолчания админа — для настроек, которые ни разу не сохраняли
 	local saved = {}
 	for _, r in ipairs(istable(rows) and rows or {}) do saved[string.sub(r.key, 4)] = true end
 	for name, v in pairs(HS2_CustomDefaults) do
 		local cv = HS2_AdminConVars[name] and not saved[name] and GetConVar(name)
-		if cv then cv:SetString(tostring(v)) end
+		if cv and HS2.SettingRetry["cv_"..name]==nil then cv:SetString(tostring(v)) end
 	end
 
 	-- r19: разовый перенос новых умолчаний (только если стояло старое умолчание — свои значения админа не трогаем)
@@ -5784,20 +6008,34 @@ timer.Create("HS2_CvarRestore", 1, 1, function()
 		end
 	end)
 
-	if not istable(rows) then return end
-
-	for _, r in ipairs(rows) do
+	for _, r in ipairs(istable(rows) and rows or {}) do
 		local name = string.sub(r.key, 4)
 
 		if HS2_AdminConVars[name] then
 			local cv = GetConVar(name)
 
 			if cv then
-				cv:SetString(r.value)
+				cv:SetString(HS2.SettingRetry[r.key] or r.value)
 			end
 		end
 	end
-end)
+	-- Track console/other admin changes as well as P-menu writes.
+	for name in pairs(HS2_AdminConVars) do
+		local cv=GetConVar(name)
+		if cv then
+			HS2.CvarObserved[name]=cv:GetString()
+			cvars.AddChangeCallback(name,function(n,old,new)
+				if HS2.CvarsReady and old~=new then
+					HS2.CvarObserved[n]=new
+					HS2_SetSetting("cv_"..n,new)
+				end
+			end,"HS2_ImmediateSQL")
+		end
+	end
+	HS2.CvarsReady=true
+end
+timer.Create("HS2_CvarRestore",1,1,HS2.RestoreSavedConVars)
+timer.Create("HS2_CvarFallback",1,0,function() HS2.FlushChangedCVs() end)
 
 --[[ ===== OnOffJump + FixJump (буквально, без адаптации) ===== ]]
 
@@ -6067,6 +6305,7 @@ do
 				net.WriteColor(Color(255, 60, 190))
 				net.WriteFloat(interval)
 				net.Send(killers)
+				for _, k in ipairs(killers) do hook.Run("HS2_AI_LMSReveal", k, surv, kTime) end
 
 				net.Start("HS2_LMS_WH")
 				net.WriteEntity(killers[1])
@@ -6074,6 +6313,7 @@ do
 				net.WriteColor(Color(255, 60, 60))
 				net.WriteFloat(interval)
 				net.Send(surv)
+				hook.Run("HS2_AI_LMSReveal", surv, killers[1], sTime)
 			end
 		end
 
@@ -6099,16 +6339,7 @@ end
 local HS2_AmbLast = nil
 
 local function HS2_AmbFileExists(f)
-	local gm = "gamemodes/" .. engine.ActiveGamemode() .. "/"
-	local base = (string.sub(f, -4) == ".mp3" or string.sub(f, -4) == ".ogg") and string.sub(f, 1, -5) or f
-
-	for _, r in ipairs({ "sound/hs2/", gm }) do
-		for _, n in ipairs({ f, base .. ".mp3", base .. ".ogg" }) do
-			if file.Exists(r .. n, "GAME") then return true end
-		end
-	end
-
-	return false
+	return HS2.ResolveMusicPath(f)~=nil
 end
 
 local function HS2_AmbPick(amb)

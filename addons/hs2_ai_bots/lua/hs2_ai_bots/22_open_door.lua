@@ -4,7 +4,7 @@
 function doorHullTrace(p,a,b,duck)
     local mins,maxs=hullFor(p,duck)
     local lift=Vector(0,0,2)
-    return util.TraceHull({start=a+lift,endpos=b+lift,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,filter=filter(p)})
+    return util.TraceHull({start=a+lift,endpos=b+lift,mins=mins,maxs=maxs,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=filter(p)})
 end
 
 function doorSegment(p,a,b,duck)
@@ -15,7 +15,7 @@ function doorSegment(p,a,b,duck)
     local n=math.Clamp(math.ceil((b-a):Length2D()/72),1,3)
     for i=1,n do
         local q=a+(b-a)*(i/n)
-        local tr=util.TraceLine({start=q+Vector(0,0,20),endpos=q-Vector(0,0,p:GetStepSize()+8),mask=MASK_PLAYERSOLID,filter=f})
+        local tr=util.TraceLine({start=q+Vector(0,0,20),endpos=q-Vector(0,0,p:GetStepSize()+8),mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,filter=f})
         if not tr.Hit or tr.StartSolid or tr.HitNormal.z<0.6 then return false end
     end
     return true
@@ -30,9 +30,18 @@ function openDoorEndpoint(p,d)
     -- Use the original route, rather than a ray pointed into the rotated leaf.
     if path then
         local first=d.routeIndex or 1
-        for i=math.min(#path,first+3),first,-1 do
+        local last=first-1
+        for i=first,math.min(#path,first+3) do
+            local samePair=d.pair and path.portalPairs and path.portalPairs[i]==d.pair
+            if (path.tight and path.tight[i] and not samePair) or (path.mustLand and path.mustLand[i])
+                or (path.stairs and path.stairs[i]) then break end
+            last=i
+        end
+        for i=last,first,-1 do
             local q=path[i]
-            if q and (q-d.entry):Dot(d.dir)>28 and (q-pos):Length2D()<=210 and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
+            local plane=d.plane or d.hit
+            if q and (not plane or (q-plane):Dot(d.dir)>=portalHullHalf(p,d.dir,false)+4)
+                and (q-d.entry):Dot(d.dir)>28 and (q-pos):Length2D()<=210 and math.abs(q.z-pos.z)<=p:GetStepSize()+3 then
                 return q,i
             end
         end
@@ -48,7 +57,9 @@ function planOpenDoor(p,d,now)
     local width=math.Clamp(radius+16,32,64)
     local endpoints={}
     local function add(q,i)
-        if q and (q-pos):Dot(forward)>12 and (q-pos):Length2D()<=240 and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
+        local plane=d.plane or d.hit
+        if q and (not plane or (q-plane):Dot(forward)>=portalHullHalf(p,forward,false)+4)
+            and (q-pos):Dot(forward)>12 and (q-pos):Length2D()<=240 and math.abs(q.z-pos.z)<=p:GetStepSize()+5 then
             endpoints[#endpoints+1]={q=q,i=i}
         end
     end
@@ -101,7 +112,8 @@ function followOpenDoor(p,s,d,now)
         if ok then
             plan.index=plan.index+1; q=plan.points[plan.index]
             if not q then
-                if crossProgress(d,pos)<crossProgress(d,d.hit or d.cross)+4 then d.openPlan=nil; d.openProbeAt=now+0.3; s.stop=true; return true end
+                local plane=d.plane or d.hit or d.cross
+                if (pos-plane):Dot(d.dir)<portalHullHalf(p,d.dir,p:Crouching())+3 then d.openPlan=nil; d.openProbeAt=now+0.3; s.stop=true; return true end
                 if plan.routeIndex then d.routeIndex=plan.routeIndex+1 end
                 finishDoorCross(p,s,d,now)
                 return false

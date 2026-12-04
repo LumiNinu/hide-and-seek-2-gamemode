@@ -27,6 +27,7 @@ local modules={
     "26_escape_route",
     "28_nav_heat",
     "29_senses",
+    "31_director",
     "13_brain",
     "14_runtime",
     "15_input",

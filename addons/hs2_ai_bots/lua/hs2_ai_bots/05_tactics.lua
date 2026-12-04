@@ -71,12 +71,13 @@ function patrol(p, enemy, now, localOnly, mode)
         local visited={[near:GetID()]=true}
         local candidates={}
         local qi=1
-        local limit=mode=="hunt" and 170 or (not enemy and mode~="ritual" and 120 or 80)
+        local limit=(mode=="hunt" or mode=="director") and 170 or (not enemy and mode~="ritual" and 120 or 80)
         local maxRise=navRise(p)
         local stepSize=p:GetStepSize()
         local duck=canDuck(p)
         local drop=math.max(stepSize+2,maxDrop:GetFloat())
-        local radius=mode=="hunt" and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
+        local hullSearch=newHullSearch(p,now)
+        local radius=(mode=="hunt" or mode=="director") and (style=="scout" and 4200 or 3500) or (not enemy and mode~="ritual" and 2500 or 1500)
         while qi<=#queue and qi<=limit do
             local node=queue[qi]; qi=qi+1
             local info=navInfo(node.a)
@@ -108,7 +109,11 @@ function patrol(p, enemy, now, localOnly, mode)
                     end
                     if reverseElevation(p,s,center,now) then v=v-2500 end
                 end
-                candidates[#candidates+1]={pos=center,score=v,node=node}
+                if not enemy then v=v-directorDangerCost(p,s,center,now) end
+                local hint=mode=="director" and directorCandidate(s,center,now) or nil
+                if mode~="director" or hint~=nil then
+                    candidates[#candidates+1]={pos=center,score=v+(hint or 0),node=node}
+                end
             end
             if node.cost<radius then
                 local noJumpFrom=bit.band(info.attrs,NAV_MESH_NO_JUMP or 8)~=0
@@ -126,6 +131,8 @@ function patrol(p, enemy, now, localOnly, mode)
                         if pass and h<=(noJump and stepSize or maxRise) and h>=-drop
                             and (not s.badEdges or (s.badEdges[id..":"..a:GetID()] or 0)<=now)
                             and (duck or bit.band(neighbor.attrs,NAV_MESH_CROUCH or 1)==0) then
+                            local mode=hullEdgeProbe(hullSearch,node.a,a)
+                            if mode~="blocked" then
                             local c=neighbor.center
                             local step=center:Distance(c)
                             local risk=enemy and math.max(0,1-c:Distance(enemy)/550)*step or 0
@@ -134,7 +141,8 @@ function patrol(p, enemy, now, localOnly, mode)
                             if not visited[k] and #queue<limit+60 then
                                 local heatDistance=navHeat and ((node.heatDistance or 0)+heatValue(p,s,a,now)*step) or nil
                                 visited[k]=true
-                                queue[#queue+1]={a=a,cost=node.cost+step,risk=node.risk+risk,parent=id,heatDistance=heatDistance}
+                                queue[#queue+1]={a=a,cost=node.cost+step+(mode=="duck" and 40 or 0),risk=node.risk+risk,parent=id,heatDistance=heatDistance}
+                            end
                             end
                         end
                     end
@@ -148,15 +156,17 @@ function patrol(p, enemy, now, localOnly, mode)
         local best,score
         for i=1,math.min(#candidates,mode=="ritual" and 12 or 4) do
             local c=candidates[i]
-            if mode~="ritual" or ritualSafe(p,s,c.pos,now) then
-                local v=c.score
-                if not enemy and (mode=="ritual" or mode=="hide") then v=v+cover(p,c.pos)*85 end
-                if not score or v>score then best,score=c.pos,v end
+            local point,placement=placeNavPoint(p,c.pos,c.node.a,false,nil,false)
+            if point and placement~="door" and (mode~="ritual" or ritualSafe(p,s,point,now)) then
+                local v=c.score-(point-c.pos):Length2D()*0.5
+                if enemy and point:DistToSqr(enemy)<c.pos:DistToSqr(enemy) then v=v-120 end
+                if not enemy and (mode=="ritual" or mode=="hide") then v=v+cover(p,point)*85 end
+                if not score or v>score then best,score=point,v end
             end
         end
         if best then return best end
     end
-    if mode=="ritual" then return nil end
+    if mode=="ritual" or mode=="director" then return nil end
     local away=enemy and (pos-enemy):Angle().y or math.Rand(-180,180)
     local best,score
     for _,off in ipairs({0,35,-35,70,-70,110,-110,180}) do
@@ -164,22 +174,26 @@ function patrol(p, enemy, now, localOnly, mode)
         local floor=util.TraceLine({start=point+Vector(0,0,32),endpos=point-Vector(0,0,math.max(56,maxDrop:GetFloat())),mask=MASK_PLAYERSOLID,filter=filter(p)})
         if floor.Hit and floor.HitNormal.z>0.6 and (clearWay(p,floor.HitPos) or (canDuck(p) and clearWay(p,floor.HitPos,nil,true))) then
             local v=(enemy and floor.HitPos:Distance(enemy) or -math.abs(off))-penalty(floor.HitPos)*spread
-            v=v-roamPenalty(s,floor.HitPos,now)
+            v=v-roamPenalty(s,floor.HitPos,now)-directorDangerCost(p,s,floor.HitPos,now)
+            if mode=="relocate" then
+                v=v-coveragePenalty(p,s,floor.HitPos,now)
+                if s.lmsOrigin then v=v+math.min(floor.HitPos:Distance(s.lmsOrigin),450)*1.5 end
+            end
             if exploring then
                 local area=heatEnabled:GetBool() and standingNavArea(floor.HitPos)
                 if area then v=v-heatValue(p,s,area,now)*420 else v=v-coveragePenalty(p,s,floor.HitPos,now) end
             end
-            if enemy and not escapeSegmentSafe(pos,floor.HitPos,enemy) then v=v-900 end
+            if enemy and not escapeSegmentSafe(pos,floor.HitPos,enemy) then v=-math.huge end
             if enemy and s.badGoal and (s.badGoalUntil or 0)>now and floor.HitPos:DistToSqr(s.badGoal)<180^2 then v=v-1200 end
-            if not score or v>score then best,score=floor.HitPos,v end
+            if v> -math.huge and (not score or v>score) then best,score=floor.HitPos,v end
         end
     end
     if not best then
         local drop=localDrop(p,s,pos+Angle(0,away,0):Forward()*100,now)
-        if drop then return drop end
+        if drop and (not enemy or escapeSegmentSafe(pos,drop,enemy)) then return drop end
         for _,off in ipairs({0,35,-35,70,-70,110,-110,180}) do
             local point=probeHop(p,pos+Angle(0,away+off,0):Forward()*100)
-            if point then return point end
+            if point and (not enemy or escapeSegmentSafe(pos,point,enemy)) then return point end
         end
         -- A closed door can hide all useful local waypoints on a map without NAV.
         -- Consider only a nearby door actually seen from our side, never a hidden entity.
@@ -191,7 +205,7 @@ function patrol(p, enemy, now, localOnly, mode)
                 if ray.Entity==e and not ray.StartSolid and dir:Length2D()>12 then
                     local q=pos+dir+dir:GetNormalized()*65; q.z=pos.z
                     local bad=s.badGoal and (s.badGoalUntil or 0)>now and q:DistToSqr(s.badGoal)<180^2
-                    if not bad and (not enemy or q:DistToSqr(enemy)>pos:DistToSqr(enemy)) then return q end
+                    if not bad and (not enemy or escapeSegmentSafe(pos,q,enemy)) then return q end
                 end
             end
         end
@@ -200,12 +214,12 @@ function patrol(p, enemy, now, localOnly, mode)
 end
 -- Opportunistic exploration of a real, visible doorway when there is no threat.
 -- A cooldown and per-door memory avoid oscillating through the same door.
-function exploreDoor(p,s,now)
+function exploreDoor(p,s,now,preferExit)
     if s.roamDoorGoal and now<(s.roamDoorUntil or 0) and p:GetPos():DistToSqr(s.roamDoorGoal)>45^2 then return s.roamDoorGoal end
     s.roamDoorGoal=nil
     if now<(s.roamDoorAt or 0) then return nil end
-    s.roamDoorAt=now+math.Rand(8,13)
-    if math.Rand(0,1)>0.65 then return nil end
+    s.roamDoorAt=now+(preferExit and 3 or math.Rand(8,13))
+    if not preferExit and math.Rand(0,1)>0.65 then return nil end
     local pos=p:GetPos(); local eye=p:EyePos(); local best,score
     s.roamDoors=s.roamDoors or {}
     for e,untilTime in pairs(s.roamDoors) do if not IsValid(e) or untilTime<=now then s.roamDoors[e]=nil end end
@@ -302,8 +316,9 @@ function findEnemy(p, teamID, range, previous)
             local visible=d<=range*range and sight(p,other)
             local aura=not visible and auraReason(p,other,now) or nil
             if (visible or aura) and recognizesOni(p,other,visible,aura,now) then
-                local penalty=targetPenalty(p,other,previous,now)
-                local score=d*(other==previous and 0.60 or 1)*(visible and 1 or 1.15)
+                local penalty=p:Team()==TEAM_HS_SURVIVOR and 1 or targetPenalty(p,other,previous,now)
+                local survivor=p:Team()==TEAM_HS_SURVIVOR
+                local score=survivor and d or d*(other==previous and 0.60 or 1)*(visible and 1 or 1.15)
                 if penalty==1 and score<unclaimedDist then unclaimed,unclaimedDist,unclaimedReason=other,score,visible and "LOS" or aura end
                 if score*penalty<dist then best,dist,reason=other,score*penalty,visible and "LOS" or aura end
             end

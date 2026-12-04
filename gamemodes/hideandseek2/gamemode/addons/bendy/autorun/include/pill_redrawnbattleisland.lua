@@ -693,6 +693,7 @@ hook.Add("SetupMove", "DisablePlayerMovement_gentoi_redrawn", function(ply, mv, 
 end)
 
 
+local BendyBotFinish
 if SERVER then
     AddCSLuaFile()
     util.AddNetworkString('gentoi_Redrawn_cam')
@@ -701,10 +702,7 @@ if SERVER then
 
     util.AddNetworkString("redrawnbendy_teleport")
 
-    net.Receive("redrawnbendy_teleport", function()
-        local Player = net.ReadEntity()
-        local vector2go2 = net.ReadVector()
-        local AngleSet2 = net.ReadAngle()
+    local function BendyNativeExit(Player, vector2go2, AngleSet2)
 
         pk_pills.getMappedEnt(Player):SetNWBool('EnterPortal_redrawn', false)
 
@@ -741,8 +739,78 @@ if SERVER then
             }, pk_pills.getMappedEnt(Player))
         end)
 
+    end
+
+    net.Receive("redrawnbendy_teleport", function(_, sender)
+        local Player = net.ReadEntity()
+        local vector2go2 = net.ReadVector()
+        local AngleSet2 = net.ReadAngle()
+        if Player ~= sender or not IsValid(Player) or not IsValid(Player.pk_pill_ent) then return end
+        BendyNativeExit(Player, vector2go2, AngleSet2)
     end)
 
+
+    local function BotExitRoom(ply, q, ignore)
+        if not util.IsInWorld(q) then return false end
+        local mn,mx=ply:GetHull()
+        local f={ply,ply.pk_pill_ent,ply.pk_pill_ent:GetPuppet(),ignore}
+        local at=q+Vector(0,0,2)
+        local tr=util.TraceHull({start=at,endpos=at,mins=mn,maxs=mx,filter=f,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})
+        if tr.Hit or tr.StartSolid or tr.AllSolid then return false end
+        local floor=util.TraceLine({start=at+Vector(0,0,12),endpos=at-Vector(0,0,36),filter=f,mask=MASK_PLAYERSOLID})
+        return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
+    end
+    function HS2_BendyBotExitPoint(ply,portal)
+        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI or not IsValid(portal) then return end
+        local ent=ply.pk_pill_ent
+        if not IsValid(ent) or ent:GetPillForm()~="PIll_redrawnBendy_ah" or not table.HasValue(ent.InkTable_portal or {},portal) then return end
+        local ang=portal:GetAngles()
+        local q=portal:GetPos()-portal:GetForward()*8
+        -- Native animation emerges away from the wall by up to 120 units.
+        local exit=q-ang:Forward()*120
+        if BotExitRoom(ply,exit,portal) and BotExitRoom(ply,portal:GetPos()-portal:GetForward()*80,portal) then return q,ang,exit end
+    end
+    BendyBotFinish=function(ply,ent)
+        local portal=ent.HS2_AIBotPortal
+        ent.HS2_AIBotPortal=nil
+        local q,ang
+        if HS2 and HS2.GetState and HS2.GetState()==HS2.State.ACTIVE and ent.HS2_AIBotTravelRound==HS2.RoundStartTime
+            and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then
+            q,ang=HS2_BendyBotExitPoint(ply,portal)
+            if not q then q,ang=HS2_BendyBotExitPoint(ply,ent.HS2_AIBotEntry) end
+        end
+        ent.HS2_AIBotTravelRound=nil
+        if q then BendyNativeExit(ply,q,ang)
+        else
+            ent:SetNWBool("EnterPortal_redrawn",false); ent.locked=false
+            ply:SetNWInt("DisablePlayerMovement_gentoi_redrawn_stun",0)
+            ply:RemoveFlags(FL_NOTARGET); ply:SetMoveType(MOVETYPE_WALK)
+            local puppet=ent:GetPuppet()
+            if IsValid(puppet) then puppet:SetColor(Color(255,255,255,255)) end
+        end
+        ent.HS2_AIBotEntry=nil
+    end
+    function HS2_BendyBotTravel(ply,portal)
+        if not HS2_BendyBotExitPoint(ply,portal) then return false end
+        local ent=ply.pk_pill_ent
+        if ent.locked or ent:GetNWBool("EnterPortal_redrawn",false)
+            or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then return false end
+        local entry
+        for _,v in ipairs(ent.InkTable_portal or {}) do
+            if IsValid(v) and v:GetPos():Distance(ent:GetPos())<160 then entry=v; break end
+        end
+        if not IsValid(entry) or entry==portal or not HS2_BendyBotExitPoint(ply,entry) then return false end
+        local entryPos=entry:GetPos()-entry:GetForward()*80
+        local mn,mx=ply:GetHull()
+        local lift=Vector(0,0,2)
+        local tr=util.TraceHull({start=ply:GetPos()+lift,endpos=entryPos+lift,mins=mn,maxs=mx,
+            filter={ply,ent,ent:GetPuppet(),entry},mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})
+        if tr.Hit or tr.StartSolid or tr.AllSolid then return false end
+        ent.HS2_AIBotPortal=portal; ent.HS2_AIBotEntry=entry; ent.HS2_AIBotTravelRound=HS2.RoundStartTime
+        ent.formTable.noodles_redrawn_gentoi_keybinds(ply,ent,KEY_E)
+        if not ent:GetNWBool("EnterPortal_redrawn",false) then ent.HS2_AIBotPortal=nil; ent.HS2_AIBotEntry=nil; return false end
+        return true
+    end
 
     hook.Add("EntityTakeDamage", "bendy_disable_EntityTakeDamage", function(target, dmginfo)
         if target:IsPlayer() then
@@ -2312,6 +2380,10 @@ pk_pills.register('PIll_redrawnBendy_ah', {
 
                         timer.Simple(dur,function()
                             if !IsValid(ent) then return end
+                            if ply:IsBot() and ply.HS2_StandaloneAI and ent.HS2_AIBotPortal~=nil then
+                                if ply:Alive() and ply.pk_pill_ent==ent and ent:GetNWBool("EnterPortal_redrawn",false) then BendyBotFinish(ply,ent) end
+                                return
+                            end
                             ply:SetNWInt("CurrentSpectatingCamera",i)
 
                             net.Start("redrawndomainpopup_ui")

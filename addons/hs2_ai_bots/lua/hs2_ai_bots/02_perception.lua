@@ -28,8 +28,15 @@ end
 -- Match the server's HS2_LMS_WHPulse timer and initial StartLMS reveal.
 -- No net detours or changes to the gamemode. A missing/paused timer never grants vision.
 local lmsClock={}
+local exactLMS=setmetatable({}, {__mode="k"})
+hook.Add("HS2_AI_LMSReveal","HS2_StandaloneAI_ExactLMSReveal",function(listener,target,duration)
+    if not owned(listener) or not IsValid(target) or not isnumber(duration) then return end
+    exactLMS[listener]={target=target,untilTime=CurTime()+duration,round=HS2.RoundStartTime}
+    local s=states[listener]
+    if s then s.nextThink=0 end
+end)
 function updateLMSClock(now)
-    if not GetGlobalBool("HS2_LMS",false) then lmsClock={}; return end
+    if not GetGlobalBool("HS2_LMS",false) then lmsClock={}; if next(exactLMS) then exactLMS=setmetatable({}, {__mode="k"}) end; return end
     local left=timer.TimeLeft("HS2_LMS_WHPulse")
     if type(left)~="number" or left<0 then lmsClock={}; return end
     local interval=math.Clamp(cvnum("hs2_lms_wh_interval",10),2,120)
@@ -54,6 +61,12 @@ function lmsAura(p,v,now)
         if playing(k,TEAM_HS_KILLER) then count=count+1 end
     end
     if count>=2 then return "LMS double trouble" end
+    local actual=exactLMS[p]
+    if actual and actual.round==HS2.RoundStartTime then
+        if actual.target==v and now<actual.untilTime then return "LMS pulse" end
+        return nil
+    end
+    -- Compatibility for installations still using the older gamemode.
     local duration=math.Clamp(cvnum(killer and "hs2_lms_wh_pulse_killer" or "hs2_lms_wh_pulse_surv",killer and 5 or 3),1,30)
     if lmsClock.start and now>=lmsClock.start-0.05 and now-lmsClock.start<duration then return "LMS pulse" end
 end
@@ -76,10 +89,13 @@ function auraReason(p,v,now)
     local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
     if not IsValid(pill) or not pill.formTable then return nil end
     local ft=pill.formTable
-    if p:GetNWBool("PRwallhaks",false) or (ft.pr_initialize and v:GetNWBool("PRwallhaksmod",false)) then return "Pumpkin aura" end
+    if id=="Pumpkin_Rabbit" and pill:GetPillForm()=="pill_pumpkinrabbitmod"
+        and ft.pr_initialize and v:GetNWBool("PRwallhaksmod",false) then return "Pumpkin aura" end
     if ft.exe_initialize and (v:GetNWFloat("HS2_WH_EXE",0)>now or v:GetNWBool("EXETrap",false)) then return "EXE aura" end
     if ft.HandleAnimEvent_g_aooni and v:GetNWFloat("HS2_WH_ONI",0)>now then return "Oni vision" end
-    if (ft._bon_pill_ds or ft._bon_pill_ds_withered) and v:GetNWFloat("HS2_WH_BON",0)>now then return "Bon scent" end
+    if (id=="killer_default" or id=="The_Withered_Bon") and v:GetNWFloat("HS2_WH_BON",0)>now then return "Bon scent" end
+    if id=="The_Withered_Bon" and (v:GetNW2Float("outline_witheredbon_gentoi",0)>now
+        or v:GetNW2Float("outline_witheredbon_gentoi_distance",0)>now) then return "Withered mark" end
     if id=="The_Witch_Sheep" and pill:GetNWInt("Rwallhaks",0)>now and v:GetColor().a>30 then return "Sheep sense" end
     if id=="The_Aka_Manto" and p:GetNWBool("AkaManto_SilentMode",false) and p:GetPos():DistToSqr(v:GetPos())<=500^2 then return "Aka sense" end
     if id=="The_Locust" and ft._locust_pill_ds and v:GetNWInt("OutlineEntity_locust_gen",0)>now and v:GetColor().a>30 then return "Locust outline" end
