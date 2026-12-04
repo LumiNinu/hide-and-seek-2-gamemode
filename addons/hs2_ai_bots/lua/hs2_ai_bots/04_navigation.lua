@@ -204,8 +204,9 @@ function stairArea(a)
     local i=navInfo(a)
     return math.abs(i.corner0.z-i.corner2.z)>8
 end
-function stairEdge(a,b)
-    return stairArea(a) or stairArea(b)
+function stairEdge(a,b,step)
+    -- Do not classify a jump/drop between two stair areas as a normal tread.
+    return (stairArea(a) or stairArea(b)) and math.abs(navHeight(a,b))<=step+3
 end
 function stairPathPoint(s)
     local path,i=s.path,s.pathIndex
@@ -493,7 +494,7 @@ function route(p, from, goal, danger, allowPartial, useHeat)
         for i=#reversed,1,-1 do
             local nextArea=areas[reversed[i]]
             local lane=edgeLanes[nextArea:GetID()]
-            local stairs=stairEdge(last,nextArea)
+            local stairs=stairEdge(last,nextArea,stepSize)
             local q=stairs and stairPortal(last,nextArea) or lane and lane.post or portal(last,nextArea)
             if not stairs and navHeight(last,nextArea)< -stepSize then
                 local inward=nextArea:GetCenter()-q; inward.z=0

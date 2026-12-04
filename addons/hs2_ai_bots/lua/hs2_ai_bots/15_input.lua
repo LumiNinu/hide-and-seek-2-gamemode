@@ -140,6 +140,14 @@ function inputTick(p,cmd)
         end
     end
     if not hop and not drop and s.doorPlan then fastDoorCross(p,s,now) end
+    -- A short checked stair lead may be consumed before the next
+    -- scheduled brain tick. Request a refresh rather than braking there
+    -- for a full think interval. Actual geometry remains budgeted.
+    if not hop and not drop and not s.doorPlan and not s.unstuck and not activePortal and not activePatch
+        and s.way and s.steer and s.stairRunWay==s.way and (s.stairRunUntil or 0)>now
+        and (s.steer-pos):Length2D()<=math.Clamp(p:GetVelocity():Length2D()*0.13+10,14,44) then
+        s.nextThink=0
+    end
     local hopGoal=hop and (hop.prep=="back" and hop.back or hop.goal)
     local moveGoal=hopGoal or drop and drop.goal or (not s.stop and s.way and (s.steer or s.way) or nil)
     s.resting=false

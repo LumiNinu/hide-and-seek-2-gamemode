@@ -227,8 +227,11 @@ function navigateLocal(p,s,now)
     local stairTarget=s.attack and s.enemy or nil
     local path,index=s.path,s.pathIndex
     local mandatory=path and index and path.mustLand and path.mustLand[index]
-    local marked=not mandatory and (stairPathPoint(s) or stairArea(s.currentArea))
-    if not mandatory and (marked or math.abs(s.way.z-pos.z)>5) and not s.doorPlan and not nearNarrowPortal(p,s) then
+    local tight=path and index and path.tight and path.tight[index]
+    local marked=not mandatory and not tight and (stairPathPoint(s) or stairArea(s.currentArea))
+    -- A door at the end of a flight is not a reason to disable stair
+    -- movement along the entire preceding flight.
+    if not mandatory and not tight and (marked or math.abs(s.way.z-pos.z)>5) and not s.doorPlan then
         local q=stairWalkTarget(p,s.way,false,stairTarget,marked)
         local duck=false
         if not q and canDuck(p) then q=stairWalkTarget(p,s.way,true,stairTarget,marked); duck=q~=nil end
@@ -300,7 +303,7 @@ function navigateLocal(p,s,now)
         crouchNav=navAttr(s.steerNavArea,crouchFlag)
     end
     local stairs=marked or math.abs(look.z-pos.z)>math.max(8,p:GetStepSize()*0.8)
-    if stairs and not mandatory and p:OnGround() and stepWay(p,look,false,target) then
+    if stairs and not mandatory and not tight and p:OnGround() and stepWay(p,look,false,target) then
         s.door=nil; s.sprint=s.pursuitRun; s.stairUntil=now+0.6; s.duckUntil=0
         s.stairRunUntil=now+0.45; s.stairRunWay=s.way; s.steer=look; return
     end

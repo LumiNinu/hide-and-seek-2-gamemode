@@ -151,7 +151,7 @@ function planEscape(p,s,threat,now)
     for i=#rev,1,-1 do
         local parent=nodes[rev[i].parent]
         local aligned=parent and appendAligned(p,path,parent.a,rev[i].a,p:GetStepSize(),rev[i].lane)
-        local stairs=parent and stairEdge(parent.a,rev[i].a)
+        local stairs=parent and stairEdge(parent.a,rev[i].a,p:GetStepSize())
         if not aligned then
             if stairs then appendStairPoint(path,stairPortal(parent.a,rev[i].a),rev[i].a)
             else path[#path+1]=rev[i].q; path.areas[#path]=rev[i].a end
