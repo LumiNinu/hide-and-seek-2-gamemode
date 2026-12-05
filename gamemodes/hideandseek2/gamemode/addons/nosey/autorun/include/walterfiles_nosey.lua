@@ -554,7 +554,10 @@ else
         end
         if HS2 and isfunction(HS2.GetPillEnt) then
             local active = HS2.GetPillEnt(owner)
-            if not IsValid(active) or active ~= pill then noseyScan = nil return end
+            if not IsValid(active) or active ~= pill then
+                noseyScan = nil
+                return
+            end
         end
 
         local list = {}
@@ -571,6 +574,7 @@ else
     end
     hook.Add("PlayerDeath", "HS2_NoseyWHClear", ClearNoseyScan)
     hook.Add("PlayerSpawn", "HS2_NoseyWHClear", ClearNoseyScan)
+    hook.Add("PlayerChangedTeam", "HS2_NoseyWHClear", ClearNoseyScan)
     hook.Add("HS2_RoundEnd", "HS2_NoseyWHRoundEnd", function() noseyScan = nil end)
 
     local preservedmats = {

@@ -406,6 +406,7 @@ hook.Add("PlayerDeath", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
 hook.Add("PlayerSpawn", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
 hook.Add("PlayerDisconnected", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
 hook.Add("OnPlayerChangedTeam", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
+hook.Add("PlayerChangedTeam", "HS2_ClearPlayerWHStateCompat", HS2_ClearPlayerWHState)
 hook.Add("HS2_RoundEnd", "HS2_ClearRoundWHState", function()
 	for _, ply in ipairs(player.GetAll()) do HS2_ClearPlayerWHState(ply) end
 end)
