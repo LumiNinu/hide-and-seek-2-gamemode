@@ -252,10 +252,14 @@ net.Receive("HS2_LMS_WH", function()
 
 	local me = LocalPlayer()
 
-	-- сервер по ошибке прислал WH на нас самих -> игнорим, не запоминаем
-	if IsValid(me) and target == me then
+	if not IsValid(target) or not target:IsPlayer() or not target:Alive()
+		or target:GetObserverMode() ~= OBS_MODE_NONE
+		or (target:Team() ~= TEAM_HS_KILLER and target:Team() ~= TEAM_HS_SURVIVOR) then
+		HS2_WH = nil
 		return
 	end
+	-- сервер по ошибке прислал WH на нас самих -> игнорим, не запоминаем
+	if IsValid(me) and target == me then return end
 
 	HS2_LMS_WHReadyAt = CurTime() + period
 	HS2_WH = {
@@ -2253,8 +2257,7 @@ function HS2_OpenAdminMenu()
 			"Sonic.EXE сам, без кнопки, раз в столько секунд видит живых выживших сквозь стены (красный контур, как у ауры). Рекомендуется 19")
 		Tip(Num("Sonic.EXE: длительность подсветки", "hs2_exe_wh_time", 1, 15),
 			"Сколько секунд держится подсветка Sonic.EXE. Pumpkin Rabbit подсвечивает по ПКМ (перезарядка 45 с, 8 с подсветки). Рекомендуется 3")
-		Tip(Num("Sonic.EXE: радиус подсветки", "hs2_exe_wh_radius", 500, 20000),
-			"Дальше этого расстояния (юниты) Sonic.EXE выживших не видит. Рекомендуется 8000")
+		-- hs2_exe_wh_radius is retained for saved configs; global WH no longer uses a radius.
 		Tip(Num("Sonic.EXE: ускорение после ловушки в погоне, км/ч", "hs2_exe_boost_chase_kmh", 10, 80, 1),
 			"Если ловушка сработала, пока Sonic.EXE в погоне, его ускорение не выше этого числа. Вне погони — обычное ускорение. Эффект ловушки видят все. Рекомендуется 40")
 

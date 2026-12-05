@@ -1104,97 +1104,37 @@ if CLIENT then
     end)
 
 
-    local entities = {}
-
-    hook.Add("NetworkEntityCreated", "witheredbon_optimized_init", function(ent)
-        timer.Simple(0, function()
-            if not IsValid(ent) then return end
-
-            if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then else return end
-
-            entities[ent] = true
-
-            --print("Added render entity:", ent, class, model)
-        end)
-    end)
-
-    hook.Add("EntityRemoved", "witheredbon_optimized_remove", function(ent)
-        if entities[ent] then
-            entities[ent] = nil
-            --print("Removed render entity:", ent)
-        end
-    end)
-
     hook.Add("PostDrawTranslucentRenderables", "witheredbon_2ddisplay_gentoi", function(bDrawingDepth, bDrawingSkybox)
         local ply = LocalPlayer()
-        if !IsValid(ply) then return end
+        if not IsValid(ply) then return end
 
         for _, v in ipairs(ents.FindByModel("models/gentoi/walterfiles/witheredbon.mdl")) do
-            if !IsValid(v) then continue end
-            if v:GetNoDraw() then continue end
-            
+            if not IsValid(v) or v:GetNoDraw() then continue end
             if v:GetNW2Float("witheredbon_2ddisplay_gentoi") >= CurTime() then
                 local pos = v:GetRenderOrigin() + Vector(0, 0, 40)
-
                 local ang = EyeAngles()
                 ang:RotateAroundAxis(ang:Up(), -90)
                 ang:RotateAroundAxis(ang:Forward(), 90)
-
                 cam.Start3D2D(pos, ang, 0.1)
                     surface.SetMaterial(Material("gentoi/witheredbon/Full_Body_Bon_Infobox.png"))
-
                     local size = 1000
-
                     surface.SetDrawColor(255, 255, 255, 255)
-                    surface.DrawTexturedRect(0-size*0.5/3, -size*0.85, size*0.5, size+300)
+                    surface.DrawTexturedRect(0 - size * 0.5 / 3, -size * 0.85, size * 0.5, size + 300)
                 cam.End3D2D()
             end
         end
+    end)
 
-        for v, _ in pairs(entities) do
-            local mat = Material("models/debug/debugwhite")
-
-            local function DrawOutline(ent)
-                local rag = ent:GetNWEntity("OM_ragdollentity")
-
-                if IsValid(rag) then
-                    ent = rag
-                end
-
-                if ent.pk_pill_ent then
-                    if ent.pk_pill_ent.GetPuppet then
-                        ent = ent.pk_pill_ent:GetPuppet()
-                    else
-                        ent = ent.pk_pill_ent
-                    end
-                end
-
-                if not IsValid(ent) then return end
-
-                render.MaterialOverride(mat)
-                render.SuppressEngineLighting(true)
-                render.SetColorModulation(1, 1, 1)
-                render.SetBlend(0.5)
-
-                cam.IgnoreZ(true)
-                ent:DrawModel()
-                cam.IgnoreZ(false)
-
-                render.SetBlend(1)
-                render.SuppressEngineLighting(false)
-                render.MaterialOverride(nil)
-            end
-
-            local ct = CurTime()
-
-            if v:GetNW2Float("outline_witheredbon_gentoi_distance", 0) >= ct then
-                DrawOutline(v)
-            end
-
-            if v:GetNW2Float("outline_witheredbon_gentoi", 0) >= ct then
-                DrawOutline(v)
+    hook.Add("PreDrawHalos", "HS2_WitheredBonWH", function()
+        local now, list = CurTime(), {}
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target)
+                and (target:GetNW2Float("outline_witheredbon_gentoi_distance", 0) > now
+                    or target:GetNW2Float("outline_witheredbon_gentoi", 0) > now) then
+                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR)
             end
         end
+        HS2_WH_Highlight(list, Color(255, 255, 255), 0.16)
     end)
 end
 

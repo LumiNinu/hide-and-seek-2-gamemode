@@ -226,35 +226,21 @@ else
 
 
     hook.Add("PreDrawHalos", "Locust_velocityxray", function()
+        local hooks = hook.GetTable().PreDrawHalos or {}
+        if hooks.tewg_pill_xray then return end
         local ply = LocalPlayer()
-
+        if not IsValid(ply) then return end
         local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if pillentity.formTable._locust_pill_ds == "IT\'S THE AMAZING LOCUST" then
+        if not IsValid(pillentity) or not istable(pillentity.formTable)
+            or pillentity.formTable._locust_pill_ds ~= "IT'S THE AMAZING LOCUST" then return end
 
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if ent:GetNWInt("OutlineEntity_locust_gen") >= CurTime() then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
-                end
-
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(255, 255, 255), 3, 3, 5, true, true) else HS2_LocalOptimizedHalo(entities, Color(255, 255, 255), 2, 2, 6, true, true) end
-
+        local entities, now = {}, CurTime()
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target) and target:GetNWInt("OutlineEntity_locust_gen", 0) > now then
+                HS2_WH_AddPlayer(entities, target, TEAM_HS_SURVIVOR, ply)
             end
         end
+        HS2_WH_Highlight(entities, Color(255, 255, 255), 0.16)
     end)
 
     local preservedmats = {
@@ -1007,14 +993,19 @@ pk_pills.register('PIll_locust_ah', {
                     end)
                 end)
 
-                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
-                    if not IsValid(locusttv) then return end
-
-                    for _, person in ipairs(ents.FindInSphere(locusttv:LocalToWorld(Vector(0, 0, 50)), 350)) do
-                        if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+                local nextWH = 0
+                local function MarkAllLivingSurvivors()
+                    for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                        if HS2_WH_IsLiveSurvivor(person) then
                             person:SetNWInt("OutlineEntity_locust_gen", CurTime() + 5)
                         end
                     end
+                end
+                MarkAllLivingSurvivors()
+                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
+                    if not IsValid(locusttv) or CurTime() < nextWH then return end
+                    nextWH = CurTime() + 0.5
+                    MarkAllLivingSurvivors()
                 end)
 
 
