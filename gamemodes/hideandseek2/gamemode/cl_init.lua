@@ -295,6 +295,7 @@ net.Receive("HS2_LMS_End", function()
 
 	HS2_LMS_Info = nil
 	HS2_WH = nil
+	HS2_LMS_AuraEnts = {}
 	HS2_LMS_WHReadyAt = 0
 	HS2_Flash = nil
 	HS2_Vignette = nil
@@ -611,6 +612,15 @@ hook.Add("PreDrawHalos", "HS2_AuraHalos", function()
 		end
 	end
 end)
+
+-- LMS target pulses are local presentation state: clear them when the viewer or target dies/changes role.
+local function HS2_ClearLocalLMSWH(ply)
+	local me = LocalPlayer()
+	if not IsValid(ply) or ply == me or (HS2_WH and HS2_WH.ent == ply) then HS2_WH = nil end
+end
+hook.Add("PlayerDeath", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
+hook.Add("PlayerChangedTeam", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
+hook.Add("OnPlayerChangedTeam", "HS2_LMSWHClearCompat", HS2_ClearLocalLMSWH)
 
 --[[ DARK UI HELPERS ]]
 
