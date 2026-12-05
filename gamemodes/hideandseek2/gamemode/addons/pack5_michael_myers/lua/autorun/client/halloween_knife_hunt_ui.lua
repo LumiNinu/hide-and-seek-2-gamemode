@@ -61,20 +61,26 @@ net.Receive("HK.HuntMarksV2",function()
     H.Marks={}
     for _=1,net.ReadUInt(7)do
         local e=net.ReadEntity();local tier=net.ReadUInt(2);local ending=net.ReadFloat();local progress=net.ReadFloat()
-        if IsValid(e)then H.Marks[e]={tier=tier,ending=ending,progress=progress}end
+        local life = net.ReadUInt(16)
+        if IsValid(e) then H.Marks[e] = {tier = tier, ending = ending, progress = progress, life = life} end
     end
 end)
-hook.Add("PreDrawHalos","HalloweenKnife.HuntMarks",function()
-    H=HalloweenKnifeHunt;local p=LocalPlayer()
-    if not H or not H.Weapon(p) or p:GetNW2Bool("HK.Shape",false)then return end
-    if p:GetNW2Float("HK.PulseUntil",0)>CurTime()then return end
-    local marked={};local target=p:GetNW2Entity("HK.StalkTarget")
-    for e,r in pairs(H.Marks or {})do
-        if r.tier>0 and e~=target and IsValid(e) and e:Health()>0 and r.ending>CurTime() and not e:GetNW2Bool("HK.Shape",false) and not (e:GetNW2Bool("HK.Victim",false) and e:GetNW2Int("HK.Phase",0)>=2)then marked[#marked+1]=e end
+local markColor, selectedColor = Color(205, 218, 228), Color(218, 205, 182)
+hook.Add("HS2_WH_CollectClient", "HalloweenKnife.HuntMarks", function(p, add)
+    H = HalloweenKnifeHunt
+    local now = CurTime()
+    if not H or not H.WHViewer(p) or p:GetNW2Bool("HK.Shape", false)
+        or p:GetNW2Float("HK.PulseUntil", 0) > now then return end
+
+    local target = p:GetNW2Entity("HK.StalkTarget")
+    for v, mark in pairs(H.Marks or {}) do
+        if v ~= target and mark.tier > 0 and mark.ending > now and H.WHTarget(p, v)
+            and mark.life == v:GetNWInt("HS2_WHLife", 0) then
+            add(v, markColor)
+        end
     end
-    if #marked>0 then halo.Add(marked,Color(205,218,228),1,1,1,true,true)end
-    if IsValid(target) and p:GetNW2Bool("HK.Sense",false) and not target:GetNW2Bool("HK.Shape",false) and not (target:GetNW2Bool("HK.Victim",false) and target:GetNW2Int("HK.Phase",0)>=2)then
-        halo.Add({target},Color(218,205,182),1,1,1,true,false)
+    if p:GetNW2Bool("HK.Sense", false) and H.WHTarget(p, target) then
+        add(target, selectedColor, false, false)
     end
 end)
 local focusFov=64

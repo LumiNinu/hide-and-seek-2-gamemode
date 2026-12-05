@@ -1,8 +1,3 @@
-local function HS2_LocalOptimizedHalo(...)
-    if HS2_OptimizedHalo then return HS2_OptimizedHalo(...) end
-    return halo.Add(...)
-end
-
 --[[ ===== HS2 PILL FIX: пиллы трогают ТОЛЬКО живых выживших в раунде =====
      Работает поверх любого установленного Pill Pack, саму аддон-папку/воркшоп НЕ правим.
      Что было не так (найдено в исходниках):
@@ -39,10 +34,129 @@ function HS2_PillVictimOK(v, killer)
 	return v:Team() == TEAM_HS_SURVIVOR
 end
 
--- Category-only predicate for WH; AFK/protection does not make a living survivor invisible.
-function HS2_WH_IsLiveSurvivor(v)
-	return IsValid(v) and v:IsPlayer() and v:Alive()
-		and v:Team() == TEAM_HS_SURVIVOR and v:GetObserverMode() == OBS_MODE_NONE
+-- WH eligibility is independent of temporary damage immunity and stun.
+function HS2_WH_IsRoundPlayer(ply, role)
+	if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() or ply.HS2_Dead
+		or ply:GetObserverMode() ~= OBS_MODE_NONE or ply:GetNWBool("HS2_AngelLimbo", false)
+		or ply:GetNWBool("HS2_AFK", false) then return false end
+	local current = ply:Team()
+	return (current == TEAM_HS_SURVIVOR or current == TEAM_HS_KILLER) and (role == nil or current == role)
+end
+
+function HS2_WH_IsLiveSurvivor(ply)
+	return HS2_WH_IsRoundPlayer(ply, TEAM_HS_SURVIVOR)
+end
+
+function HS2_WH_RoundActive()
+	return GetGlobalInt("HS2_State", 0) == HS2.State.ACTIVE
+end
+
+function HS2_WH_NoseyActive(ply, pill, now)
+	return HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+		and IsValid(pill) and pill:GetPillForm() == "pill_gentoi_nosey"
+		and pill:GetNWFloat("HS2_NoseyWHUntil", 0) > now
+end
+
+-- Snapshot IDs survive a target being outside the viewer's PVS. The life
+-- counter prevents an old activation from highlighting a respawned target.
+function HS2_WH_SnapshotMatches(snapshot, target)
+	return snapshot and snapshot[target:UserID()] == target:GetNWInt("HS2_WHLife", 0)
+end
+
+if SERVER then
+	function HS2_WH_WriteSnapshot(list)
+		local snapshot = {}
+		net.WriteUInt(#list, 8)
+		for _, target in ipairs(list) do
+			local id, life = target:UserID(), target:GetNWInt("HS2_WHLife", 0)
+			net.WriteUInt(id, 16)
+			net.WriteUInt(life, 16)
+			snapshot[id] = life
+		end
+		return snapshot
+	end
+else
+	function HS2_WH_ReadSnapshot()
+		local snapshot = {}
+		for i = 1, net.ReadUInt(8) do
+			local id = net.ReadUInt(16)
+			snapshot[id] = net.ReadUInt(16)
+		end
+		return snapshot
+	end
+end
+
+local whRed = Color(255, 24, 24)
+local whWhite = Color(255, 255, 255)
+local whInk = Color(160, 70, 255)
+local whThermal = Color(155, 0, 155)
+local whRoar = Color(255, 200, 50)
+local whAka = Color(255, 60, 60)
+local whBon = Color(3, 252, 248)
+local whTrap = Color(255, 150, 40)
+
+-- Each pack keeps its trigger and native range. The same choice of player
+-- targets drives client highlights and server visibility for the viewer.
+function HS2_WH_Collect(viewer, now, reveal)
+	if not HS2_WH_RoundActive() or not IsValid(viewer) then return end
+	local killer = HS2_WH_IsRoundPlayer(viewer, TEAM_HS_KILLER)
+	local survivor = HS2_WH_IsLiveSurvivor(viewer)
+	local pill = killer and HS2.GetPillEnt(viewer)
+	local ft = IsValid(pill) and pill.formTable or {}
+	local form = IsValid(pill) and pill:GetPillForm()
+	local direct
+	if HS2_WH_NoseyActive(viewer, pill, now) or (form and viewer:GetNWBool("PRwallhaks", false)) then
+		direct = whRed
+	elseif form == "rpp_herobrine" and pill:GetNWFloat("_rpp_SpectralSightcd", 0) > now then
+		direct = whWhite
+	elseif (form == "PIll_rachel_ah" and pill:GetNWInt("Rwallhaks", 0) > now)
+		or (form == "pill_indo" and pill:GetNWInt("Swallhaks", 0) > now) then
+		direct = whThermal
+	end
+	local akaPos = form == "pill_pakamanto" and viewer:GetNWBool("AkaManto_SilentMode", false) and viewer:GetPos()
+	-- The roar keeps its native radius. Use the activation snapshot so moving
+	-- toward another player during the effect cannot add a new target.
+	local roar = form == "pill_indo" and pill:GetNWFloat("HS2_IndoRoarWHUntil", 0) > now
+	local roarTargets = roar and pill.HS2_IndoRoarTargets
+	for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+		if target ~= viewer and HS2_WH_IsLiveSurvivor(target) then
+			if target:GetNWBool("EXETrap", false) then
+				reveal(target, whRed)
+			elseif target:GetNWFloat("HS2_MarkUntil", 0) > now then
+				reveal(target, whInk)
+			elseif direct and (direct ~= whThermal or target:GetColor().a > 30) then
+				reveal(target, direct)
+			elseif HS2_WH_SnapshotMatches(roarTargets, target) then
+				reveal(target, whRoar)
+			elseif akaPos and target:GetPos():DistToSqr(akaPos) <= 500 ^ 2 then
+				reveal(target, whAka)
+			elseif (ft.exe_initialize and target:GetNWFloat("HS2_WH_EXE", 0) > now)
+				or (ft.pr_initialize and target:GetNWBool("PRwallhaksmod", false))
+				or (ft.HandleAnimEvent_g_aooni and target:GetNWFloat("HS2_WH_ONI", 0) > now)
+				or ((ft._bon_pill_ds or ft._bon_pill_ds_withered) and target:GetNWFloat("HS2_WH_BON", 0) > now)
+				or (ft.eyx_initialize and target:GetNWBool("EYXjumpscare", false))
+				or ((ft.vitamimic_initialize or ft.eldermimic_initialize) and target:GetNWBool("vitaHL", false)) then
+				reveal(target, whRed)
+			elseif (ft._locust_pill_ds == "IT'S THE AMAZING LOCUST" and target:GetNWInt("OutlineEntity_locust_gen", 0) > now)
+				or (form == "rpp_herobrine" and target:GetNWFloat("_rpp_hallucinationhighlight", 0) > now)
+				or (form == "PIll_bon_ds_withered" and (target:GetNW2Float("outline_witheredbon_gentoi", 0) > now
+					or target:GetNW2Float("outline_witheredbon_gentoi_distance", 0) > now)) then
+				reveal(target, whWhite)
+			elseif ft.think_n_bon and target:GetNWBool("bonHL", false) then
+				reveal(target, whBon)
+			end
+		end
+	end
+
+	for _, target in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
+		if HS2_WH_IsRoundPlayer(target, TEAM_HS_KILLER) then
+			if (survivor or (killer and target == viewer)) and target:GetNWFloat("HS2_NGExposedUntil", 0) > now then
+				reveal(target, whWhite, target == viewer)
+			elseif target ~= viewer and target:GetNWFloat("HS2_TrapRevealUntil", 0) > now then
+				reveal(target, whTrap)
+			end
+		end
+	end
 end
 
 -- Цели атак пиллов: пропускаем всех, кроме живых выживших. Мёртвые наблюдатели в OBS_MODE_CHASE
@@ -56,25 +170,10 @@ function HS2_PillSkipTarget(v, killer)
 end
 
 if CLIENT then
-	-- Aka Manto keeps its 500-unit ability range but uses the common WH renderer.
-	local function FixHalo()
-		local hk = hook.GetTable().PreDrawHalos
-		if not hk or not hk.AkaManto_SilentPlayerHighlight then return end
-		hook.Add("PreDrawHalos", "AkaManto_SilentPlayerHighlight", function()
-			local ply = LocalPlayer()
-			if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER
-				or not ply:GetNWBool("AkaManto_SilentMode", false) then return end
-			local list, myPos, maxDist = {}, ply:GetPos(), 500
-			for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-				if HS2_WH_IsLiveSurvivor(target) and target ~= ply
-					and target:GetPos():DistToSqr(myPos) <= maxDist * maxDist then
-					HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, ply)
-				end
-			end
-			HS2_WH_Highlight(list, Color(255, 60, 60), 0.16)
-		end)
-	end
-	hook.Add("InitPostEntity", "HS2_PillFixHalo", function() timer.Simple(2, FixHalo) end)
+	-- Cover the original hook when Aka Manto is installed as a Workshop add-on.
+	hook.Add("InitPostEntity", "HS2_PillFixHalo", function()
+		hook.Remove("PreDrawHalos", "AkaManto_SilentPlayerHighlight")
+	end)
 end
 
 -- Shared rule for native M1 finishers: apply a real, ordinary damage
@@ -383,6 +482,22 @@ end
 local function HS2_ClearPlayerWHState(ply)
 	if not IsValid(ply) then return end
 	ply.HS2_ExeWHNext = nil
+	ply:SetNWInt("HS2_WHLife", (ply:GetNWInt("HS2_WHLife", 0) + 1) % 65536)
+	local pill = HS2.GetPillEnt(ply)
+	if IsValid(pill) then
+		local form = pill:GetPillForm()
+		if form == "pill_gentoi_nosey" then
+			pill:SetNWFloat("HS2_NoseyWHUntil", 0)
+			pill:SetNWInt("lasttimeusedNOSEYSCAN", 0)
+		end
+		if form == "PIll_rachel_ah" then pill:SetNWInt("Rwallhaks", 0) end
+		if form == "rpp_herobrine" then pill:SetNWFloat("_rpp_SpectralSightcd", 0) end
+		if form == "pill_indo" then
+			pill:SetNWInt("Swallhaks", 0)
+			pill:SetNWFloat("HS2_IndoRoarWHUntil", 0)
+			pill.HS2_IndoRoarTargets = nil
+		end
+	end
 	ply:SetNWFloat("HS2_WH_EXE", 0)
 	ply:SetNWFloat("HS2_WH_ONI", 0)
 	ply:SetNWFloat("HS2_WH_BON", 0)
@@ -415,7 +530,7 @@ end)
 
 local function HS2_ClearWHIfNoLiveKiller()
 	for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-		if killer:Alive() then return end
+		if HS2_WH_IsRoundPlayer(killer, TEAM_HS_KILLER) then return end
 	end
 	for _, ply in ipairs(player.GetAll()) do HS2_ClearPlayerWHState(ply) end
 end
@@ -444,7 +559,7 @@ timer.Create("HS2_ExeWH", 0.5, 0, function()
 	-- hs2_exe_wh_radius remains as a legacy convar for saved configurations; it is not used.
 
 	for _, ply in ipairs(player.GetAll()) do
-		local pill = ply:Alive() and pk_pills.getMappedEnt(ply) or nil
+		local pill = HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) and HS2.GetPillEnt(ply)
 		local ft = IsValid(pill) and pill.formTable or nil
 
 		if ft and ft.exe_initialize then

@@ -675,6 +675,7 @@ else
 end)
 
     hook.Add("SetupPlayerVisibility", "Indoraptor_VisibilityHandler", function()
+        if HS2_WH_Collect then return end
         local ply = LocalPlayer()
 
         local pillentity = ply.pk_pill_ent
@@ -694,6 +695,7 @@ end)
 
 
     hook.Add( "PreDrawHalos", "hybridsjwseason_v2", function()
+        if HS2_WH_Collect then return end
         local ply = LocalPlayer()
 
         local pillentity = ply.pk_pill_ent
@@ -4173,71 +4175,6 @@ else
     end)
 end)
 
-    hook.Add("SetupPlayerVisibility", "Indoraptor_VisibilityHandler", function()
-        local ply = LocalPlayer()
-
-        local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if ( pillentity:GetNWInt('Swallhaks', 0) >= CurTime() ) then
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            AddOriginToPVS(ent:GetPos())
-                        end
-                    end
-                end
-            end
-        end
-    end)
-
-
-    hook.Add( "PreDrawHalos", "indoraptorseason_v2", function()
-        local ply = LocalPlayer()
-
-        local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if ( pillentity:GetNWInt('Swallhaks', 0) >= CurTime() ) then
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            table.insert(entities, ent)
-                            
-                        end
-                    end
-                end
-
-                local alpha = 0
-                local endTime = pillentity:GetNWInt('Swallhaks', 0) 
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        alpha = Lerp((CurTime() - startTime) / fadeDuration, 0, 155)
-                    elseif CurTime() > endTime - fadeDuration then
-                        alpha = Lerp((endTime - CurTime()) / fadeDuration, 0, 155)
-                    else
-                        alpha = 155
-                    end
-                end
-
-                HS2_LocalOptimizedHalo(entities, Color(alpha,0,alpha), 5, 5, 50, true, true)
-            end
-        end
-    end )
-
-
     net.Receive('indoraptor_jumpscare_gen', function()
         local ent = net.ReadEntity()
         local state = net.ReadBool()
@@ -5073,7 +5010,8 @@ noragdoll=true,
 	-- R click function
     
     reload = function(ply, ent)
-        if not SERVER or not IsValid(ply) or not IsValid(ent) then return end
+        if not SERVER or not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not IsValid(ent) or HS2.GetPillEnt(ply) ~= ent then return end
 
         -- r21: one authoritative cooldown drives the ability and its HUD ring.
         local cooldownTime = 30
@@ -5088,8 +5026,17 @@ noragdoll=true,
         ent:PillAnim("roar", true)
         ent:PillSound("roar", true)
 
+        local targets = {}
+        local origin = ent:GetPos()
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target) and target:GetPos():DistToSqr(origin) <= 3500 ^ 2 then
+                targets[#targets + 1] = target
+            end
+        end
+        ent:SetNWFloat("HS2_IndoRoarWHUntil", CurTime() + 5)
         net.Start("PillStartHalo")
-        net.WriteFloat(5)
+        net.WriteEntity(ent)
+        ent.HS2_IndoRoarTargets = HS2_WH_WriteSnapshot(targets)
         net.Send(ply)
     end,
 

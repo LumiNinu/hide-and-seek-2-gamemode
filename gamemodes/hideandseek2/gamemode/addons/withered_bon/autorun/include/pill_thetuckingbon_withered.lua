@@ -1125,17 +1125,6 @@ if CLIENT then
         end
     end)
 
-    hook.Add("PreDrawHalos", "HS2_WitheredBonWH", function()
-        local now, list = CurTime(), {}
-        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-            if HS2_WH_IsLiveSurvivor(target)
-                and (target:GetNW2Float("outline_witheredbon_gentoi_distance", 0) > now
-                    or target:GetNW2Float("outline_witheredbon_gentoi", 0) > now) then
-                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR)
-            end
-        end
-        HS2_WH_Highlight(list, Color(255, 255, 255), 0.16)
-    end)
 end
 
 local walkFootsteps = {"gentoi/witheredbon/bon walk step 1.mp3", "gentoi/witheredbon/bon walk step 2.mp3", "gentoi/witheredbon/bon walk step 3.mp3"}

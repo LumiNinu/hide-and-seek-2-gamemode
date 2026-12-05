@@ -466,14 +466,14 @@ local function wallhackState(ply, now)
 		local endTime = pill:GetNWInt("Rwallhaks", 0)
 		if endTime > now then active, left = true, endTime - now end
 	elseif form == "pill_gentoi_nosey" then
-		local endTime = pill:GetNWInt("lasttimeusedNOSEYSCAN", 0)
+		local endTime = pill:GetNWFloat("HS2_NoseyWHUntil", 0)
 		if endTime > now then active, left = true, endTime - now end
 	elseif form == "rpp_herobrine" then
 		local endTime = pill:GetNWFloat("_rpp_SpectralSightcd", 0)
 		if endTime > now then active, left = true, endTime - now end
 	elseif form == "pill_indo" then
 		if pill:GetNWBool("INDORAPTOR_TV_ON", false) then active = true end
-		local endTime = HS2_IndoHaloUntil or 0
+		local endTime = pill:GetNWFloat("HS2_IndoRoarWHUntil", 0)
 		if endTime > now then active, left = true, math.max(left, endTime - now) end
 	elseif form == "PIll_locust_ah" then
 		scan("OutlineEntity_locust_gen", true)

@@ -2019,44 +2019,6 @@ if SERVER then
 else
 
 
-    -- HS2: своё имя хука — "Locust_velocityxray" перезаписывал пак locust, и подсветка
-    -- пиллов сборки (Locust, EYX, мимики, Bon) не рисовалась
-    hook.Add("PreDrawHalos", "tewg_pill_xray", function()
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
-        local pillentity = ply.pk_pill_ent
-        if not IsValid(pillentity) or not istable(pillentity.formTable) then return end
-
-        local ft, now = pillentity.formTable, CurTime()
-        local entities, col = {}, nil
-        local function AddMarkedPlayers(flag, mode)
-            for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-                if HS2_WH_IsLiveSurvivor(target) then
-                    local marked = (mode == "int" and target:GetNWInt(flag, 0) > now)
-                        or (mode == "float" and target:GetNWFloat(flag, 0) > now)
-                        or (mode == "bool" and target:GetNWBool(flag, false))
-                    if marked then HS2_WH_AddPlayer(entities, target, TEAM_HS_SURVIVOR, ply) end
-                end
-            end
-        end
-
-        if ft._locust_pill_ds == "IT'S THE AMAZING LOCUST" then
-            col = Color(255, 255, 255)
-            AddMarkedPlayers("OutlineEntity_locust_gen", "int")
-        elseif ft.eyx_initialize then
-            col = Color(255, 0, 0)
-            AddMarkedPlayers("EYXjumpscare", "bool")
-        elseif ft.vitamimic_initialize or ft.eldermimic_initialize then
-            col = Color(255, 0, 0)
-            AddMarkedPlayers("vitaHL", "bool")
-        elseif ft.think_n_bon then
-            col = Color(3, 252, 248)
-            AddMarkedPlayers("bonHL", "bool")
-        end
-
-        if col and #entities > 0 then HS2_WH_Highlight(entities, col, 0.16) end
-    end)
-
     local preservedmats = {
         [0] = Material("icons/Locust_tv_icon.png"),
         [1] = Material("effects/tvscreen_noise002a"),

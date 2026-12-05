@@ -469,7 +469,7 @@ end)
 local auraMarks = {}
 hook.Add("PreDrawHalos", "HS2_TrapAuraDraw", function()
 	local me = LocalPlayer()
-	local active = IsValid(me) and me:Alive() and me:Team() == TEAM_HS_SURVIVOR
+	local active = HS2_WH_RoundActive() and HS2_WH_IsLiveSurvivor(me)
 		and me:GetNWFloat("HS2_TrapAuraUntil", 0) > CurTime()
 	if not active or not HS2_WH_Highlight then
 		for _, e in ipairs(auraMarks) do if IsValid(e) then e:Remove() end end
@@ -496,7 +496,7 @@ hook.Add("PreDrawHalos", "HS2_TrapAuraDraw", function()
 		if IsValid(auraMarks[i]) then auraMarks[i]:Remove() end
 		auraMarks[i] = nil
 	end
-	HS2_WH_Highlight(list, Color(255, 190, 70), 0.18)
+	HS2_WH_Highlight(list, Color(255, 190, 70))
 end)
 
 KIT.HudPips = function(me)
@@ -604,7 +604,7 @@ end)
 local REV, REV2, REV3 = Color(255, 150, 40), Color(255, 232, 140), Color(255, 120, 40)
 
 local function RevealLeft(k)
-	if not IsValid(k) or not k:Alive() then return 0 end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(k, TEAM_HS_KILLER) then return 0 end
 	return k:GetNWFloat("HS2_TrapRevealUntil", 0) - CurTime()
 end
 
@@ -617,15 +617,6 @@ local function RevealEnt(k)
 	end
 	return k
 end
-
-hook.Add("PreDrawHalos", "HS2_TrapReveal", function()
-	local me, list = LocalPlayer(), {}
-	if not IsValid(me) then return end
-	for _, k in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-		if k ~= me and RevealLeft(k) > 0 then HS2_WH_AddPlayer(list, k, TEAM_HS_KILLER) end
-	end
-	HS2_WH_Highlight(list, REV, 0.16)
-end)
 
 -- «макушка» модели пилла: самая высокая кость (кэш 0.3 с); нет костей — верх render bounds
 local revTops = setmetatable({}, { __mode = "k" })

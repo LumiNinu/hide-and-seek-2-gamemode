@@ -14,17 +14,6 @@ function sight(p,other)
 end
 -- Only effects actually rendered by the installed HS2 code grant wall vision.
 -- Never use a cooldown alone unless its activation window is verified in the source.
-function updateScan(p,now)
-    if p:GetNWString("HS2_CharID","")~="Nosey" then return end
-    local pill=HS2.GetPillEnt and HS2.GetPillEnt(p)
-    if not IsValid(pill) then return end
-    local ending=pill:GetNWInt("lasttimeusedNOSEYSCAN",0)
-    local st=state(p)
-    if ending~=st.scanEnd then
-        st.scanEnd=ending; st.scanOrigin=nil
-        if ending-now>5.8 then st.scanOrigin=p:GetPos() end
-    end
-end
 -- Match the server's HS2_LMS_WHPulse timer and initial StartLMS reveal.
 -- No net detours or changes to the gamemode. A missing/paused timer never grants vision.
 local lmsClock={}
@@ -73,7 +62,9 @@ end
 function auraReason(p,v,now)
     if not auraEnabled:GetBool() then return nil end
     local killer=p:Team()==TEAM_HS_KILLER
-    if not playing(v,killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER) then return nil end
+    local role=killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER
+    if not playing(v,role) then return nil end
+    if HS2_WH_IsRoundPlayer and (not HS2_WH_IsRoundPlayer(v,role) or not HS2_WH_IsRoundPlayer(p)) then return nil end
     if not killer and (v:GetNWFloat("HS2_NGExposedUntil",0)>now or v:GetNWFloat("HS2_TrapRevealUntil",0)>now) then return "exposed killer" end
     local lms=lmsAura(p,v,now)
     if lms then return lms end
@@ -81,7 +72,10 @@ function auraReason(p,v,now)
     local id=p:GetNWString("HS2_CharID","")
     if id=="Michael_Myers" and HalloweenKnifeHunt and HalloweenKnifeHunt.Weapon(p) and not p:GetNW2Bool("HK.Shape",false) then
         if not v:GetNW2Bool("HK.Shape",false) and not (v:GetNW2Bool("HK.Victim",false) and v:GetNW2Int("HK.Phase",0)>=2) then
-            if p:GetNW2Float("HK.PulseUntil",0)>now then return "Myers pulse" end
+            if p:GetNW2Float("HK.PulseUntil",0)>now then
+                if HS2_WH_SnapshotMatches and HS2_WH_SnapshotMatches(p.HKPulseTargets,v) then return "Myers pulse" end
+                return nil
+            end
             local r=p.HKHuntTargets and p.HKHuntTargets[v]
             if r and p:GetNW2Entity("HK.StalkTarget")~=v and (r.markUntil or 0)>now and HalloweenKnifeHunt.StalkTier(p,v)>0 then return "Myers mark" end
         end
@@ -100,18 +94,11 @@ function auraReason(p,v,now)
     if id=="The_Aka_Manto" and p:GetNWBool("AkaManto_SilentMode",false) and p:GetPos():DistToSqr(v:GetPos())<=500^2 then return "Aka sense" end
     if id=="The_Locust" and ft._locust_pill_ds and v:GetNWInt("OutlineEntity_locust_gen",0)>now and v:GetColor().a>30 then return "Locust outline" end
     if id=="Herobrine" and (pill:GetNWFloat("_rpp_SpectralSightcd",0)>now or v:GetNWFloat("_rpp_hallucinationhighlight",0)>now) then return "Herobrine vision" end
-    if id=="Indoraptor" then
-        -- The server sets a 30s cooldown and sends a 5s aura to the owner together.
-        local remain=pill:GetNWFloat("IndoraptorRoarCooldown",0)-now
-        if remain>25 and remain<=30 and pill:GetPos():DistToSqr(v:GetPos())<=3500^2 then return "Indoraptor roar" end
+    if id=="Indoraptor" and pill:GetPillForm()=="pill_indo" then
+        if pill:GetNWFloat("HS2_IndoRoarWHUntil",0)>now and HS2_WH_SnapshotMatches
+            and HS2_WH_SnapshotMatches(pill.HS2_IndoRoarTargets,v) then return "Indoraptor roar" end
         if pill:GetNWInt("Swallhaks",0)>now and v:GetColor().a>30 then return "Indoraptor outline" end
     end
-    if id=="Nosey" then
-        local ending=pill:GetNWInt("lasttimeusedNOSEYSCAN",0)
-        local st=state(p)
-        if st.scanOrigin and st.scanEnd==ending and ending>now and ending-now<=7 then
-            local radius=8000*math.Clamp((7-(ending-now))/7,0,1)
-            if st.scanOrigin:DistToSqr(v:GetPos())<=radius^2 then return "Nosey echo" end
-        end
-    end
+    if id=="Nosey" and HS2_WH_NoseyActive and HS2_WH_IsLiveSurvivor(v)
+        and HS2_WH_NoseyActive(p,pill,now) then return "Nosey echo" end
 end

@@ -1,8 +1,3 @@
-local function HS2_LocalOptimizedHalo(...)
-    if HS2_OptimizedHalo then return HS2_OptimizedHalo(...) end
-    return halo.Add(...)
-end
-
 if SERVER then return end
 
 local PILL_ID = "pill_indo"
@@ -45,29 +40,11 @@ hook.Add("PreDrawModel", "INDO_BlockPuppetDraw", function(ent)
 	if fadeFrac > 0 and ent == MyPuppet() then return true end
 end)
 
-local showHalos = false
-local haloEndTime = 0
-
 net.Receive("PillStartHalo", function()
-	haloEndTime = CurTime() + net.ReadFloat()
-	HS2_IndoHaloUntil = haloEndTime
-	showHalos = true
-end)
-
-hook.Add("PreDrawHalos", "PillHaloEffect", function()
-	if not showHalos then return end
-	if CurTime() > haloEndTime then showHalos = false return end
-
-	local pill = GetIndoraptorPill()
-	if not IsValid(pill) then return end
-	local targets = {}
-	local pillPos = pill:GetPos()
-	for _, ply in ipairs(player.GetAll()) do
-		if ply ~= LocalPlayer() and ply:Team() == TEAM_HS_SURVIVOR and ply:Alive() and ply:GetPos():Distance(pillPos) <= 3500 then
-			targets[#targets + 1] = ply
-		end
-	end
-	if #targets > 0 then HS2_LocalOptimizedHalo(targets, Color(255, 200, 50), 5, 5, 12, true, true) end
+	local pill = net.ReadEntity()
+	local targets = HS2_WH_ReadSnapshot()
+	if not IsValid(pill) or GetIndoraptorPill() ~= pill then return end
+	pill.HS2_IndoRoarTargets = targets
 end)
 
 if CLIENT then

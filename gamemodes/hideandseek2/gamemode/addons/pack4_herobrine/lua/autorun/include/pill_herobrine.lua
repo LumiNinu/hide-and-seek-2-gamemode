@@ -755,23 +755,6 @@ else
         end
     end)
 
-    hook.Add("PreDrawHalos", "Outline_All_Entities", function()
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
-        local ent = ply.pk_pill_ent
-        if not IsValid(ent) or ent.formTable ~= pk_pills.getPillTable("rpp_herobrine") then return end
-
-        local spectral = ent:GetNWFloat("_rpp_SpectralSightcd", 0) > CurTime()
-        local list = {}
-        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-            if HS2_WH_IsLiveSurvivor(target)
-                and (spectral or target:GetNWFloat("_rpp_hallucinationhighlight", 0) > CurTime()) then
-                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, ply)
-            end
-        end
-        HS2_WH_Highlight(list, Color(255, 255, 255), 0.16)
-    end)
-    
     local FAR_DIST_SQR = 1450 ^ 2
     local LOOK_DOT_THRESHOLD = 0.7
     local MIN_VALID_DIST_SQR = 32 * 32

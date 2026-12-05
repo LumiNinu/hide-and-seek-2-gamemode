@@ -9,7 +9,7 @@ local glow=CreateMaterial("HKShapeLivingWash","UnlitGeneric",{
 })
 local function strength()
  local ply = LocalPlayer()
- if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return 0 end
+ if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) then return 0 end
  return HalloweenKnifeShapeFade and HalloweenKnifeShapeFade() or 0
 end
 local function eligible(e,p)
@@ -80,7 +80,7 @@ hook.Add("PreDrawHalos","HalloweenKnife.ShapeLivingGlow",function()
   for _,e in ipairs(batch) do
    HS2_WH_AddPlayer(visualTargets,e,TEAM_HS_SURVIVOR,p)
   end
-  HS2_WH_Highlight(visualTargets,Color(175,215,245),0,alpha,false)
+  HS2_WH_Highlight(visualTargets,Color(175,215,245),alpha,false)
  end
 end)
 -- Called after the color grade, before HUD, to keep the menu readable.

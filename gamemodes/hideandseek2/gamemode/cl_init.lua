@@ -238,7 +238,9 @@ hook.Add("Think", "HS2_LMSVolLive", function()
 end)
 
 net.Receive("HS2_LMS_WH", function()
-	local target = net.ReadEntity()
+	local targetID = net.ReadUInt(16)
+	local targetRole = net.ReadUInt(8)
+	local targetLife = net.ReadUInt(16)
 	local duration = net.ReadFloat()
 	local color = net.ReadColor()
 	local period = net.ReadFloat()
@@ -252,19 +254,15 @@ net.Receive("HS2_LMS_WH", function()
 
 	local me = LocalPlayer()
 
-	if not IsValid(target) or not target:IsPlayer() or not target:Alive()
-		or target:GetObserverMode() ~= OBS_MODE_NONE
-		or (target:Team() ~= TEAM_HS_KILLER and target:Team() ~= TEAM_HS_SURVIVOR) then
-		HS2_WH = nil
-		return
-	end
-	-- сервер по ошибке прислал WH на нас самих -> игнорим, не запоминаем
-	if IsValid(me) and target == me then return end
+	if not HS2_WH_IsRoundPlayer(me) or targetID == me:UserID() or targetRole == me:Team() then return end
 
 	HS2_LMS_WHReadyAt = CurTime() + period
 	HS2_WH = {
-		ent = target,
-		team = target:Team(),
+		targetID = targetID,
+		team = targetRole,
+		viewerTeam = me:Team(),
+		viewerLife = me:GetNWInt("HS2_WHLife", 0),
+		targetLife = targetLife,
 		startTime = CurTime(),
 		endTime = CurTime() + duration,
 		period = period,
@@ -339,35 +337,17 @@ net.Receive("HS2_ShopResult", function()
 	end
 end)
 
---[[ WALLHACK + LMS EFFECTS: контур и мягкая заливка сквозь стены.
-     Пилл-киллер: заливается видимая кукла пилла (puppet), а не скрытый игрок. ]]
-
-local function HS2_AuraTargets(ent, out)
-	if not IsValid(ent) then return end
-
-	if ent:IsPlayer() then
-		local pill = HS2.GetPillEnt(ent)
-		if IsValid(pill) then
-			local puppet = isfunction(pill.GetPuppet) and pill:GetPuppet() or nil
-			out[#out + 1] = IsValid(puppet) and puppet or pill
-			return
-		end
+-- Participants may be represented by a pill puppet instead of a player model.
+function HS2_WH_AddPlayer(out, ply, teamFilter, exclude, includeSelf)
+	if not HS2_WH_IsRoundPlayer(ply, teamFilter) or ply == exclude then return false end
+	if not includeSelf and ply == LocalPlayer() then return false end
+	local pill = HS2.GetPillEnt(ply)
+	if IsValid(pill) then
+		local puppet = isfunction(pill.GetPuppet) and pill:GetPuppet() or nil
+		out[#out + 1] = IsValid(puppet) and puppet or pill
+	else
+		out[#out + 1] = ply
 	end
-	out[#out + 1] = ent
-end
-
--- Shared player target validation and pill-to-puppet mapping for every WH source.
-function HS2_WH_AddPlayer(out, ply, teamFilter, exclude, includeSelf, excludeBots)
-	if not istable(out) or not IsValid(ply) or not ply:IsPlayer() then return false end
-	if ply == exclude then return false end
-	local me = LocalPlayer()
-	if not includeSelf and IsValid(me) and ply == me then return false end
-	if excludeBots and ply:IsBot() then return false end
-	if not ply:Alive() or ply:GetObserverMode() ~= OBS_MODE_NONE then return false end
-	local teamID = ply:Team()
-	if teamFilter ~= nil and teamID ~= teamFilter then return false end
-	if teamID ~= TEAM_HS_KILLER and teamID ~= TEAM_HS_SURVIVOR then return false end
-	HS2_AuraTargets(ply, out)
 	return true
 end
 
@@ -418,11 +398,10 @@ local HS2_AURA_FILL_MAT = CreateMaterial("HS2_AuraFillMat", "UnlitGeneric", {
 	["$translucent"] = "1",
 	["$nofog"] = "1",
 })
-local auraFade = {}
 
 -- Local rendering quality only: never changes who is revealed or for how long.
 local hs2HaloQuality = CreateClientConVar("hs2_halo_quality", "1", true, false,
-    "HS2 halos: 0 low, 1 balanced, 2 high, 3 original", 0, 3)
+    "HS2 halos: 0 low, 1 balanced, 2 high, 3 maximum", 0, 3)
 
 function HS2_HaloQuality()
     return math.Clamp(hs2HaloQuality:GetInt(), 0, 3)
@@ -437,190 +416,118 @@ function HS2_OptimizedHalo(list, col, bx, by, passes, additive, ignoreZ)
 end
 
 
-local function HS2_AuraFade(list, col)
-	local now = CurTime()
-	local alpha = 1
-	local tag = tostring(col.r or 255) .. ":" .. tostring(col.g or 255) .. ":" .. tostring(col.b or 255)
-	for _, ent in ipairs(list) do
-		if IsValid(ent) then
-			local key = ent:EntIndex() .. ":" .. tag
-			local state = auraFade[key]
-			if not state then
-				state = { start = now, last = now }
-				auraFade[key] = state
-			end
-			state.last = now
-			alpha = math.min(alpha, math.Clamp((now - state.start) / 0.35, 0, 1))
-		end
-	end
-	return alpha
-end
+local whiteWH = Color(255, 255, 255)
 
-hook.Add("Think", "HS2_AuraFadeCleanup", function()
-	local now = CurTime()
-	for key, state in pairs(auraFade) do
-		if now - state.last > 0.8 then auraFade[key] = nil end
-	end
-end)
-
-function HS2_AuraFill(list, col, strength)
-	if HS2_HaloQuality() == 0 then return end -- outline remains visible through walls
-	if not istable(list) or #list == 0 then return end
-	col = col or Color(255, 255, 255)
-	local fade = HS2_AuraFade(list, col)
-	local alpha = math.Clamp((strength or 0.24) * 1.6 * fade, 0, 0.65)
-	if alpha <= 0 then return end
+local function DrawWHFill(list, col, alpha)
 	local oldBlend = render.GetBlend()
 	local oldR, oldG, oldB = render.GetColorModulation()
-	local oldIgnoreZ = cam.IgnoreZ()
-	render.MaterialOverride(HS2_AURA_FILL_MAT)
-	render.SetColorModulation((col.r or 255) / 255, (col.g or 255) / 255, (col.b or 255) / 255)
-	render.SetBlend(alpha)
-	cam.IgnoreZ(true)
-	for _, ent in ipairs(list) do
-		if IsValid(ent) and ent ~= LocalPlayer() and ent.DrawModel then ent:DrawModel() end
-	end
-	cam.IgnoreZ(oldIgnoreZ)
-	render.MaterialOverride()
-	render.SetBlend(oldBlend)
-	render.SetColorModulation(oldR, oldG, oldB)
+	cam.Start3D()
+		cam.IgnoreZ(true)
+		render.MaterialOverride(HS2_AURA_FILL_MAT)
+		render.SetColorModulation(col.r / 255, col.g / 255, col.b / 255)
+		render.SetBlend(alpha)
+		for _, ent in ipairs(list) do ent:DrawModel() end
+		render.MaterialOverride()
+		render.SetBlend(oldBlend)
+		render.SetColorModulation(oldR, oldG, oldB)
+		cam.IgnoreZ(false)
+	cam.End3D()
 end
 
-function HS2_AuraHalo(list, col, bx, by, passes, additive, ignoreZ, alpha)
-	if not istable(list) or #list == 0 then return end
-	col = col or Color(255, 255, 255)
-	local r, g, b = col.r or 255, col.g or 255, col.b or 255
-	local fade = HS2_AuraFade(list, col)
-	alpha = math.Clamp((alpha or 1) * fade, 0, 1)
-	if alpha <= 0 then return end
-	local pulse = 0.5 + 0.5 * math.sin(RealTime() * 5)
-	local iz = ignoreZ ~= false
-	local w = math.max(bx or 4, 4) + 4 + 3 * pulse
-	local h = math.max(by or bx or 4, 4) + 4 + 3 * pulse
-	local soft = Color(math.min(255, r * 1.15 + 20), math.min(255, g * 1.15 + 20), math.min(255, b * 1.15 + 20), math.floor(170 * alpha))
-	local core = Color(math.min(255, r * 1.15 + 20), math.min(255, g * 1.15 + 20), math.min(255, b * 1.15 + 20), math.floor(255 * alpha))
-	local quality = HS2_HaloQuality()
-	if quality == 0 then
-		halo.Add(list, core, w, h, 1, true, iz)
-	elseif quality == 1 then
-		halo.Add(list, core, w, h, 2, true, iz)
-	elseif quality == 2 then
-		halo.Add(list, soft, w * 1.35, h * 1.35, 1, true, iz)
-		halo.Add(list, core, w, h, 3, true, iz)
-	else
-		halo.Add(list, soft, w * 1.35, h * 1.35, 3, true, iz)
-		halo.Add(list, core, w, h, math.max(passes or 4, 6), true, iz)
-		halo.Add(list, core, 1, 1, 1, false, iz)
-	end
-end
-
-function HS2_WH_Highlight(list, col, fillStrength, alpha, throughWalls)
-	if not istable(list) or #list == 0 then return end
-	local me = LocalPlayer()
+-- One fixed silhouette style. Callers select the colour, targets and whether
+-- the ability can ignore depth. Only visible-in-world effects use opacity.
+function HS2_WH_Highlight(list, col, alpha, throughWalls)
+	if not istable(list) or #list == 0 or not HS2_WH_RoundActive() then return end
 	local targets, seen = {}, {}
 	for _, ent in ipairs(list) do
-		if IsValid(ent) and ent ~= me and not seen[ent] then
-			if ent:IsPlayer() then
-				local teamID = ent:Team()
-				if not ent:Alive() or ent:GetObserverMode() ~= OBS_MODE_NONE
-					or (teamID ~= TEAM_HS_KILLER and teamID ~= TEAM_HS_SURVIVOR) then continue end
-			end
-			seen[ent] = true
+		if IsValid(ent) and ent ~= LocalPlayer() and not ent:IsDormant() and not seen[ent]
+			and (not ent:IsPlayer() or HS2_WH_IsRoundPlayer(ent)) then
 			targets[#targets + 1] = ent
+			seen[ent] = true
 		end
 	end
 	if #targets == 0 then return end
+	col = col or whiteWH
+	alpha = math.Clamp(alpha or 1, 0, 1)
+	if alpha == 0 then return end
+
 	local through = throughWalls ~= false
-	if through then HS2_AuraFill(targets, col, fillStrength or 0.16) end
-	HS2_AuraHalo(targets, col, 4, 4, 4, true, through, alpha)
+	local quality = HS2_HaloQuality()
+	if through and quality > 0 then DrawWHFill(targets, col, 0.24 * alpha) end
+	local outline = Color(col.r, col.g, col.b, math.floor(255 * alpha))
+	if quality >= 2 then
+		halo.Add(targets, Color(col.r, col.g, col.b, math.floor(130 * alpha)), 7, 7, quality - 1, true, through)
+	end
+	halo.Add(targets, outline, 4, 4, quality + 1, true, through)
 end
 
+-- Batch round targets by colour, with LMS taking priority when effects overlap.
 hook.Add("PreDrawHalos", "HS2_AuraHalos", function()
 	local me = LocalPlayer()
-	if not IsValid(me) then return end
-	local now = CurTime()
-
-	local exposed = {}
-	if me:Team() == TEAM_HS_SURVIVOR or (me:Team() == TEAM_HS_KILLER and me:GetNWFloat("HS2_NGExposedUntil", 0) > now) then
-		for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-			if (me:Team() == TEAM_HS_SURVIVOR or killer == me) and killer:GetNWFloat("HS2_NGExposedUntil", 0) > now then
-				HS2_WH_AddPlayer(exposed, killer, TEAM_HS_KILLER, nil, killer == me)
-			end
-		end
-	end
-	HS2_WH_Highlight(exposed, Color(255, 255, 255), 0.16)
-
-	-- LMS pulse: validate target lifetime and role before drawing.
-	if HS2_WH then
-		local e = HS2_WH.ent
-		if not HS2_WH.endTime or now >= HS2_WH.endTime or not IsValid(e) or not e:IsPlayer()
-			or not e:Alive() or e:GetObserverMode() ~= OBS_MODE_NONE
-			or (HS2_WH.team and e:Team() ~= HS2_WH.team) then
-			HS2_WH = nil
-		elseif e ~= me then
-			local list = {}
-			HS2_WH_AddPlayer(list, e, HS2_WH.team)
-			HS2_WH_Highlight(list, HS2_WH.color or HS2_AURA_RED, 0.2)
-		end
-	end
-
-	-- Killer pill WH: server markers are direct target lists, not expanding scan areas.
-	local pill = HS2.GetPillEnt(me)
-	local ft = IsValid(pill) and pill.formTable or nil
-	if me:Alive() and me:Team() == TEAM_HS_KILLER and ft
-		and (ft.exe_initialize or ft.pr_initialize or ft.HandleAnimEvent_g_aooni or ft._bon_pill_ds
-		or ft._bon_pill_ds_withered or me:GetNWBool("PRwallhaks", false)) then
-		local list, prAll = {}, me:GetNWBool("PRwallhaks", false)
-		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-			local lit = prAll
-				or (ft.exe_initialize and (p:GetNWFloat("HS2_WH_EXE", 0) > now or p:GetNWBool("EXETrap", false)))
-				or (ft.pr_initialize and p:GetNWBool("PRwallhaksmod", false))
-				or (ft.HandleAnimEvent_g_aooni and p:GetNWFloat("HS2_WH_ONI", 0) > now)
-				or (ft._bon_pill_ds and p:GetNWFloat("HS2_WH_BON", 0) > now)
-				or (ft._bon_pill_ds_withered and p:GetNWFloat("HS2_WH_BON", 0) > now)
-			if lit then HS2_WH_AddPlayer(list, p, TEAM_HS_SURVIVOR) end
-		end
-		HS2_WH_Highlight(list, HS2_AURA_RED, 0.16)
-	end
-
-	-- LMS spectators see all living round players with the same team colours.
-	if GetGlobalBool("HS2_LMS", false) and HS2_IsSpectatorCl(me) then
-		local reds, greens = {}, {}
-		for _, p in ipairs(player.GetAll()) do
-			if p:Team() == TEAM_HS_KILLER then HS2_WH_AddPlayer(reds, p, TEAM_HS_KILLER)
-			elseif p:Team() == TEAM_HS_SURVIVOR then HS2_WH_AddPlayer(greens, p, TEAM_HS_SURVIVOR) end
-		end
-		HS2_WH_Highlight(reds, HS2_AURA_RED, 0.22)
-		HS2_WH_Highlight(greens, HS2_AURA_GREEN, 0.3)
+	local live = HS2_WH_IsRoundPlayer(me)
+	if not IsValid(me) or not HS2_WH_RoundActive() then
+		HS2_WH = nil
 		return
 	end
 
-	-- Double Trouble LMS: all living killers and survivors see the other round players.
-	if GetGlobalBool("HS2_LMS", false) and not HS2_IsSpectatorCl(me) and me:Alive() then
-		local reds, greens, nk = {}, {}, 0
-		for _, k in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do if k:Alive() then nk = nk + 1 end end
-		if nk >= 2 then
-			local skip = HS2_WH and HS2_WH.ent
-			for _, p in ipairs(player.GetAll()) do
-				if p ~= skip then
-					if p:Team() == TEAM_HS_KILLER then HS2_WH_AddPlayer(reds, p, TEAM_HS_KILLER)
-					elseif p:Team() == TEAM_HS_SURVIVOR then HS2_WH_AddPlayer(greens, p, TEAM_HS_SURVIVOR) end
+	local now = CurTime()
+	local batches, shown = {}, {}
+	local function Add(target, col, includeSelf, throughWalls)
+		if shown[target] then return end
+		local batch = batches[col]
+		if not batch then
+			batch = {targets = {}, throughWalls = throughWalls}
+			batches[col] = batch
+		end
+		if HS2_WH_AddPlayer(batch.targets, target, nil, nil, includeSelf) then shown[target] = true end
+	end
+
+	local lms = GetGlobalBool("HS2_LMS", false)
+	if HS2_WH then
+		local pulse = HS2_WH
+		if not live or now >= pulse.endTime or me:Team() ~= pulse.viewerTeam
+			or me:GetNWInt("HS2_WHLife", 0) ~= pulse.viewerLife then
+			HS2_WH = nil
+		else
+			local target = pulse.ent or HS2_PlayerByUserID(pulse.targetID)
+			if IsValid(target) then
+				pulse.ent = target
+				if not HS2_WH_IsRoundPlayer(target, pulse.team)
+					or target:GetNWInt("HS2_WHLife", 0) ~= pulse.targetLife then
+					HS2_WH = nil
+				else
+					Add(target, pulse.color)
 				end
+			elseif pulse.ent ~= nil then
+				HS2_WH = nil
 			end
-			HS2_WH_Highlight(reds, HS2_AURA_RED, 0.22)
-			HS2_WH_Highlight(greens, HS2_AURA_GREEN, 0.3)
 		end
 	end
+	if lms then
+		local killers = team.GetPlayers(TEAM_HS_KILLER)
+		local livingKillers = 0
+		for _, p in ipairs(killers) do
+			if HS2_WH_IsRoundPlayer(p, TEAM_HS_KILLER) then livingKillers = livingKillers + 1 end
+		end
+		if (not live and (HS2_IsSpectatorCl(me) or me:GetObserverMode() ~= OBS_MODE_NONE))
+			or (live and livingKillers >= 2) then
+			for _, p in ipairs(killers) do Add(p, HS2_AURA_RED) end
+			for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do Add(p, HS2_AURA_GREEN) end
+		end
+	end
+
+	HS2_WH_Collect(me, now, Add)
+	hook.Run("HS2_WH_CollectClient", me, Add)
+	for col, batch in pairs(batches) do HS2_WH_Highlight(batch.targets, col, 1, batch.throughWalls) end
 end)
 
--- LMS target pulses are local presentation state: clear them when the viewer or target dies/changes role.
 local function HS2_ClearLocalLMSWH(ply)
-	local me = LocalPlayer()
-	if not IsValid(ply) or ply == me or (HS2_WH and HS2_WH.ent == ply) then HS2_WH = nil end
+	if ply == LocalPlayer() or (HS2_WH and HS2_WH.ent == ply) then HS2_WH = nil end
 end
 hook.Add("PlayerDeath", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
+hook.Add("PlayerSpawn", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
 hook.Add("PlayerChangedTeam", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
-hook.Add("OnPlayerChangedTeam", "HS2_LMSWHClearCompat", HS2_ClearLocalLMSWH)
+hook.Add("OnPlayerChangedTeam", "HS2_LMSWHClear", HS2_ClearLocalLMSWH)
 
 --[[ DARK UI HELPERS ]]
 

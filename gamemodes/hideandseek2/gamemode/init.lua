@@ -2712,6 +2712,25 @@ function HS2.PickLMSPlate()
 	SetGlobalInt("HS2_LMS_Plate", idx)
 end
 
+local function HS2_SendLMSWH(listeners, target, duration, color, interval)
+	if not HS2_WH_IsRoundPlayer(target) then return end
+	local recipients = {}
+	local role = target:Team() == TEAM_HS_KILLER and TEAM_HS_SURVIVOR or TEAM_HS_KILLER
+	for _, viewer in ipairs(listeners) do
+		if HS2_WH_IsRoundPlayer(viewer, role) then recipients[#recipients + 1] = viewer end
+	end
+	if #recipients == 0 then return end
+	net.Start("HS2_LMS_WH")
+	net.WriteUInt(target:UserID(), 16)
+	net.WriteUInt(target:Team(), 8)
+	net.WriteUInt(target:GetNWInt("HS2_WHLife", 0), 16)
+	net.WriteFloat(duration)
+	net.WriteColor(color)
+	net.WriteFloat(interval)
+	net.Send(recipients)
+	for _, viewer in ipairs(recipients) do hook.Run("HS2_AI_LMSReveal", viewer, target, duration) end
+end
+
 function HS2.StartLMS(lastSurvivor, killer)
 	if HS2.IsLMSActive() then return end
 	if not IsValid(lastSurvivor) then return end
@@ -2764,31 +2783,13 @@ function HS2.StartLMS(lastSurvivor, killer)
 		net.Broadcast()
 	end
 
-	-- Красный WH: киллер -> последний выживший (энтити, не UserID)
 	local whInterval = math.Clamp(HS2_CVNum("hs2_lms_wh_interval", 10), 2, 120)
-	if IsValid(killer) and killer ~= lastSurvivor then
-		net.Start("HS2_LMS_WH")
-		net.WriteEntity(killer)
-		net.WriteFloat(math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30))
-		net.WriteColor(Color(255, 60, 60))
-		net.WriteFloat(whInterval)
-		net.Send(lastSurvivor)
-		hook.Run("HS2_AI_LMSReveal", lastSurvivor, killer, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30))
-	end
-
-	-- Зелёный WH: последний выживший -> все живые киллеры
 	local killersAlive = HS2.GetAlivePlayersByTeam(TEAM_HS_KILLER)
-
-	if #killersAlive > 0 then
-		net.Start("HS2_LMS_WH")
-		net.WriteEntity(lastSurvivor)
-		net.WriteFloat(math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30))
-		net.WriteColor(Color(255, 60, 190))
-		net.WriteFloat(whInterval)
-		net.Send(killersAlive)
-		for _, k in ipairs(killersAlive) do
-			hook.Run("HS2_AI_LMSReveal", k, lastSurvivor, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30))
-		end
+	if HS2_WH_IsLiveSurvivor(lastSurvivor) then
+		HS2_SendLMSWH({lastSurvivor}, killer, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30),
+			Color(255, 60, 60), whInterval)
+		HS2_SendLMSWH(killersAlive, lastSurvivor, math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30),
+			Color(255, 60, 190), whInterval)
 	end
 
 	-- Список аур энтитями (клиент хранит, лишний слой не рисует)
@@ -6201,63 +6202,33 @@ end)
 
 --[[ PVS FIX: WH/аура доезжают до клиента ]]
 
+-- Restrict PVS changes to the viewer who may currently see the effect.
 local function HS2_ForceEntityPVS(ent)
 	if not IsValid(ent) then return end
+	AddOriginToPVS(ent:GetPos())
+	AddOriginToPVS(ent:WorldSpaceCenter())
+end
 
-	if isfunction(AddEntityToPVS) then
-		local ok = pcall(AddEntityToPVS, ent)
-		if ok then return end
-	end
-
-	local pos = ent:GetPos()
-
-	if not isvector(pos) then return end
-
-	AddOriginToPVS(pos)
-
-	local mn, mx
-
-	if ent.OBBMins and ent.OBBMaxs then
-		mn = ent:OBBMins()
-		mx = ent:OBBMaxs()
-	else
-		mn = Vector(-16, -16, 0)
-		mx = Vector(16, 16, 64)
-	end
-
-	if isvector(mn) and isvector(mx) then
-		AddOriginToPVS(pos + mn)
-		AddOriginToPVS(pos + mx)
-		AddOriginToPVS(pos + Vector(mx.x, mn.y, mn.z))
-		AddOriginToPVS(pos + Vector(mn.x, mx.y, mn.z))
-		AddOriginToPVS(pos + Vector(mn.x, mn.y, mx.z))
-		AddOriginToPVS(pos + Vector(mx.x, mx.y, mn.z))
-		AddOriginToPVS(pos + Vector(mx.x, mn.y, mx.z))
-		AddOriginToPVS(pos + Vector(mn.x, mx.y, mx.z))
+function HS2_WH_AddPlayerVisibility(ply)
+	if not HS2_WH_IsRoundPlayer(ply) then return end
+	HS2_ForceEntityPVS(ply)
+	local pill = HS2.GetPillEnt(ply)
+	if IsValid(pill) then
+		HS2_ForceEntityPVS(pill)
+		if isfunction(pill.GetPuppet) then HS2_ForceEntityPVS(pill:GetPuppet()) end
 	end
 end
 
-hook.Add("SetupPlayerVisibility", "HS2_LMS_PVS", function(ply, viewEntity)
-	if not IsValid(ply) then return end
-	if not HS2.IsLMSActive() then return end
-
-	for _, other in ipairs(player.GetAll()) do
-		if IsValid(other) and other:Alive() then
-			local t = other:Team()
-
-			if t == TEAM_HS_KILLER or t == TEAM_HS_SURVIVOR then
-				HS2_ForceEntityPVS(other)
-
-				local pill = HS2.GetPillEnt(other)
-
-				if IsValid(pill) then
-					HS2_ForceEntityPVS(pill)
-				end
-			end
+hook.Add("SetupPlayerVisibility", "HS2_LMS_PVS", function(viewer)
+	if not HS2_WH_RoundActive() or not IsValid(viewer) then return end
+	if HS2.IsLMSActive() then
+		for _, target in ipairs(player.GetAll()) do
+			if target ~= viewer then HS2_WH_AddPlayerVisibility(target) end
 		end
+	else
+		HS2_WH_Collect(viewer, CurTime(), HS2_WH_AddPlayerVisibility)
 	end
 end)
-
 
 --[[ LMS: подсветка по кругу до конца LMS. Период считается от включения пульса:
      киллер видит 5 с и отдыхает 5 с, выживший видит 3 с и отдыхает 7 с при периоде 10 с. ]]
@@ -6280,7 +6251,7 @@ do
 
 			local surv = HS2.LMS_Survivor
 
-			if not IsValid(surv) or not surv:Alive() then return end
+			if not HS2_WH_IsLiveSurvivor(surv) then return end
 
 			local killers = HS2.GetAlivePlayersByTeam(TEAM_HS_KILLER)
 
@@ -6288,21 +6259,8 @@ do
 				local kTime = math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_killer", 5), 1, 30)
 				local sTime = math.Clamp(HS2_CVNum("hs2_lms_wh_pulse_surv", 3), 1, 30)
 
-				net.Start("HS2_LMS_WH")
-				net.WriteEntity(surv)
-				net.WriteFloat(kTime)
-				net.WriteColor(Color(255, 60, 190))
-				net.WriteFloat(interval)
-				net.Send(killers)
-				for _, k in ipairs(killers) do hook.Run("HS2_AI_LMSReveal", k, surv, kTime) end
-
-				net.Start("HS2_LMS_WH")
-				net.WriteEntity(killers[1])
-				net.WriteFloat(sTime)
-				net.WriteColor(Color(255, 60, 60))
-				net.WriteFloat(interval)
-				net.Send(surv)
-				hook.Run("HS2_AI_LMSReveal", surv, killers[1], sTime)
+				HS2_SendLMSWH(killers, surv, kTime, Color(255, 60, 190), interval)
+				HS2_SendLMSWH({surv}, killers[1], sTime, Color(255, 60, 60), interval)
 			end
 		end
 

@@ -527,55 +527,13 @@ else
         end
     end)
     
-    local noseyScan
     net.Receive("nosey_scanmap", function()
-        local ply = LocalPlayer()
-        local pill = net.ReadEntity()
-        if not IsValid(ply) or not IsValid(pill) then return end
-        if ply:Team() ~= TEAM_HS_KILLER or not ply:Alive()
-            or ply:GetObserverMode() ~= OBS_MODE_NONE or GetGlobalInt("HS2_State", 0) ~= 1 then return end
-        if HS2 and isfunction(HS2.GetPillEnt) then
-            local active = HS2.GetPillEnt(ply)
-            if not IsValid(active) or active ~= pill then return end
-        end
-        noseyScan = { owner = ply, pill = pill, endTime = CurTime() + 7 }
+        local ply, pill = LocalPlayer(), net.ReadEntity()
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not IsValid(pill) or HS2.GetPillEnt(ply) ~= pill
+            or pill:GetPillForm() ~= "pill_gentoi_nosey" then return end
         ply:EmitSound("nosey/Echolocation.wav", 75, 100, 1, CHAN_AUTO)
     end)
-
-    hook.Add("PreDrawHalos", "HS2_NoseyWH", function()
-        local scan = noseyScan
-        if not scan then return end
-        local owner, pill = scan.owner, scan.pill
-        if CurTime() >= scan.endTime or not IsValid(owner) or not owner:Alive()
-            or owner:Team() ~= TEAM_HS_KILLER or owner:GetObserverMode() ~= OBS_MODE_NONE
-            or not IsValid(pill) or GetGlobalInt("HS2_State", 0) ~= 1 then
-            noseyScan = nil
-            return
-        end
-        if HS2 and isfunction(HS2.GetPillEnt) then
-            local active = HS2.GetPillEnt(owner)
-            if not IsValid(active) or active ~= pill then
-                noseyScan = nil
-                return
-            end
-        end
-
-        local list = {}
-        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-            if HS2_WH_IsLiveSurvivor(target) and not target:IsBot() then
-                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, owner, false, true)
-            end
-        end
-        HS2_WH_Highlight(list, Color(255, 24, 24), 0.2)
-    end)
-
-    local function ClearNoseyScan(ply)
-        if noseyScan and (not IsValid(ply) or noseyScan.owner == ply) then noseyScan = nil end
-    end
-    hook.Add("PlayerDeath", "HS2_NoseyWHClear", ClearNoseyScan)
-    hook.Add("PlayerSpawn", "HS2_NoseyWHClear", ClearNoseyScan)
-    hook.Add("PlayerChangedTeam", "HS2_NoseyWHClear", ClearNoseyScan)
-    hook.Add("HS2_RoundEnd", "HS2_NoseyWHRoundEnd", function() noseyScan = nil end)
 
     local preservedmats = {
         [0] = Material("icons/noseyscan.png")
@@ -1051,8 +1009,11 @@ pk_pills.register('pill_gentoi_nosey', {
                 }, ent)
             end
         end
-        if event == "echolocation" then
-            ent:SetNWInt('lasttimeusedNOSEYSCAN',CurTime()+7)
+        if SERVER and event == "echolocation" and HS2_WH_RoundActive()
+            and HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) and HS2.GetPillEnt(ply) == ent then
+            local endsAt = CurTime() + 7
+            ent:SetNWFloat("HS2_NoseyWHUntil", endsAt)
+            ent:SetNWInt('lasttimeusedNOSEYSCAN', endsAt)
             ent:SetNWInt('lasttimeusedNOSEYSCANCooldown',CurTime()+21)
             net.Start("nosey_scanmap")
             net.WriteEntity(ent)

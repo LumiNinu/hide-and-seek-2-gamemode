@@ -973,23 +973,6 @@ if CLIENT then
 	WrapExisting()
 	rawAdd("InitPostEntity", "HS2_WrapCalcView", WrapExisting)
 
-	--[[ ПОДСВЕТКА ДЛЯ ВСЕХ: пойманный ловушкой EXE (красным) и кляксой Бенди (чернилами) ]]
-	rawAdd("PreDrawHalos", "HS2_MarkHalos", function()
-		local trap, ink = {}, {}
-		local now = CurTime()
-		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-			if HS2_WH_IsLiveSurvivor(p) and p ~= LocalPlayer() then
-				if p:GetNWBool("EXETrap", false) then
-					HS2_WH_AddPlayer(trap, p, TEAM_HS_SURVIVOR)
-				elseif p:GetNWFloat("HS2_MarkUntil", 0) > now then
-					HS2_WH_AddPlayer(ink, p, TEAM_HS_SURVIVOR)
-				end
-			end
-		end
-		HS2_WH_Highlight(trap, Color(255, 24, 24), 0.16)
-		HS2_WH_Highlight(ink, Color(160, 70, 255), 0.16)
-	end)
-
 	--[[ НИК ПРИ НАВОДКЕ: в нашем стиле; выжившие зелёным; Они в облике — живой ник того,
 	     чью модель носит (тоже зелёным) ]]
 	local GREEN = Color(40, 150, 60)

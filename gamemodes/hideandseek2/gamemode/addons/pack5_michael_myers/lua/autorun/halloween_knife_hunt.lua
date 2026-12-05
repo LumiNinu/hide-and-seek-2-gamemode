@@ -24,6 +24,14 @@ function H.Actor(e)
     return IsValid(e) and (e:IsPlayer() or e:IsNPC() or e:IsNextBot()) and e:Health()>0
         and (not e:IsPlayer() or e:Alive())
 end
+function H.WHViewer(p)
+    return HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(p, TEAM_HS_KILLER) and H.Weapon(p)
+end
+function H.WHTarget(p, v)
+    return v ~= p and HS2_WH_IsRoundPlayer(v) and v:Health() > 0
+        and not v:GetNW2Bool("HK.Shape", false)
+        and not (v:GetNW2Bool("HK.Victim", false) and v:GetNW2Int("HK.Phase", 0) >= 2)
+end
 function H.Tier(value) return math.Clamp(math.floor(((value or 0)+.000001)/100),0,3) end
 -- Focus points follow the victim's actual skeleton, with bounds fallback for custom rigs.
 local focusBones={"ValveBiped.Bip01_Spine2","ValveBiped.Bip01_L_UpperArm","ValveBiped.Bip01_R_Thigh"}
@@ -117,7 +125,7 @@ hook.Add("StartCommand","HalloweenKnife.SenseInput",function(p,cmd)
 end)
 if CLIENT then return end
 
-for _,name in ipairs({"HK.HuntAction","HK.LightSample","HK.HuntMarksV2","HK.SenseSignals","HK.PulsePositions"})do util.AddNetworkString(name)end
+for _,name in ipairs({"HK.HuntAction","HK.LightSample","HK.HuntMarksV2","HK.SenseSignals","HK.PulseTargets"})do util.AddNetworkString(name)end
 local actors=setmetatable({}, {__mode="k"})
 local hunters=setmetatable({}, {__mode="k"})
 local blackouts={}
@@ -250,17 +258,18 @@ function H.UseAbility(p,slot)
         end
         p:SetNW2Float("HK.RealityAt",now)
     elseif def.id=="pulse"then
-        local positions={}
-        p.HKPulseTargets={};p:SetNW2Float("HK.PulseUntil",now+H.Config.pulseDuration)
-        for v in pairs(actors)do if v~=p and H.Actor(v) and not v:GetNW2Bool("HK.Shape",false)
-            then
-            H.Record(p,v).markUntil=now+H.Config.pulseDuration
-            p.HKPulseTargets[#p.HKPulseTargets+1]=v
-            if #positions<1024 then positions[#positions+1]=v:WorldSpaceCenter()end
-            if v:IsPlayer() and H.Feedback then H.Feedback(v,"pulse_victim")end
-        end end
-        net.Start("HK.PulsePositions");net.WriteFloat(now+H.Config.pulseDuration);net.WriteUInt(#positions,11)
-        for _,pos in ipairs(positions)do net.WriteVector(pos)end
+        if not H.WHViewer(p) then return false end
+        local targets = {}
+        for _, v in ipairs(player.GetAll()) do
+            if H.WHTarget(p, v) then
+                targets[#targets + 1] = v
+                H.Record(p, v).markUntil = now + H.Config.pulseDuration
+                if H.Feedback then H.Feedback(v, "pulse_victim") end
+            end
+        end
+        p:SetNW2Float("HK.PulseUntil", now + H.Config.pulseDuration)
+        net.Start("HK.PulseTargets")
+        p.HKPulseTargets = HS2_WH_WriteSnapshot(targets)
         net.Send(p)
         p:SetNW2Float("HK.PulseAt",now)
     elseif def.id=="blackout"then
@@ -291,11 +300,21 @@ net.Receive("HK.HuntAction",function(_,p)
     local action=net.ReadUInt(3)
     if action==0 then sense(p)elseif action<=3 then H.UseAbility(p,action)end
 end)
--- Temporarily transmit actual actors for map-wide silhouettes, never HUD pins.
-hook.Add("SetupPlayerVisibility","HalloweenKnife.PulseVisibility",function(p)
-    if not H.Weapon(p) or p:GetNW2Float("HK.PulseUntil",0)<=CurTime()then p.HKPulseTargets=nil;return end
-    for _,v in ipairs(p.HKPulseTargets or {})do
-        if H.Actor(v) and not v:GetNW2Bool("HK.Shape",false)then AddOriginToPVS(v:WorldSpaceCenter())end
+-- Transmit only the players the viewer may see through walls.
+hook.Add("SetupPlayerVisibility", "HalloweenKnife.HuntVisibility", function(p)
+    if not H.WHViewer(p) then return end
+    local now = CurTime()
+    if p:GetNW2Float("HK.PulseUntil", 0) > now then
+        for _, v in ipairs(player.GetAll()) do
+            if H.WHTarget(p, v) and HS2_WH_SnapshotMatches(p.HKPulseTargets, v) then HS2_WH_AddPlayerVisibility(v) end
+        end
+    elseif not p:GetNW2Bool("HK.Shape", false) then
+        local selected = p:GetNW2Entity("HK.StalkTarget")
+        for v, r in pairs(p.HKHuntTargets or {}) do
+            if v ~= selected and H.WHTarget(p, v) and r.markUntil > now and H.Tier(r.value) > 0 then
+                HS2_WH_AddPlayerVisibility(v)
+            end
+        end
     end
 end)
 local nextUpdate=0
@@ -415,7 +434,13 @@ timer.Create("HalloweenKnife.HuntUpdate",.2,0,function()
                 end
             end
             net.Start("HK.HuntMarksV2");net.WriteUInt(#marks,7)
-            for _,r in ipairs(marks)do net.WriteEntity(r.v);net.WriteUInt(r.tier,2);net.WriteFloat(r.untilTime);net.WriteFloat(r.progress)end
+            for _, r in ipairs(marks) do
+                net.WriteEntity(r.v)
+                net.WriteUInt(r.tier, 2)
+                net.WriteFloat(r.untilTime)
+                net.WriteFloat(r.progress)
+                net.WriteUInt(r.v:GetNWInt("HS2_WHLife", 0), 16)
+            end
             net.Send(p)
         elseif hunters[p]then
             hunters[p]=nil;p:SetNW2Bool("HK.Sense",false);p.HKHuntTargets=nil
@@ -461,5 +486,25 @@ local function reset(p)
     for hunter in pairs(hunters)do if hunter.HKHuntTargets then hunter.HKHuntTargets[p]=nil end end
 end
 hook.Add("PlayerSpawn","HalloweenKnife.HuntReset",reset)
+
+local function ClearHuntWH(p)
+    if not IsValid(p) then return end
+    p.HKPulseTargets = nil
+    p:SetNW2Float("HK.PulseUntil", 0)
+    if p.HKHuntTargets then
+        for _, record in pairs(p.HKHuntTargets) do record.markUntil = 0 end
+    end
+    for hunter in pairs(hunters) do
+        if hunter.HKHuntTargets then hunter.HKHuntTargets[p] = nil end
+    end
+end
+hook.Add("PlayerSpawn", "HalloweenKnife.ClearHuntWH", ClearHuntWH)
+hook.Add("PlayerDeath", "HalloweenKnife.ClearHuntWH", ClearHuntWH)
+hook.Add("PlayerDisconnected", "HalloweenKnife.ClearHuntWH", ClearHuntWH)
+hook.Add("OnPlayerChangedTeam", "HalloweenKnife.ClearHuntWH", ClearHuntWH)
+hook.Add("PlayerChangedTeam", "HalloweenKnife.ClearHuntWH", ClearHuntWH)
+hook.Add("HS2_RoundEnd", "HalloweenKnife.ClearHuntWH", function()
+    for _, p in ipairs(player.GetAll()) do ClearHuntWH(p) end
+end)
 hook.Add("HalloweenKnifeStopped","HalloweenKnife.SenseStop",function(p)p:SetNW2Bool("HK.Sense",false)end)
 hook.Add("PostCleanupMap","HalloweenKnife.BlackoutCleanup",function()blackouts={};lights=setmetatable({}, {__mode="k"})end)

@@ -13,7 +13,6 @@ function decide(p,s,now)
     if s.badEdges then for edge,t in pairs(s.badEdges) do if t<=now then s.badEdges[edge]=nil end end end
     if s.badDoors then for ent,t in pairs(s.badDoors) do if t<=now or not IsValid(ent) then s.badDoors[ent]=nil end end end
     s.hop=nil
-    updateScan(p,now)
     local enemy,reason=findEnemy(p,killer and TEAM_HS_SURVIVOR or TEAM_HS_KILLER,killer and 2600 or 1300,s.enemy)
     s.perception=reason
     local previous=s.enemy

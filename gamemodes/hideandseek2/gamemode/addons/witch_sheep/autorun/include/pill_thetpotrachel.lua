@@ -1,8 +1,3 @@
-local function HS2_LocalOptimizedHalo(...)
-    if HS2_OptimizedHalo then return HS2_OptimizedHalo(...) end
-    return halo.Add(...)
-end
-
 
 hook.Add("OnEntityCreated", "rachelt_initialize_gem_2", function(ent)
     timer.Simple(0.01, function()
@@ -710,70 +705,6 @@ else
             end
         end
     end)
-
-
-    hook.Add("SetupPlayerVisibility", "WitchSheep_VisibilityHandler", function()
-        local ply = LocalPlayer()
-
-        local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if ( pillentity:GetNWInt('Rwallhaks', 0) >= CurTime() ) then
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            AddOriginToPVS(ent:GetPos())
-                        end
-                    end
-                end
-            end
-        end
-    end)
-
-    hook.Add( "PreDrawHalos", "pumpkinwabbitseason_v2", function()
-        local ply = LocalPlayer()
-
-        local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if ( pillentity:GetNWInt('Rwallhaks', 0) >= CurTime() ) then
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            table.insert(entities, ent)
-                            
-                        end
-                    end
-                end
-
-                local alpha = 0
-                local endTime = pillentity:GetNWInt('Rwallhaks', 0) 
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        alpha = Lerp((CurTime() - startTime) / fadeDuration, 0, 155)
-                    elseif CurTime() > endTime - fadeDuration then
-                        alpha = Lerp((endTime - CurTime()) / fadeDuration, 0, 155)
-                    else
-                        alpha = 155
-                    end
-                end
-
-                HS2_LocalOptimizedHalo(entities, Color(alpha,0,alpha), 5, 5, 50, true, true)
-            end
-        end
-    end )
 
 
     net.Receive('rachel_jumpscare_gen', function()

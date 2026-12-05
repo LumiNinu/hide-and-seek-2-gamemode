@@ -574,23 +574,6 @@ if CLIENT then
         end
     end)
 
-    -- ===== ПОДСВЕТКА ИГРОКОВ =====
-    hook.Add("PreDrawHalos", "AkaManto_SilentPlayerHighlight", function()
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:GetNWBool("AkaManto_SilentMode", false) then return end
-        local myPos, maxDist = ply:GetPos(), 500
-        local playersToHighlight = {}
-        for _, target in ipairs(player.GetAll()) do
-            if target ~= ply and target:Alive() and target:Team() ~= TEAM_SPECTATOR then
-                local dist = myPos:Distance(target:GetPos())
-                if dist <= maxDist then
-                    table.insert(playersToHighlight, { ent = target, color = Color(255, math.Clamp(255 - (dist / maxDist) * 205, 50, 255), math.Clamp(255 - (dist / maxDist) * 205, 50, 255), 255) })
-                end
-            end
-        end
-        for _, data in ipairs(playersToHighlight) do if HS2_AuraHalo then HS2_AuraHalo({data.ent}, data.color, 2, 2, 2, true, true) else halo.Add({data.ent}, data.color, 2, 2, 2, true, true) end end
-    end)
-
     -- ===== КАМЕРА (УНИВЕРСАЛЬНАЯ, ПО ОБРАЗЦУ TNAF) =====
     hook.Remove("CalcView", "aka_manto_calcview")
     hook.Remove("CalcView", "AkaManto_MainCam")

@@ -225,24 +225,6 @@ if SERVER then
 else
 
 
-    hook.Add("PreDrawHalos", "Locust_velocityxray", function()
-        local hooks = hook.GetTable().PreDrawHalos or {}
-        if hooks.tewg_pill_xray then return end
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
-        local pillentity = ply.pk_pill_ent
-        if not IsValid(pillentity) or not istable(pillentity.formTable)
-            or pillentity.formTable._locust_pill_ds ~= "IT'S THE AMAZING LOCUST" then return end
-
-        local entities, now = {}, CurTime()
-        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-            if HS2_WH_IsLiveSurvivor(target) and target:GetNWInt("OutlineEntity_locust_gen", 0) > now then
-                HS2_WH_AddPlayer(entities, target, TEAM_HS_SURVIVOR, ply)
-            end
-        end
-        HS2_WH_Highlight(entities, Color(255, 255, 255), 0.16)
-    end)
-
     local preservedmats = {
         [0] = Material("icons/locust_tv_icon.png"),
         [1] = Material("effects/tvscreen_noise002a"),
