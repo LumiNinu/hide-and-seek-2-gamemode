@@ -39,6 +39,12 @@ function HS2_PillVictimOK(v, killer)
 	return v:Team() == TEAM_HS_SURVIVOR
 end
 
+-- Category-only predicate for WH; AFK/protection does not make a living survivor invisible.
+function HS2_WH_IsLiveSurvivor(v)
+	return IsValid(v) and v:IsPlayer() and v:Alive()
+		and v:Team() == TEAM_HS_SURVIVOR and v:GetObserverMode() == OBS_MODE_NONE
+end
+
 -- Цели атак пиллов: пропускаем всех, кроме живых выживших. Мёртвые наблюдатели в OBS_MODE_CHASE
 -- стоят прямо в убийце/жертве, а циклы паков делают break на первом найденном игроке, поэтому
 -- в конце LMS (много наблюдателей) Ao Oni/EYX и др. «хватали» наблюдателя и не убивали. NPC/некстботов
@@ -50,23 +56,21 @@ function HS2_PillSkipTarget(v, killer)
 end
 
 if CLIENT then
-	-- подсветка жертв в «тишине» Aka Manto: без наблюдателей
+	-- Aka Manto keeps its 500-unit ability range but uses the common WH renderer.
 	local function FixHalo()
 		local hk = hook.GetTable().PreDrawHalos
 		if not hk or not hk.AkaManto_SilentPlayerHighlight then return end
 		hook.Add("PreDrawHalos", "AkaManto_SilentPlayerHighlight", function()
 			local ply = LocalPlayer()
 			if not IsValid(ply) or not ply:GetNWBool("AkaManto_SilentMode", false) then return end
-			local myPos, maxDist = ply:GetPos(), 500
-			for _, target in ipairs(player.GetAll()) do
-				if target ~= ply and target:Alive() and target:GetObserverMode() == OBS_MODE_NONE and target:Team() == TEAM_HS_SURVIVOR then
-					local dist = myPos:Distance(target:GetPos())
-					if dist <= maxDist then
-						local c = math.Clamp(255 - (dist / maxDist) * 205, 50, 255)
-						if HS2_AuraHalo then HS2_AuraHalo({ target }, Color(255, c, c, 255), 4, 4, 4, true, true) else HS2_LocalOptimizedHalo({ target }, Color(255, c, c, 255), 4, 4, 4, true, true) end
-					end
+			local list, myPos, maxDist = {}, ply:GetPos(), 500
+			for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+				if HS2_WH_IsLiveSurvivor(target) and target ~= ply
+					and target:GetPos():DistToSqr(myPos) <= maxDist * maxDist then
+					HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, ply)
 				end
 			end
+			HS2_WH_Highlight(list, Color(255, 60, 60), 0.16)
 		end)
 	end
 	hook.Add("InitPostEntity", "HS2_PillFixHalo", function() timer.Simple(2, FixHalo) end)
@@ -373,17 +377,49 @@ do
 	end
 end
 
---[[ 5) WH Sonic.EXE: каждые hs2_exe_wh_interval сек живые выжившие в радиусе hs2_exe_wh_radius
-     подсвечиваются ему на hs2_exe_wh_time сек (19 / 8000 / 3 — баланс Kamen из пака). В паке это делал exe_initialize только на клиенте, со сдвинутыми
-     аргументами (formTable:exe_initialize) и общими именами таймеров — не работало.
-     Рисует cl_init.lua (HS2_AuraHalos) тем же контуром, что и остальные ауры режима. ]]
+-- Timed WH markers are presentation state only. Clear them on lifecycle transitions so
+-- respawned players and role changes cannot inherit an old reveal.
+local function HS2_ClearPlayerWHState(ply)
+	if not IsValid(ply) then return end
+	ply.HS2_ExeWHNext = nil
+	ply:SetNWFloat("HS2_WH_EXE", 0)
+	ply:SetNWFloat("HS2_WH_ONI", 0)
+	ply:SetNWFloat("HS2_WH_BON", 0)
+	ply:SetNWFloat("HS2_MarkUntil", 0)
+	ply:SetNWFloat("HS2_NGExposedUntil", 0)
+	ply:SetNWFloat("HS2_TrapRevealUntil", 0)
+	ply:SetNWFloat("HS2_TrapRevealLen", 0)
+	ply:SetNWFloat("HS2_TrapAuraUntil", 0)
+	ply:SetNWInt("OutlineEntity_locust_gen", 0)
+	ply:SetNW2Float("outline_witheredbon_gentoi_distance", 0)
+	ply:SetNW2Float("outline_witheredbon_gentoi", 0)
+	ply:SetNWFloat("_rpp_hallucinationhighlight", 0)
+	ply:SetNWBool("EXETrap", false)
+	ply:SetNWBool("EYXjumpscare", false)
+	ply:SetNWBool("vitaHL", false)
+	ply:SetNWBool("bonHL", false)
+	ply:SetNWBool("PRwallhaksmod", false)
+	ply:SetNWBool("PRwallhaks", false)
+end
+
+hook.Add("PlayerDeath", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
+hook.Add("PlayerSpawn", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
+hook.Add("PlayerDisconnected", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
+hook.Add("OnPlayerChangedTeam", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
+hook.Add("HS2_RoundEnd", "HS2_ClearRoundWHState", function()
+	for _, ply in ipairs(player.GetAll()) do HS2_ClearPlayerWHState(ply) end
+end)
+
+--[[ 5) WH Sonic.EXE: global pulse to all living survivors every hs2_exe_wh_interval seconds.
+     The old expanding/radius scan made survivors wait until they entered its area.
+     Interval and reveal duration stay unchanged; only target selection becomes immediate. ]]
 timer.Create("HS2_ExeWH", 0.5, 0, function()
 	if GetGlobalInt("HS2_State", 0) ~= 1 or not (pk_pills and isfunction(pk_pills.getMappedEnt)) then return end
 
 	local now = CurTime()
 	local interval = math.max(3, GetConVar("hs2_exe_wh_interval"):GetFloat())
 	local dur = math.max(0.5, GetConVar("hs2_exe_wh_time"):GetFloat())
-	local radius = GetConVar("hs2_exe_wh_radius"):GetFloat()
+	-- hs2_exe_wh_radius remains as a legacy convar for saved configurations; it is not used.
 
 	for _, ply in ipairs(player.GetAll()) do
 		local pill = ply:Alive() and pk_pills.getMappedEnt(ply) or nil
@@ -397,12 +433,8 @@ timer.Create("HS2_ExeWH", 0.5, 0, function()
 
 				if isfunction(pill.PillSound) then pcall(pill.PillSound, pill, "detect") end
 
-				local from = pill:GetPos()
-
-				for _, v in ipairs(player.GetAll()) do
-					if HS2_PillVictimOK(v, ply) and v:GetPos():DistToSqr(from) <= radius * radius then
-						v:SetNWFloat("HS2_WH_EXE", now + dur)
-					end
+				for _, v in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+					if HS2_WH_IsLiveSurvivor(v) then v:SetNWFloat("HS2_WH_EXE", now + dur) end
 				end
 			end
 		else

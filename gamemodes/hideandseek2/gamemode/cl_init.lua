@@ -260,6 +260,7 @@ net.Receive("HS2_LMS_WH", function()
 	HS2_LMS_WHReadyAt = CurTime() + period
 	HS2_WH = {
 		ent = target,
+		team = target:Team(),
 		startTime = CurTime(),
 		endTime = CurTime() + duration,
 		period = period,
@@ -341,16 +342,28 @@ local function HS2_AuraTargets(ent, out)
 
 	if ent:IsPlayer() then
 		local pill = HS2.GetPillEnt(ent)
-
 		if IsValid(pill) then
 			local puppet = isfunction(pill.GetPuppet) and pill:GetPuppet() or nil
-
 			out[#out + 1] = IsValid(puppet) and puppet or pill
 			return
 		end
 	end
-
 	out[#out + 1] = ent
+end
+
+-- Shared player target validation and pill-to-puppet mapping for every WH source.
+function HS2_WH_AddPlayer(out, ply, teamFilter, exclude, includeSelf, excludeBots)
+	if not istable(out) or not IsValid(ply) or not ply:IsPlayer() then return false end
+	if ply == exclude then return false end
+	local me = LocalPlayer()
+	if not includeSelf and IsValid(me) and ply == me then return false end
+	if excludeBots and ply:IsBot() then return false end
+	if not ply:Alive() or ply:GetObserverMode() ~= OBS_MODE_NONE then return false end
+	local teamID = ply:Team()
+	if teamFilter ~= nil and teamID ~= teamFilter then return false end
+	if teamID ~= TEAM_HS_KILLER and teamID ~= TEAM_HS_SURVIVOR then return false end
+	HS2_AuraTargets(ply, out)
+	return true
 end
 
 -- наблюдатель: мёртв или смотрит через Spectate (в hs2 такой игрок формально жив)
@@ -496,107 +509,100 @@ function HS2_AuraHalo(list, col, bx, by, passes, additive, ignoreZ, alpha)
 	end
 end
 
+function HS2_WH_Highlight(list, col, fillStrength, alpha, throughWalls)
+	if not istable(list) or #list == 0 then return end
+	local me = LocalPlayer()
+	local targets, seen = {}, {}
+	for _, ent in ipairs(list) do
+		if IsValid(ent) and ent ~= me and not seen[ent] then
+			if ent:IsPlayer() then
+				local teamID = ent:Team()
+				if not ent:Alive() or ent:GetObserverMode() ~= OBS_MODE_NONE
+					or (teamID ~= TEAM_HS_KILLER and teamID ~= TEAM_HS_SURVIVOR) then continue end
+			end
+			seen[ent] = true
+			targets[#targets + 1] = ent
+		end
+	end
+	if #targets == 0 then return end
+	local through = throughWalls ~= false
+	if through then HS2_AuraFill(targets, col, fillStrength or 0.16) end
+	HS2_AuraHalo(targets, col, 4, 4, 4, true, through, alpha)
+end
+
 hook.Add("PreDrawHalos", "HS2_AuraHalos", function()
 	local me = LocalPlayer()
 	if not IsValid(me) then return end
-	local exposed, now = {}, CurTime()
-	if me:Team() == TEAM_HS_SURVIVOR or me:Team() == TEAM_HS_KILLER and me:GetNWFloat("HS2_NGExposedUntil", 0) > now then
+	local now = CurTime()
+
+	local exposed = {}
+	if me:Team() == TEAM_HS_SURVIVOR or (me:Team() == TEAM_HS_KILLER and me:GetNWFloat("HS2_NGExposedUntil", 0) > now) then
 		for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
 			if (me:Team() == TEAM_HS_SURVIVOR or killer == me) and killer:GetNWFloat("HS2_NGExposedUntil", 0) > now then
-				HS2_AuraTargets(killer, exposed)
+				HS2_WH_AddPlayer(exposed, killer, TEAM_HS_KILLER, nil, killer == me)
 			end
 		end
 	end
+	HS2_WH_Highlight(exposed, Color(255, 255, 255), 0.16)
 
-	if #exposed > 0 then HS2_AuraHalo(exposed, Color(255, 255, 255), 6, 6, 4, true, true) end
-
-	-- WH из LMS (цель из пакета HS2_LMS_WH)
+	-- LMS pulse: validate target lifetime and role before drawing.
 	if HS2_WH then
 		local e = HS2_WH.ent
-
-		if not HS2_WH.endTime or CurTime() >= HS2_WH.endTime or not IsValid(e) then
+		if not HS2_WH.endTime or now >= HS2_WH.endTime or not IsValid(e) or not e:IsPlayer()
+			or not e:Alive() or e:GetObserverMode() ~= OBS_MODE_NONE
+			or (HS2_WH.team and e:Team() ~= HS2_WH.team) then
 			HS2_WH = nil
 		elseif e ~= me then
 			local list = {}
-			HS2_AuraTargets(e, list)
-			HS2_AuraFill(list, HS2_WH.color or HS2_AURA_RED, 0.2)
-			HS2_AuraHalo(list, HS2_WH.color or HS2_AURA_RED, 4, 4, 4, true, true)
+			HS2_WH_AddPlayer(list, e, HS2_WH.team)
+			HS2_WH_Highlight(list, HS2_WH.color or HS2_AURA_RED, 0.2)
 		end
 	end
 
-	-- WH пиллов: Sonic.EXE — раз в hs2_exe_wh_interval сек (сервер ставит HS2_WH_EXE) и его
-	-- «Thorny Grave» (EXETrap); Pumpkin Rabbit — по ПКМ (PRwallhaksmod у целей / PRwallhaks у себя);
-	-- Ao Oni — «зрение» по ПКМ (сервер ставит HS2_WH_ONI на 4.5 с)
+	-- Killer pill WH: server markers are direct target lists, not expanding scan areas.
 	local pill = HS2.GetPillEnt(me)
 	local ft = IsValid(pill) and pill.formTable or nil
-
-	if ft and (ft.exe_initialize or ft.pr_initialize or ft.HandleAnimEvent_g_aooni or ft._bon_pill_ds or ft._bon_pill_ds_withered or me:GetNWBool("PRwallhaks", false)) then
-		local list, now = {}, CurTime()
-		local prAll = me:GetNWBool("PRwallhaks", false)
-
-		for _, p in ipairs(player.GetAll()) do
-			if p ~= me and p:Team() == TEAM_HS_SURVIVOR and not HS2_IsSpectatorCl(p) then
-				local lit = prAll
-					or (ft.exe_initialize and (p:GetNWFloat("HS2_WH_EXE", 0) > now or p:GetNWBool("EXETrap", false)))
-					or (ft.pr_initialize and p:GetNWBool("PRwallhaksmod", false))
-					or (ft.HandleAnimEvent_g_aooni and p:GetNWFloat("HS2_WH_ONI", 0) > now)
-					or (ft._bon_pill_ds and p:GetNWFloat("HS2_WH_BON", 0) > now)
-					or (ft._bon_pill_ds_withered and p:GetNWFloat("HS2_WH_BON", 0) > now)
-
-				if lit then HS2_AuraTargets(p, list) end
-			end
+	if ft and (ft.exe_initialize or ft.pr_initialize or ft.HandleAnimEvent_g_aooni or ft._bon_pill_ds
+		or ft._bon_pill_ds_withered or me:GetNWBool("PRwallhaks", false)) then
+		local list, prAll = {}, me:GetNWBool("PRwallhaks", false)
+		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+			local lit = prAll
+				or (ft.exe_initialize and (p:GetNWFloat("HS2_WH_EXE", 0) > now or p:GetNWBool("EXETrap", false)))
+				or (ft.pr_initialize and p:GetNWBool("PRwallhaksmod", false))
+				or (ft.HandleAnimEvent_g_aooni and p:GetNWFloat("HS2_WH_ONI", 0) > now)
+				or (ft._bon_pill_ds and p:GetNWFloat("HS2_WH_BON", 0) > now)
+				or (ft._bon_pill_ds_withered and p:GetNWFloat("HS2_WH_BON", 0) > now)
+			if lit then HS2_WH_AddPlayer(list, p, TEAM_HS_SURVIVOR) end
 		end
-
-		if #list > 0 then
-			HS2_AuraFill(list, HS2_AURA_RED, 0.16)
-			HS2_AuraHalo(list, HS2_AURA_RED, 4, 4, 4, true, true)
-		end
+		HS2_WH_Highlight(list, HS2_AURA_RED, 0.16)
 	end
 
-	-- наблюдатели во время LMS видят всех живых тем же контуром
+	-- LMS spectators see all living round players with the same team colours.
 	if GetGlobalBool("HS2_LMS", false) and HS2_IsSpectatorCl(me) then
 		local reds, greens = {}, {}
-
 		for _, p in ipairs(player.GetAll()) do
-			if IsValid(p) and p ~= me and not HS2_IsSpectatorCl(p) then
-				HS2_AuraTargets(p, p:Team() == TEAM_HS_KILLER and reds or greens)
-			end
+			if p:Team() == TEAM_HS_KILLER then HS2_WH_AddPlayer(reds, p, TEAM_HS_KILLER)
+			elseif p:Team() == TEAM_HS_SURVIVOR then HS2_WH_AddPlayer(greens, p, TEAM_HS_SURVIVOR) end
 		end
-
-		if #reds > 0 then
-			HS2_AuraFill(reds, HS2_AURA_RED, 0.22)
-			HS2_AuraHalo(reds, HS2_AURA_RED, 4, 4, 4, true, true)
-		end
-		if #greens > 0 then
-			HS2_AuraFill(greens, HS2_AURA_GREEN, 0.3)
-			HS2_AuraHalo(greens, HS2_AURA_GREEN, 4, 4, 4, true, true)
-		end
+		HS2_WH_Highlight(reds, HS2_AURA_RED, 0.22)
+		HS2_WH_Highlight(greens, HS2_AURA_GREEN, 0.3)
 		return
 	end
 
-	-- Double Trouble на LMS: оба киллера и последний выживший всё время видят друг друга
+	-- Double Trouble LMS: all living killers and survivors see the other round players.
 	if GetGlobalBool("HS2_LMS", false) and not HS2_IsSpectatorCl(me) and me:Alive() then
 		local reds, greens, nk = {}, {}, 0
-		for _, p in ipairs(player.GetAll()) do
-			if p:Alive() and p:Team() == TEAM_HS_KILLER then nk = nk + 1 end
-		end
+		for _, k in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do if k:Alive() then nk = nk + 1 end end
 		if nk >= 2 then
 			local skip = HS2_WH and HS2_WH.ent
 			for _, p in ipairs(player.GetAll()) do
-				if p ~= me and p ~= skip and p:Alive() and not HS2_IsSpectatorCl(p) then
-					local t = p:Team()
-					if t == TEAM_HS_KILLER then HS2_AuraTargets(p, reds)
-					elseif t == TEAM_HS_SURVIVOR then HS2_AuraTargets(p, greens) end
+				if p ~= skip then
+					if p:Team() == TEAM_HS_KILLER then HS2_WH_AddPlayer(reds, p, TEAM_HS_KILLER)
+					elseif p:Team() == TEAM_HS_SURVIVOR then HS2_WH_AddPlayer(greens, p, TEAM_HS_SURVIVOR) end
 				end
 			end
-			if #reds > 0 then
-				HS2_AuraFill(reds, HS2_AURA_RED, 0.22)
-				HS2_AuraHalo(reds, HS2_AURA_RED, 4, 4, 4, true, true)
-			end
-			if #greens > 0 then
-				HS2_AuraFill(greens, HS2_AURA_GREEN, 0.3)
-				HS2_AuraHalo(greens, HS2_AURA_GREEN, 4, 4, 4, true, true)
-			end
+			HS2_WH_Highlight(reds, HS2_AURA_RED, 0.22)
+			HS2_WH_Highlight(greens, HS2_AURA_GREEN, 0.3)
 		end
 	end
 end)

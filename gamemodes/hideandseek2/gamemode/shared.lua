@@ -367,7 +367,7 @@ do
 	CreateConVar("hs2_task_spawn_dist", G.hs2_task_spawn_dist, flags, "Tasks: min distance (units) from survivor/killer spawns (0 = off)", 0, 5000)
 	CreateConVar("hs2_exe_wh_interval", G.hs2_exe_wh_interval, flags, "Sonic.EXE highlights living survivors every N seconds")
 	CreateConVar("hs2_exe_wh_time", G.hs2_exe_wh_time, flags, "Sonic.EXE highlight duration (seconds)")
-	CreateConVar("hs2_exe_wh_radius", G.hs2_exe_wh_radius, flags, "Sonic.EXE highlight radius (units)")
+	CreateConVar("hs2_exe_wh_radius", G.hs2_exe_wh_radius, flags, "Legacy Sonic.EXE radius (retained for saved configs; global WH no longer uses a radius)")
 	CreateConVar("hs2_lms_intro_dim", G.hs2_lms_intro_dim, flags, "Screen darkening under the LMS start plate (0-1)")
 	CreateConVar("hs2_lms_intro_dim_time", G.hs2_lms_intro_dim_time, flags, "Seconds the LMS start darkening lasts")
 	CreateConVar("hs2_lms_intro_time", "3.2", flags, "LMS start plate duration, s", 1.2, 8)

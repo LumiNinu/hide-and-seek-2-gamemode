@@ -975,31 +975,22 @@ if CLIENT then
 
 	--[[ ПОДСВЕТКА ДЛЯ ВСЕХ: пойманный ловушкой EXE (красным) и кляксой Бенди (чернилами) ]]
 	rawAdd("PreDrawHalos", "HS2_MarkHalos", function()
-		local trap, ink, revealed = {}, {}, {}
+		local trap, ink = {}, {}
 		local now = CurTime()
-		for _, p in ipairs(player.GetAll()) do
-			if p ~= LocalPlayer() and p:Alive() and p:GetObserverMode() == OBS_MODE_NONE then
-				if p:GetNWBool("EXETrap") then trap[#trap + 1] = p
-				elseif p:GetNWFloat("HS2_MarkUntil", 0) > now then ink[#ink + 1] = p end
-				if p:Team() == TEAM_HS_KILLER and p:GetNWFloat("HS2_NGExposedUntil", 0) > now then
-					revealed[#revealed + 1] = p
-					local pill = HS2_PillOf(p)
-					if IsValid(pill) then
-						revealed[#revealed + 1] = pill
-						if pill.GetPuppet then
-							local puppet = pill:GetPuppet()
-							if IsValid(puppet) and puppet ~= pill then revealed[#revealed + 1] = puppet end
-						end
-					end
+		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+			if HS2_WH_IsLiveSurvivor(p) and p ~= LocalPlayer() then
+				if p:GetNWBool("EXETrap", false) then
+					HS2_WH_AddPlayer(trap, p, TEAM_HS_SURVIVOR)
+				elseif p:GetNWFloat("HS2_MarkUntil", 0) > now then
+					HS2_WH_AddPlayer(ink, p, TEAM_HS_SURVIVOR)
 				end
 			end
 		end
-		if #trap > 0 then if HS2_AuraHalo then HS2_AuraHalo(trap, Color(255, 24, 24), 4, 4, 4, true, true) else HS2_LocalOptimizedHalo(trap, Color(255, 24, 24), 4, 4, 4, true, true) end end
-		if #ink > 0 then if HS2_AuraHalo then HS2_AuraHalo(ink, Color(160, 70, 255), 4, 4, 4, true, true) else HS2_LocalOptimizedHalo(ink, Color(160, 70, 255), 4, 4, 4, true, true) end end
-		if #revealed > 0 then if HS2_AuraHalo then HS2_AuraHalo(revealed, Color(255, 65, 45), 5, 5, 2, true, true) else halo.Add(revealed, Color(255, 65, 45), 5, 5, 2, true, true) end end
+		HS2_WH_Highlight(trap, Color(255, 24, 24), 0.16)
+		HS2_WH_Highlight(ink, Color(160, 70, 255), 0.16)
 	end)
 
-	--[[ НИК ПРИ НАВОДКЕ: в нашем стиле; выжившие зелёным; Они в облике — живой ник того,
+	--[[ НИК ПРИ НАВОДКЕ	--[[ НИК ПРИ НАВОДКЕ: в нашем стиле; выжившие зелёным; Они в облике — живой ник того,
 	     чью модель носит (тоже зелёным) ]]
 	local GREEN = Color(40, 150, 60)
 	local RED = Color(176, 40, 58)
