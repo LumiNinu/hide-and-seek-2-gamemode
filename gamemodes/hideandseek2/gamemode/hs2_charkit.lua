@@ -992,7 +992,7 @@ hook.Add("HUDPaintBackground", "HS2_KitShotFP", function()
 			SHOT.gun = ClientsideModel(modelPath, RENDERGROUP_OPAQUE)
 		end
 		if not IsValid(SHOT.gun) then return end
-		SHOT.gun:SetModelScale(1.5, 0) -- крупнее и заметнее, чем дефолтный пистолет
+		SHOT.gun:SetModelScale(1.15, 0) -- keep the weapon proportionate in the custom viewmodel pass
 		SHOT.gun:SetNoDraw(true)
 		SHOT.model = modelPath
 		SHOT.kind = kind
@@ -1019,8 +1019,10 @@ hook.Add("HUDPaintBackground", "HS2_KitShotFP", function()
 	kick = kick * kick
 	local fwd, rt, up = ang:Forward(), ang:Right(), ang:Up()
 	local drop = (1 - SHOT.w) * 12
-	local bob = math.sin(t * 2.2) * 0.25
-	local pos = eye + fwd * (20 - kick * 4) + rt * 7.5 - up * (7 + drop - bob - kick * 1.5)
+	local moving = math.Clamp(me:GetVelocity():Length2D() / math.max(1, me:GetWalkSpeed()), 0, 1.5)
+	SHOT.move = Lerp(math.min(1, FrameTime() * 10), SHOT.move or 0, moving)
+	local bob = math.sin(t * 5.5) * 0.25 * SHOT.move
+	local pos = eye + fwd * (19 - kick * 4) + rt * 6.8 - up * (6.5 + drop - bob - kick * 1.5)
 	local ga = Angle(ang.p - kick * 14, ang.y + 4, ang.r)
 	local g = SHOT.gun
 	g:FrameAdvance(FrameTime())
@@ -1032,6 +1034,8 @@ hook.Add("HUDPaintBackground", "HS2_KitShotFP", function()
 		g:SetRenderOrigin(pos)
 		g:SetRenderAngles(ga)
 		g:SetupBones()
+		-- Luck/Night-Guard suppress the normal VM pass; run the same VManip gesture here.
+		if VManip and isfunction(VManip.DrawHS2Gesture) then VManip:DrawHS2Gesture(g, me, me:GetActiveWeapon()) end
 		g:DrawModel()
 		render.SetColorModulation(1, 1, 1)
 		render.SuppressEngineLighting(false)

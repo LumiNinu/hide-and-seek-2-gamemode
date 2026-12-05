@@ -741,12 +741,11 @@ if SERVER then
 	util.AddNetworkString("HS2_OniPick")
 
 	function HS2_OniOpenPicker(ply, ent)
-		local list, seen = {}, {}
+		local list = {}
 		for _, v in ipairs(player.GetAll()) do
 			if v ~= ply and HS2_PillVictimOK and HS2_PillVictimOK(v, ply) then
 				local m = string.lower(v:GetModel() or "")
-				if m ~= "" and not seen[m] then
-					seen[m] = true
+				if m ~= "" and #list < 127 then
 					list[#list + 1] = v
 				end
 			end
@@ -754,6 +753,7 @@ if SERVER then
 		if #list == 0 then return false end
 		ply.HS2_OniPickOpen = CurTime()
 		ply.HS2_OniPickList = list
+		ply.HS2_OniPickPill = ent
 		net.Start("HS2_OniPick")
 		net.WriteUInt(#list, 7)
 		for _, v in ipairs(list) do
@@ -769,10 +769,11 @@ if SERVER then
 		if not IsValid(ply) or not ply.HS2_OniPickOpen or CurTime() - ply.HS2_OniPickOpen > 30 then return end
 		local allowed = false
 		for _, v in ipairs(ply.HS2_OniPickList or {}) do if v == target then allowed = true break end end
-		ply.HS2_OniPickOpen, ply.HS2_OniPickList = nil, nil
+		local chosenPill = ply.HS2_OniPickPill
+		ply.HS2_OniPickOpen, ply.HS2_OniPickList, ply.HS2_OniPickPill = nil, nil, nil
 		if not allowed or not (HS2_PillVictimOK and HS2_PillVictimOK(target, ply)) then return end
 		local ent = HS2_PillOf(ply)
-		if not IsValid(ent) or ent:GetPillForm() ~= "pill_onimod" or ent:GetNWBool("OniShapeshifted") then return end
+		if not IsValid(ent) or ent ~= chosenPill or ent:GetPillForm() ~= "pill_onimod" or ent:GetNWBool("OniShapeshifted") then return end
 		if ply.OnHold == true or (ent:GetNWInt("ShapeshiftCooldown", 0) + 15 > CurTime()) then return end
 		if isfunction(Shapeshift) then Shapeshift(ply, ent, true, target) end
 	end)
@@ -1179,7 +1180,7 @@ if CLIENT then
 		local cols = math.min(n, 5)
 		local rows = math.ceil(n / 5)
 		local w = math.max(360, cols * (cell + pad) + pad + 40)
-		local h = 96 + rows * (cell + 30 + pad) + 20
+		local h = math.min(96 + rows * (cell + 30 + pad) + 20, math.max(200, ScrH() - 80))
 
 		local frame = vgui.Create("DFrame")
 		HS2_OniPickFrame = frame
@@ -1201,11 +1202,14 @@ if CLIENT then
 		title:SetPos(32, 20)
 		title:SizeToContents()
 
-		local x0 = (w - (cols * (cell + pad) - pad)) / 2
+		local scroll = vgui.Create("DScrollPanel", frame)
+		scroll:SetPos(10, 64)
+		scroll:SetSize(w - 20, h - 74)
+		local x0 = math.max(4, (w - 40 - (cols * (cell + pad) - pad)) / 2)
 		for i, e in ipairs(list) do
 			local col, row = (i - 1) % 5, math.floor((i - 1) / 5)
-			local bx, by = x0 + col * (cell + pad), 74 + row * (cell + 30 + pad)
-			local btn = vgui.Create("DButton", frame)
+			local bx, by = x0 + col * (cell + pad), row * (cell + 30 + pad)
+			local btn = scroll:Add("DButton")
 			btn:SetPos(bx, by)
 			btn:SetSize(cell, cell + 30)
 			btn:SetText("")

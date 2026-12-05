@@ -11,6 +11,7 @@ You probably don't need to snoop around this file, but feel free
 VManip={}
 VMLegs={}
 local curtime=0
+local HS2_FLASH_GESTURE = "hs2_shaky_flashlight"
 
 local function LerpC(t,a,b,powa) --Non linear lerping
 
@@ -119,6 +120,8 @@ VManip.Remove = function()
 	if VManip:IsActive() then hook.Run("VManipPreRemove",VManip:GetCurrentAnim()) end
 	if IsValid(VManip.VMGesture) then VManip.VMGesture:Remove() end
 	if IsValid(VManip.VMCam) then VManip.VMCam:Remove() end
+	if IsValid(VManip.HS2FlashHands) then VManip.HS2FlashHands:Remove() end
+	VManip.HS2FlashHands = nil
 	VManip.VMGesture=nil
 	VManip.AssurePos=false
 	VManip.LockToPly=false
@@ -247,9 +250,13 @@ if ply:GetViewEntity() != ply and !self:IsActive() then return end
 if IsValid(ply:GetActiveWeapon()) then if ply:GetActiveWeapon():GetHoldType()=="duel" then return false end --doesnt always work
 else return false end
 if ply:InVehicle() or !ply:Alive() then return false end
-if self:IsActive() then return false end
+if self:IsActive() then
+	if self:GetCurrentAnim() ~= HS2_FLASH_GESTURE or name == HS2_FLASH_GESTURE then return false end
+	self:Remove() -- other requested gestures take priority over a cosmetic held flashlight
+end
 
 local vm=ply:GetViewModel()
+if not IsValid(vm) then return false end
 
 local bypass=hook.Run("VManipPreActCheck",name,vm)
 if !bypass then
@@ -282,7 +289,9 @@ self.VMCam = ClientsideModel( "models/"..VManip_modelname, RENDERGROUP_BOTH ) --
 
 self.Cam_AngInt=animtoplay["cam_angint"] or tableintensity
 
-self.SeqID = self.VMGesture:LookupSequence(name)
+if not IsValid(self.VMGesture) or not IsValid(self.VMCam) then self:Remove() return false end
+self.SeqID = self.VMGesture:LookupSequence(animtoplay["sequence"] or name)
+if not self.SeqID or self.SeqID < 0 then self:Remove() return false end
 if animtoplay["assurepos"] then
 	self.VMGesture:SetPos( ply:EyePos() )
 	VManip.AssurePos=true
@@ -400,16 +409,31 @@ end
 local posparentcache
 local curtimecheck=0 --prevents the hook from ever running twice in the same frame
 local scalevec = Vector(1,1,1)
-hook.Add("PostDrawViewModel", "VManip", function(vm,ply,weapon)
+local function DrawVManipGesture(vm,ply,weapon,custom)
 
+if not IsValid(vm) or not IsValid(ply) or not IsValid(weapon) then return end
 if VManip:IsActive() then
 curtime=CurTime()
 if (curtime==curtimecheck and !gui.IsGameUIVisible()) then return end
 curtimecheck=CurTime()
 
-local vment = hook.Run("VManipVMEntity",ply,weapon)
+local vment = not custom and hook.Run("VManipVMEntity",ply,weapon)
 if IsValid(vment) then
 	vm = vment
+end
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+	local gesture = VManip:GetVMGesture()
+	if custom then
+		if IsValid(gesture:GetParent()) then gesture:SetParent(nil) end
+		gesture:SetPos(EyePos())
+		gesture:SetAngles(EyeAngles())
+	else
+		if IsValid(VManip.HS2FlashHands) then VManip.HS2FlashHands:Remove() end
+		VManip.HS2FlashHands = nil
+		if gesture:GetParent() ~= vm then gesture:SetParent(vm) end
+		gesture:SetPos(vm:GetPos())
+		gesture:SetAngles(vm:GetAngles())
+	end
 end
 
 if VManip.AssurePos then --Some SWEPs have RIDICULOUS offsets
@@ -475,10 +499,44 @@ local rigpick = leftarmbones
 VManip.VMGesture:SetupBones()
 VManip.VMGesture:DrawModel()
 
+-- Only the HS2 custom kit viewmodel pass needs separate hands for c-models.
+if custom and VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+	local hands = ply:GetHands()
+	local needsHands = not vm:LookupBone("ValveBiped.Bip01_L_Hand")
+		or string.find(string.GetFileFromFilename(vm:GetModel() or ""), "^c_") ~= nil
+	if needsHands and IsValid(hands) then
+		local copy = VManip.HS2FlashHands
+		if not IsValid(copy) or copy:GetModel() ~= hands:GetModel() then
+			if IsValid(copy) then copy:Remove() end
+			copy = ClientsideModel(hands:GetModel(), RENDERGROUP_VIEWMODEL)
+			VManip.HS2FlashHands = copy
+			if IsValid(copy) then
+				copy:SetNoDraw(true)
+				copy:SetParent(VManip.VMGesture)
+				copy:AddEffects(EF_BONEMERGE)
+				for i = 0, (copy:GetBoneCount() or 0) - 1 do
+					local bone = copy:GetBoneName(i)
+					if bone and string.find(bone, "_R_", 1, true) then copy:ManipulateBoneScale(i, Vector(0, 0, 0)) end
+				end
+			end
+		end
+		if IsValid(copy) then
+			copy:SetSkin(hands:GetSkin())
+			for i = 0, hands:GetNumBodyGroups() - 1 do copy:SetBodygroup(i, hands:GetBodygroup(i)) end
+			copy:SetupBones()
+			copy:DrawModel()
+		end
+	elseif IsValid(VManip.HS2FlashHands) then
+		VManip.HS2FlashHands:Remove()
+		VManip.HS2FlashHands = nil
+	end
+end
+
 --[[The actual manipulation part below]]
 
 for k,v in pairs(rigpick) do
 
+VManip.GestureMatrix = nil
 if v == "ValveBiped.Bip01_L_Ulna" then
   local lb=VManip.VMGesture:LookupBone("ValveBiped.Bip01_L_Forearm")
   if lb then 
@@ -533,7 +591,11 @@ if VManip:PlayAnim(VManip.QueuedAnim) then VManip.QueuedAnim=nil end
 
 end
 
-end)
+end
+hook.Add("PostDrawViewModel", "VManip", DrawVManipGesture)
+function VManip:DrawHS2Gesture(vm, ply, weapon)
+	if self:GetCurrentAnim() == HS2_FLASH_GESTURE then DrawVManipGesture(vm, ply, weapon, true) end
+end
 
 local anglef=Angle(0,1,0)
 local curtimelegscheck = 0
@@ -605,6 +667,7 @@ hook.Add("CalcView","VManip_Cam",function(ply,origin,angles,fov,self)
 
 if self == true then return end
 if !VManip:IsActive() or !VManip.Attachment then return end
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then return end -- never take over HS2 camera for a flashlight
 if ply:GetViewEntity()!=ply or ply:ShouldDrawLocalPlayer() then return end
 local view={}
 local camang=VManip.Attachment.Ang-VManip.Cam_Ang
@@ -628,9 +691,14 @@ end)
 
 
 hook.Add( "StartCommand", "VManip_PreventReload", function(ply,ucmd) --prevent reload hook
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+	if ply == LocalPlayer() and ucmd:KeyDown(IN_RELOAD) then VManip:Remove() end
+	return
+end
 if VManip:IsActive() and !ply:ShouldDrawLocalPlayer() then ucmd:RemoveKey(8192) end
 end)
 hook.Add("TFA_PreReload", "VManip_PreventTFAReload", function(wepom,keyreleased) --prevent reload on tfa hook
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then VManip:Remove() return end
 if VManip:IsActive() then return "no" end
 end)
 

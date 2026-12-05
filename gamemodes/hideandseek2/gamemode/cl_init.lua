@@ -2819,24 +2819,35 @@ end)
 
 --[[ HUD CORE ]]
 
+local oniDisplayCache = setmetatable({}, {__mode = "k"})
+local function OniDisplay(ply, pill)
+	if not IsValid(pill) or not pill:GetNWBool("OniShapeshifted", false) then
+		oniDisplayCache[ply] = nil
+		return nil
+	end
+	local raw = ply:GetNWString("HS2_OniDisplay", "")
+	local cached = oniDisplayCache[ply]
+	if not cached or cached.raw ~= raw then
+		local data = raw ~= "" and util.JSONToTable(raw) or nil
+		cached = {raw = raw, data = istable(data) and data or nil}
+		oniDisplayCache[ply] = cached
+	end
+	return cached.data or {name = "?", hp = 0, max = 1}
+end
+
 function HS2_GetDisplayName(ply)
 	if not IsValid(ply) then return "" end
 	local pill = HS2.GetPillEnt and HS2.GetPillEnt(ply)
-	if IsValid(pill) and pill:GetNWBool("OniShapeshifted") then
-		local saved = ply:GetNWString("HS2_OniName", "")
-		if saved ~= "" then return saved end
-		local as = ply:GetNWEntity("HS2_OniAs")
-		if IsValid(as) then return as:Nick() end
-	end
+	local data = OniDisplay(ply, pill)
+	if data then return data.name or "?" end
 	return ply:Nick()
 end
 
 function HS2_GetDisplayHealth(ply)
 	if not IsValid(ply) then return 0, 100 end
 	local pill = HS2.GetPillEnt and HS2.GetPillEnt(ply)
-	if IsValid(pill) and pill:GetNWBool("OniShapeshifted") then
-		return ply:Health(), ply:GetMaxHealth()
-	end
+	local data = OniDisplay(ply, pill)
+	if data then return tonumber(data.hp) or 0, math.max(1, tonumber(data.max) or 1) end
 	if IsValid(pill) and isfunction(pill.GetPillHealth) then
 		return pill:GetPillHealth(), tonumber(pill.formTable and pill.formTable.health) or ply:GetMaxHealth()
 	end

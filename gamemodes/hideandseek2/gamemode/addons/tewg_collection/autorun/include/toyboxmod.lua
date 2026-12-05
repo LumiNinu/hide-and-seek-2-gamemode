@@ -288,47 +288,104 @@ function AoOniJumpscare(ply, ent, entity)
         end)
 end
 
+-- Identity is cosmetic. Do not copy subsequent target damage into the killer's real health.
+local oniDisplayActive = setmetatable({}, {__mode = "k"})
+local function ClearOniDisplay(ply)
+    oniDisplayActive[ply] = nil
+    if not IsValid(ply) then return end
+    ply.HS2_OniDisplayTarget = nil
+    ply.HS2_OniDisplaySnapshot = nil
+    ply.HS2_OniPickOpen, ply.HS2_OniPickList, ply.HS2_OniPickPill = nil, nil, nil
+    ply:SetNWEntity("HS2_OniAs", NULL)
+    ply:SetNWString("HS2_OniName", "")
+    ply:SetNWString("HS2_OniMimicChar", "")
+    ply:SetNWString("HS2_OniDisplay", "")
+end
+
+local function UpdateOniDisplay(ply, target)
+    local valid = IsValid(target) and target:IsPlayer()
+    local name = valid and target:Nick() or "?"
+    local hp = valid and math.max(0, target:Health()) or 0
+    local maxHp = valid and math.max(1, target:GetMaxHealth()) or 1
+    local previous = ply.HS2_OniDisplaySnapshot
+    if previous and previous.name == name and previous.hp == hp and previous.max == maxHp then return end
+    local snapshot = {name = name, hp = hp, max = maxHp}
+    ply.HS2_OniDisplaySnapshot = snapshot
+    ply:SetNWString("HS2_OniDisplay", util.TableToJSON(snapshot) or "")
+    ply:SetNWString("HS2_OniName", valid and name or "")
+    if not valid then ply:SetNWEntity("HS2_OniAs", NULL) end
+end
+
+timer.Create("HS2_OniDisplaySync", 0.15, 0, function()
+    for ply, target in pairs(oniDisplayActive) do
+        if not IsValid(ply) then
+            oniDisplayActive[ply] = nil
+        else
+            local pill = HS2 and HS2.GetPillEnt and HS2.GetPillEnt(ply)
+            if ply:Alive() and IsValid(pill) and pill:GetNWBool("OniShapeshifted", false) and GetGlobalInt("HS2_State", 0) == 1 then
+                UpdateOniDisplay(ply, target)
+            else
+                ClearOniDisplay(ply)
+            end
+        end
+    end
+end)
+local function ResetOniLife(ply)
+    ClearOniDisplay(ply)
+    if not IsValid(ply) then return end
+    ply.HS2_OniOriginalHealth, ply.HS2_OniOriginalMaxHealth = nil, nil
+end
+hook.Add("PlayerSpawn", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("PlayerDeath", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("PlayerDisconnected", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("HS2_RoundEnd", "HS2_OniDisplayClear", function()
+    for ply in pairs(oniDisplayActive) do ClearOniDisplay(ply) end
+end)
+
 function HS2_OniRestoreHealth(ply)
     if not IsValid(ply) then return end
     local hp = ply.HS2_OniOriginalHealth
     local maxHp = ply.HS2_OniOriginalMaxHealth
-    if isnumber(hp) and isnumber(maxHp) then
+    if ply:Alive() and isnumber(hp) and isnumber(maxHp) then
         ply:SetMaxHealth(math.max(1, maxHp))
         ply:SetHealth(math.Clamp(hp, 0, math.max(1, maxHp)))
     end
     ply.HS2_OniOriginalHealth = nil
     ply.HS2_OniOriginalMaxHealth = nil
-    ply:SetNWString("HS2_OniName", "")
+    ClearOniDisplay(ply)
 end
 
 function Shapeshift(ply, ent, _, target) -- HS2: target = облик, выбранный в окне
-    if not IsValid(ply) then return end
+    if not IsValid(ply) or not ply:Alive() or not IsValid(ent) then return end
     local puppet = ent:GetPuppet()
+    if not IsValid(puppet) then return end
     local bool = ent:GetNWBool("OniShapeshifted") == true
     if not bool and not ply:IsOnGround() then return end
 
-    --instead of transforming player into new pill just disable the pill model, and make the player visible.
-    ent:PillSound("transform",true)
-
-    ent:SetNWInt("ShapeshiftCooldown", CurTime())
-
     local newplayers = {}
-
-    for _, v in ipairs(player.GetAll()) do
-        if v ~= ply then
-            table.insert(newplayers, v)
-        else
-            net.Start("CreatePSludgeEffect2")
-            net.Send(ply)
+    if not bool then
+        for _, v in ipairs(player.GetAll()) do
+            if v ~= ply and HS2_PillVictimOK and HS2_PillVictimOK(v, ply) then
+                newplayers[#newplayers + 1] = v
+            end
         end
+        if #newplayers == 0 or (target ~= nil and not table.HasValue(newplayers, target)) then return end
     end
+    ent:PillSound("transform", true)
+    ent:SetNWInt("ShapeshiftCooldown", CurTime())
+    net.Start("CreatePSludgeEffect2")
+    net.Send(ply)
 
     if bool == false then
+        ClearOniDisplay(ply)
         ent:SetNWBool("OniShapeshifted", true)
 
         if #newplayers > 0 then
             -- HS2: облик из окна выбора; без выбора — случайный, как в паке
-            local randomPlayer = IsValid(target) and target or newplayers[math.random(1, #newplayers)]
+            local randomPlayer = IsValid(target) and table.HasValue(newplayers, target) and target or newplayers[math.random(1, #newplayers)]
+            ply.HS2_OniDisplayTarget = randomPlayer
+            oniDisplayActive[ply] = randomPlayer
+            UpdateOniDisplay(ply, randomPlayer)
             ply:SetNWEntity("HS2_OniAs", randomPlayer)
             ply:SetNWString("HS2_OniMimicChar", randomPlayer:GetNWString("HS2_CharID", ""))
             ply:SetNWString("HS2_OniName", randomPlayer:Nick())
@@ -340,17 +397,12 @@ function Shapeshift(ply, ent, _, target) -- HS2: target = облик, выбра
             -- Set the model of the entity to the random player's model'
             --print(e)
             local model = randomPlayer:GetModel()--"models/dieofdeath/harken_pm.mdl"--randomPlayer:GetModel()
-            timer.Simple(0, function()
-                if IsValid(ply) then
-                    ply:SetModel(model)
-                end
-            end)
-
-            timer.Simple(0.1, function()
-                if IsValid(ply) then
-                    ply:SetModel(model)
-                end
-            end)
+            local function applyDisguiseModel()
+                if IsValid(ply) and ply:Alive() and IsValid(ent) and ent:GetNWBool("OniShapeshifted", false)
+                    and ply.HS2_OniDisplayTarget == randomPlayer then ply:SetModel(model) end
+            end
+            timer.Simple(0, applyDisguiseModel)
+            timer.Simple(0.1, applyDisguiseModel)
 
             if randomPlayer.GetBodyGroups then
                 for _, bg in ipairs(randomPlayer:GetBodyGroups()) do

@@ -2,19 +2,19 @@ HS2 = HS2 or {}
 
 --[[ ===== HS2 GEAR: фонарик выжившего на F + руки (hs2_hands) =====
      Адаптация двух аддонов прямо в режим, отдельные аддоны ставить НЕ нужно:
-       * outlast_a_like_hands_swep (VM Anip Flashlight) -> фонарик ТОЛЬКО у выживших, клавиша F.
+       * Shaky Flashlight (VManip only; original HS2 light controller) -> фонарик ТОЛЬКО у выживших, клавиша F.
          Полностью заменяет стандартный фонарик: ванильный в раунде у выживших заблокирован.
          Свет = ProjectedTexture С ТЕНЯМИ (стены/текстуры не пробивает), точка света
          не может оказаться за стеной (трасса от глаз), в руке видна модель фонаря.
          Чужие фонарики тоже видны (свет с тенями + блик на руке), число ограничено конваром.
-         Библиотека VManip больше не нужна: анимации модели проигрываются здесь.
+         Новая модель Shaky использует встроенную библиотеку VManip; свет остаётся в HS2.
        * apex_legends_holster_melee_swep -> оружие hs2_hands (entities/weapons/hs2_hands.lua):
          только визуал рук у живых выживших, без урона/атак/звукового спама.
      Модели/звуки/текстуры лежат в content/ режима. Все конвары — в shared.lua (HS2_DEFAULTS_GEAR). ]]
 
 HS2_HANDS_CLASS = "hs2_hands"
-HS2_FLASH_TEXTURE = "effects/vmanip_flashlight"
-HS2_FLASH_MODEL = "models/weapons/c_slog_vm_flashlight.mdl"
+HS2_FLASH_TEXTURE = "models/shaky/fleshlight/flashlight001"
+HS2_FLASH_MODEL = "models/shaky/weapons/flashlight/vmanip_flashlight.mdl"
 
 -- выживший, который вправе держать фонарик/руки: живой, не наблюдатель, активный раунд
 function HS2_GearAllowed(ply)
@@ -44,6 +44,18 @@ if SERVER then
 	--[[ ---------- раздача контента клиентам (dedicated) ---------- ]]
 	for _, f in ipairs({
 		"models/weapons/c_arms_apex.mdl",
+		"models/shaky/weapons/flashlight/vmanip_flashlight.mdl",
+		"materials/models/shaky/fleshlight/flashlight.vmt",
+		"materials/models/shaky/fleshlight/flashlight.vtf",
+		"materials/models/shaky/fleshlight/flashlight001.vtf",
+		"materials/models/shaky/fleshlight/flashlight_ao.vtf",
+		"materials/models/shaky/fleshlight/flashlight_n.vtf",
+		"materials/models/shaky/fleshlight/glass.vmt",
+		"materials/models/shaky/fleshlight/lightoff.vmt",
+		"materials/models/shaky/fleshlight/lightwarp_metallic.vtf",
+		"materials/models/shaky/fleshlight/light_off.vtf",
+		"materials/models/shaky/fleshlight/phongwarp_metal.vtf",
+		"sound/shaky_flashlight/flashlight_toggle.wav",
 		"models/weapons/c_slog_vm_flashlight.mdl",
 		"materials/effects/vmanip_flashlight.vmt",
 		"materials/effects/vmanip_flashlight.vtf",
@@ -74,12 +86,16 @@ if SERVER then
 	     Здесь руки считаются от ply:GetModel(), а при любой смене модели пересоздаются. ]]
 	local function HandsInfoFor(ply)
 		local name = player_manager.TranslateToPlayerModelName(ply:GetModel() or "")
-		return player_manager.TranslatePlayerHands(name)
+		local info = player_manager.TranslatePlayerHands(name)
+		if not info or not info.model or not util.IsValidModel(info.model) then
+			info = player_manager.TranslatePlayerHands("kleiner")
+		end
+		return info
 	end
 
 	function GM:PlayerSetHandsModel(ply, ent)
 		local info = HandsInfoFor(ply)
-		if not info then return end
+		if not IsValid(ent) or not info or not info.model then return end
 		ent:SetModel(info.model)
 		ent:SetSkin(info.matchBodySkin and ply:GetSkin() or (info.skin or 0))
 		ent:SetBodyGroups(info.body or "0000000")
@@ -92,7 +108,12 @@ if SERVER then
 		local hands = ply:GetHands()
 		if force or not IsValid(hands) or ply.HS2_HandsForModel ~= mdl then
 			ply.HS2_HandsForModel = mdl
+			ply.HS2_HandsForSkin = ply:GetSkin()
 			ply:SetupHands()
+		elseif ply.HS2_HandsForSkin ~= ply:GetSkin() then
+			ply.HS2_HandsForSkin = ply:GetSkin()
+			local info = HandsInfoFor(ply)
+			if info and info.matchBodySkin then hands:SetSkin(ply:GetSkin()) end
 		end
 	end
 
@@ -185,7 +206,10 @@ if SERVER then
 	local function SetFlash(ply, on, silent)
 		if ply:GetNW2Bool("HS2_FlashOn", false) == on then return end
 		ply:SetNW2Bool("HS2_FlashOn", on)
-		if not silent then ply:EmitSound("wbk/flashlight_enable.wav", 60, on and 100 or 92, 0.8) end
+		if not silent then
+			local snd = file.Exists("sound/shaky_flashlight/flashlight_toggle.wav", "GAME") and "shaky_flashlight/flashlight_toggle.wav" or "wbk/flashlight_enable.wav"
+			ply:EmitSound(snd, 60, on and 100 or 92, 0.8)
+		end
 	end
 
 	hook.Add("PlayerButtonDown", "HS2_FlashKey", function(ply, btn)
@@ -273,19 +297,14 @@ end
 local FL = {
 	lights = {},       -- [ply] = ProjectedTexture
 	glow = Material("sprites/light_glow02_add"),
-	vm = { phase = "off", cycle = 0, mdl = nil, hands = nil, lastOn = false, attPos = nil, attT = 0 },
+	vm = { alpha = 0, nextTry = 0 },
 }
 HS2_FlashState = FL
-
-local ANIM = {
-	["in"] = { seq = "Flashlight_In", speed = 0.85, loop = false },
-	loop = { seq = "Flashlight_Loop", speed = 1, loop = true },
-	out = { seq = "Flashlight_Out", speed = 0.85, loop = false },
-}
 
 -- точка света не может оказаться за стеной: трасса от глаз до желаемой точки
 local function SafeOrigin(ply, eye, want)
 	local tr = util.TraceLine({ start = eye, endpos = want, filter = ply, mask = MASK_SOLID })
+	if tr.StartSolid or tr.AllSolid then return eye end
 	if tr.Hit then
 		local dir = want - eye
 		dir:Normalize()
@@ -314,8 +333,7 @@ end
 -- если текстура аддона не скачалась, свет не рисовался бы вовсе: берём стандартную
 local function FlashTexture()
 	if FL.tex == nil then
-		local m = Material(HS2_FLASH_TEXTURE)
-		FL.tex = (m and not m:IsError()) and HS2_FLASH_TEXTURE or "effects/flashlight001"
+		FL.tex = file.Exists("materials/" .. HS2_FLASH_TEXTURE .. ".vtf", "GAME") and HS2_FLASH_TEXTURE or "effects/flashlight001"
 	end
 	return FL.tex
 end
@@ -345,6 +363,7 @@ local function LightFor(ply)
 	local pt = FL.lights[ply]
 	if pt and pt:IsValid() then return pt end
 	pt = ProjectedTexture()
+	if not pt or not pt:IsValid() then return nil end
 	pt:SetTexture(FlashTexture())
 	pt:SetEnableShadows(true) -- главное: тени = свет не проходит сквозь стены и текстуры
 	pt:SetShadowFilter(0.1)
@@ -364,63 +383,84 @@ local function FirstPersonLocal(ply)
 	return ply == LocalPlayer() and not ply:ShouldDrawLocalPlayer() and GetViewEntity() == ply
 end
 
--- локальный свет включается в середине анимации доставания и гаснет в начале убирания
-local function LocalLightGate()
-	local v = FL.vm
-	if v.phase == "loop" then return true end
-	if v.phase == "in" then return v.cycle > 0.45 end
-	if v.phase == "out" then return v.cycle < 0.3 end
-	return false
+-- HS2 owns the light and server state; Shaky's model uses the existing VManip rig.
+local FLASH_ANIM = "hs2_shaky_flashlight"
+local function OwnGesture()
+	return VManip and VManip:IsActive() and VManip:GetCurrentAnim() == FLASH_ANIM
 end
 
-local function SetPhase(p)
-	FL.vm.phase = p
-	FL.vm.cycle = 0
+local function RegisterFlashAnim()
+	if not VManip or not isfunction(VManip.RegisterAnim) then return false end
+	if not file.Exists(HS2_FLASH_MODEL, "GAME") or not util.IsValidModel(HS2_FLASH_MODEL) then return false end
+	if VManip:GetAnim(FLASH_ANIM) then return true end
+	VManip:RegisterAnim(FLASH_ANIM, {
+		model = "shaky/weapons/flashlight/vmanip_flashlight.mdl",
+		sequence = "shaky_flashlight_deploy",
+		lerp_peak = 0.75, lerp_speed_in = 0.65, lerp_speed_out = 0.25,
+		lerp_curve = 1.25, speed = 1, startcycle = 0, loop = false,
+		sounds = {}, segmented = true, preventquit = false,
+		locktoply = false, cam_angint = {0, 0, 0}
+	})
+	return true
+end
+
+local function FlashVisualAllowed(ply)
+	if not FirstPersonLocal(ply) or ply:InVehicle() or ply:KeyDown(IN_RELOAD)
+		or ply:GetNWString("HS2_Emote", "") ~= "" or ply:GetNWBool("CinematicCamera", false)
+		or (HS2_TP and HS2_TP.active) then return false end
+	local wep, vm = ply:GetActiveWeapon(), ply:GetViewModel()
+	if not IsValid(wep) or not IsValid(vm) then return false end
+	if isfunction(wep.GetStatus) and wep:GetStatus() == 5 then return false end
+	if vm:GetSequenceActivity(vm:GetSequence()) == ACT_VM_RELOAD then return false end
+	return true
+end
+
+hook.Add("VManipSegmentFinish", "HS2_ShakySegment", function(name, segment, last)
+	if name ~= FLASH_ANIM or last or not OwnGesture() then return end
+	local ply = LocalPlayer()
+	if IsValid(ply) and HS2_FlashAllowed(ply) and FlashVisualAllowed(ply)
+		and ply:GetNW2Bool("HS2_FlashOn", false) then
+		if VManip:PlaySegment("shaky_flashlight_idle") then VManip.Speed = 0.2
+		else VManip:QuitHolding(FLASH_ANIM) end
+	else
+		if VManip:PlaySegment("shaky_flashlight_holster", true) then VManip.Speed = 1.4
+		else VManip:QuitHolding(FLASH_ANIM) end
+	end
+end)
+
+local function UpdateFlashGesture(ply, on, v)
+	if not FlashVisualAllowed(ply) or not HS2_FlashAllowed(ply) then
+		if OwnGesture() then VManip:Remove() end
+		return
+	end
+	if OwnGesture() then
+		if not on and not VManip.LastSegment then VManip:SetCycle(1) end
+		return
+	end
+	if not on or not VManip or VManip:IsActive() or CurTime() < v.nextTry then return end
+	v.nextTry = CurTime() + 0.25
+	if RegisterFlashAnim() then VManip:PlayAnim(FLASH_ANIM) else v.nextTry = CurTime() + 1 end
 end
 
 hook.Add("Think", "HS2_FlashLights", function()
 	local me = LocalPlayer()
-	if not IsValid(me) then return end
-
-	-- анимация модели в руке (локально)
+	if not IsValid(me) then
+		for p in pairs(FL.lights) do KillLight(p) end
+		if OwnGesture() then VManip:Remove() end
+		FL.vm.alpha, FL.vm.origin = 0, nil
+		return
+	end
 	local myOn = me:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(me)
 	local v = FL.vm
-	if myOn and not v.lastOn then
-		SetPhase("in")
-		surface.PlaySound("wbk/flashlight_takein.wav")
-	elseif not myOn and v.lastOn then
-		if v.phase ~= "off" and HS2_GearAllowed(me) then
-			SetPhase("out")
-			surface.PlaySound("wbk/flashlight_takeout.wav")
-		else
-			SetPhase("off")
-		end
-	end
-	v.lastOn = myOn
-
-	if v.phase ~= "off" then
-		local a = ANIM[v.phase]
-		local dur = 1
-		if IsValid(v.mdl) then
-			local seq = v.mdl:LookupSequence(a.seq)
-			if seq and seq >= 0 then dur = math.max(v.mdl:SequenceDuration(seq), 0.05) end
-		end
-		v.cycle = v.cycle + FrameTime() * a.speed / dur
-		if v.cycle >= 1 then
-			if v.phase == "in" then
-				SetPhase("loop")
-			elseif v.phase == "out" then
-				SetPhase("off")
-			else
-				v.cycle = v.cycle % 1
-			end
-		end
-	end
+	UpdateFlashGesture(me, myOn, v)
+	local target = myOn and 1 or 0
+	if not HS2_FlashAllowed(me) then v.alpha = 0
+	else v.alpha = math.Approach(v.alpha, target, FrameTime() * (myOn and 5 or 8)) end
 
 	-- свет: свой (с тенями всегда) + ближайшие чужие (с тенями, лимит)
-	local far = CV("hs2_flash_distance", 900)
-	local fov = CV("hs2_flash_fov", 55)
-	local bright = CV("hs2_flash_brightness", 1.5)
+	local far = math.Clamp(CV("hs2_flash_distance", 900), 64, 10000)
+	local fov = math.Clamp(CV("hs2_flash_fov", 55), 5, 120)
+	local bright = math.Clamp(CV("hs2_flash_brightness", 1.5), 0, 10)
 	local maxOthers = math.floor(CV("hs2_flash_others_max", 4))
 	local eyeMe = EyePos()
 
@@ -429,53 +469,64 @@ hook.Add("Think", "HS2_FlashLights", function()
 	local dlights = 0
 
 	-- мягкое пятно в точке, куда бьёт луч (без теней: для фонарей сверх лимита и для слабых ПК)
-	local function Soft(p, eye, ang)
+	local function Soft(p, eye, ang, intensity)
 		if dlights >= 16 then return end
-		local tr = util.TraceLine({ start = eye, endpos = eye + ang:Forward() * far, filter = p, mask = MASK_SOLID_BRUSHONLY })
+		local tr = util.TraceLine({ start = eye, endpos = eye + ang:Forward() * far, filter = p, mask = MASK_SOLID })
+		if not tr.Hit or tr.HitSky or tr.StartSolid then return end
 		local d = DynamicLight(p:EntIndex() + 8192)
 		if not d then return end
 		dlights = dlights + 1
 		local dist = tr.Fraction * far
-		d.Pos = tr.HitPos + tr.HitNormal * 20
+		d.Pos = tr.HitPos + tr.HitNormal * 8
 		d.r, d.g, d.b = 255, 238, 214
-		d.Brightness = bright * 0.9 * (1 - tr.Fraction * 0.6)
-		d.Size = math.Clamp(dist * math.tan(math.rad(fov * 0.5)) * 1.6, 96, 520)
+		d.Brightness = bright * (intensity or 1) * 0.9 * (1 - tr.Fraction * 0.6)
+		d.Size = math.Clamp(dist * math.tan(math.rad(fov * 0.5)) * 1.6, 32, 180)
 		d.Decay = 0
 		d.DieTime = CurTime() + 0.12
 		d.Style = 0
 	end
 
-	local function Place(p, eye, want, ang)
-		if noPT then Soft(p, eye, ang) return end
+	local function Place(p, eye, want, ang, intensity)
+		if noPT then Soft(p, eye, ang, intensity) return end
 		local pt = LightFor(p)
+		if not pt then Soft(p, eye, ang, intensity) return end
 		local pos = LightOrigin(p, eye, want, ang)
 		pt:SetTexture(FlashTexture())
 		pt:SetPos(pos)
 		pt:SetAngles(ang)
 		pt:SetFarZ(ClampFar(p, pos, ang, far, fov))
 		pt:SetFOV(fov)
-		pt:SetBrightness(bright)
+		pt:SetBrightness(bright * (intensity or 1))
 		pt:Update()
 		keep[p] = true
 	end
 
-	if myOn and LocalLightGate() then
+	if v.alpha > 0 then
 		local eye = me:EyePos()
 		local ang = me:EyeAngles()
-		local want
-		if FirstPersonLocal(me) and v.attPos and RealTime() - v.attT < 0.2 then
-			want = v.attPos -- точка фонаря в руке
-		else
-			want = eye + ang:Right() * 6 - ang:Up() * 4
+		local want = eye + ang:Right() * 6 - ang:Up() * 4
+		if FirstPersonLocal(me) and OwnGesture() then
+			local vm = VManip:GetVMGesture()
+			local att = IsValid(vm) and vm:GetAttachment(2)
+			if att and att.Pos:DistToSqr(eye) < 80 * 80 then
+				want = att.Pos - ang:Forward() * 3
+			end
 		end
-		Place(me, eye, want, ang)
+		local delta = want - eye
+		v.origin = LerpVector(math.min(1, FrameTime() * 18), v.origin or delta, delta)
+		Place(me, eye, eye + v.origin, ang, v.alpha)
+	else
+		v.origin = nil
 	end
 
 	-- приоритет: светят на меня / в кадре / ближе. Спящих (dormant) не отбрасываем —
 	-- сервер добавляет их в PVS, а NW2 и углы глаз у них приходят
-	local others = {}
+	local others = FL.otherCache or {}
 	local myFwd = EyeAngles():Forward()
 	local reach = (far + 1500) ^ 2
+	if CurTime() >= (FL.nextOtherScan or 0) then
+		FL.nextOtherScan = CurTime() + 0.12
+		others = {}
 	for _, p in ipairs(player.GetAll()) do
 		if p ~= me and p:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(p) then
 			local pe = p:EyePos()
@@ -490,146 +541,30 @@ hook.Add("Think", "HS2_FlashLights", function()
 		end
 	end
 	table.sort(others, function(a, b) return a.s < b.s end)
+		FL.otherCache = others
+	end
 	local fallback = CV("hs2_flash_fallback", 1) > 0
 	maxOthers = math.Clamp(maxOthers, 0, 7) -- движок рисует не больше 8 теневых источников
-	for i, o in ipairs(others) do
+	local activeOthers = 0
+	for _, o in ipairs(others) do
 		local p = o.p
-		local eye = p:EyePos()
-		local ang = p:EyeAngles()
-		if i <= maxOthers then
-			Place(p, eye, eye + ang:Forward() * 6 + ang:Right() * 6 - ang:Up() * 6, ang)
-		elseif fallback then
-			Soft(p, eye, ang)
+		if IsValid(p) and p ~= me and p:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(p) then
+			local eye = p:EyePos()
+			if eye:DistToSqr(eyeMe) < reach then
+				activeOthers = activeOthers + 1
+				local ang = p:EyeAngles()
+				if activeOthers <= maxOthers then
+					Place(p, eye, eye + ang:Forward() * 6 + ang:Right() * 6 - ang:Up() * 6, ang)
+				elseif fallback then
+					Soft(p, eye, ang)
+				end
+			end
 		end
 	end
 
 	for p in pairs(FL.lights) do
 		if not keep[p] then KillLight(p) end
 	end
-end)
-
---[[ ---------- модель фонаря в руке (вместо VManip) ---------- ]]
-local MISSING_MAT = nil
-local function EnsureVM(ply)
-	local v = FL.vm
-	if not IsValid(v.mdl) then
-		v.mdl = ClientsideModel(HS2_FLASH_MODEL, RENDERGROUP_VIEWMODEL)
-		if not IsValid(v.mdl) then return false end
-		v.mdl:SetNoDraw(true)
-		-- текстуры фонаря лежат в content/ режима. Раньше при «missing» материал подменялся
-		-- на models/shiny и модель красилась в 0.16 — на тёмной карте это читалось как
-		-- «модели нет». Теперь запасной вариант — светлый debugwhite, его видно всегда.
-		if MISSING_MAT == nil then
-			local m = Material("models/weapons/v_models/arc_vm_flashlight/flashlight_ultrafire_WF-501B_LOD0")
-			MISSING_MAT = (not m) or m:IsError()
-		end
-		if MISSING_MAT then v.mdl:SetMaterial("models/debug/debugwhite") end
-	end
-	local hands = ply:GetHands()
-	local hm = IsValid(hands) and hands:GetModel() or nil
-	if hm and (not IsValid(v.hands) or v.hands:GetModel() ~= hm) then
-		if IsValid(v.hands) then v.hands:Remove() end
-		v.hands = ClientsideModel(hm, RENDERGROUP_VIEWMODEL)
-		if IsValid(v.hands) then
-			v.hands:SetNoDraw(true)
-			v.hands:SetParent(v.mdl)
-			v.hands:AddEffects(EF_BONEMERGE)
-			v.hands:SetSkin(hands:GetSkin())
-			for i = 0, hands:GetNumBodyGroups() - 1 do v.hands:SetBodygroup(i, hands:GetBodygroup(i)) end
-			v.handsHid = false
-		end
-	end
-	return true
-end
-
--- скрыть одну руку у модели: side = "_L_" или "_R_"
-local function HideSide(ent, side, hide)
-	if not IsValid(ent) then return end
-	local n = ent:GetBoneCount() or 0
-	local s = hide and Vector(0, 0, 0) or Vector(1, 1, 1)
-	for i = 0, n - 1 do
-		local name = ent:GetBoneName(i)
-		if name and string.find(name, side, 1, true) then ent:ManipulateBoneScale(i, s) end
-	end
-	return n > 0
-end
-
-local hiddenHands = nil
-hook.Add("PreDrawViewModel", "HS2_FlashHideLeft", function(vm, ply, wep)
-	if ply ~= LocalPlayer() then return end
-	local hands = ply:GetHands()
-	-- левая рука основной модели прячется, пока фонарь в руке (её заменяет анимированная копия)
-	if FL.vm.phase ~= "off" then
-		if IsValid(hands) and hiddenHands ~= hands and HideSide(hands, "_L_", true) then hiddenHands = hands end
-	elseif hiddenHands ~= nil then
-		if IsValid(hiddenHands) then HideSide(hiddenHands, "_L_", false) end
-		hiddenHands = nil
-	end
-end)
-
-hook.Add("PostDrawViewModel", "HS2_FlashDrawVM", function(vm, ply, wep)
-	if ply ~= LocalPlayer() then return end
-	local v = FL.vm
-	if v.phase == "off" or not IsValid(vm) then return end
-	if not EnsureVM(ply) then return end
-
-	local a = ANIM[v.phase]
-	local mdl = v.mdl
-	local seq = mdl:LookupSequence(a.seq)
-	if seq and seq >= 0 and mdl:GetSequence() ~= seq then mdl:ResetSequence(seq) end
-	mdl:SetCycle(math.Clamp(v.cycle, 0, 0.999))
-	mdl:SetPos(vm:GetPos())
-	mdl:SetAngles(vm:GetAngles())
-	mdl:SetupBones()
-	v.drawnAt = RealTime() -- отметка: проход viewmodel реально работает
-
-	if MISSING_MAT then render.SetColorModulation(0.85, 0.85, 0.85) end
-	mdl:DrawModel()
-	render.SetColorModulation(1, 1, 1)
-
-	if IsValid(v.hands) then
-		if not v.handsHid then v.handsHid = HideSide(v.hands, "_R_", true) end
-		v.hands:DrawModel()
-	end
-
-	local att = mdl:LookupAttachment("FlashLight")
-	if att and att > 0 then
-		local pa = mdl:GetAttachment(att)
-		if pa then
-			v.attPos = pa.Pos
-			v.attT = RealTime()
-		end
-	end
-end)
-
---[[ Страховка отрисовки модели фонаря.
-     Штатный путь — PostDrawViewModel (свой проход viewmodel). Но если у игрока нет активного
-     viewmodel-оружия (например, руки не выбраны), этот хук не вызывается вообще, и модель
-     не рисуется — при этом свет работает (он в Think), и выглядит это как «фонарь есть,
-     а модели нет». Если за последние 0.5 с проход viewmodel не сработал, рисуем модель
-     в мировом проходе от глаз. Лучше видимая модель, чем никакой. ]]
-hook.Add("PostDrawTranslucentRenderables", "HS2_FlashDrawWorld", function(depth, sky)
-	if depth or sky then return end
-	local ply = LocalPlayer()
-	if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() then return end
-	local v = FL.vm
-	if v.phase == "off" then return end
-	if RealTime() - (v.drawnAt or 0) < 0.5 then return end
-	if not EnsureVM(ply) then return end
-
-	local a = ANIM[v.phase]
-	local mdl = v.mdl
-	local seq = mdl:LookupSequence(a.seq)
-	if seq and seq >= 0 and mdl:GetSequence() ~= seq then mdl:ResetSequence(seq) end
-	mdl:SetCycle(math.Clamp(v.cycle, 0, 0.999))
-
-	local eye, ang = ply:EyePos(), ply:EyeAngles()
-	mdl:SetPos(eye + ang:Forward() * 10 - ang:Up() * 4)
-	mdl:SetAngles(ang)
-	mdl:SetupBones()
-	if MISSING_MAT then render.SetColorModulation(0.85, 0.85, 0.85) end
-	mdl:DrawModel()
-	render.SetColorModulation(1, 1, 1)
 end)
 
 -- блик-источник у чужих фонариков (со стенами проверяется глубиной — сквозь стены не виден)
@@ -647,6 +582,5 @@ end)
 
 hook.Add("ShutDown", "HS2_FlashCleanup", function()
 	for p in pairs(FL.lights) do KillLight(p) end
-	if IsValid(FL.vm.mdl) then FL.vm.mdl:Remove() end
-	if IsValid(FL.vm.hands) then FL.vm.hands:Remove() end
+	if OwnGesture() then VManip:Remove() end
 end)
