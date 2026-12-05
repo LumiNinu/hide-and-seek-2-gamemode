@@ -229,7 +229,7 @@ else
         local hooks = hook.GetTable().PreDrawHalos or {}
         if hooks.tewg_pill_xray then return end
         local ply = LocalPlayer()
-        if not IsValid(ply) then return end
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
         local pillentity = ply.pk_pill_ent
         if not IsValid(pillentity) or not istable(pillentity.formTable)
             or pillentity.formTable._locust_pill_ds ~= "IT'S THE AMAZING LOCUST" then return end

@@ -566,7 +566,8 @@ hook.Add("PreDrawHalos", "HS2_AuraHalos", function()
 	-- Killer pill WH: server markers are direct target lists, not expanding scan areas.
 	local pill = HS2.GetPillEnt(me)
 	local ft = IsValid(pill) and pill.formTable or nil
-	if ft and (ft.exe_initialize or ft.pr_initialize or ft.HandleAnimEvent_g_aooni or ft._bon_pill_ds
+	if me:Alive() and me:Team() == TEAM_HS_KILLER and ft
+		and (ft.exe_initialize or ft.pr_initialize or ft.HandleAnimEvent_g_aooni or ft._bon_pill_ds
 		or ft._bon_pill_ds_withered or me:GetNWBool("PRwallhaks", false)) then
 		local list, prAll = {}, me:GetNWBool("PRwallhaks", false)
 		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do

@@ -757,7 +757,7 @@ else
 
     hook.Add("PreDrawHalos", "Outline_All_Entities", function()
         local ply = LocalPlayer()
-        if not IsValid(ply) then return end
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
         local ent = ply.pk_pill_ent
         if not IsValid(ent) or ent.formTable ~= pk_pills.getPillTable("rpp_herobrine") then return end
 

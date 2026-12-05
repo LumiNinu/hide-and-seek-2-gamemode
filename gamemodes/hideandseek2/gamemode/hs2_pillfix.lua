@@ -62,7 +62,8 @@ if CLIENT then
 		if not hk or not hk.AkaManto_SilentPlayerHighlight then return end
 		hook.Add("PreDrawHalos", "AkaManto_SilentPlayerHighlight", function()
 			local ply = LocalPlayer()
-			if not IsValid(ply) or not ply:GetNWBool("AkaManto_SilentMode", false) then return end
+			if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER
+				or not ply:GetNWBool("AkaManto_SilentMode", false) then return end
 			local list, myPos, maxDist = {}, ply:GetPos(), 500
 			for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
 				if HS2_WH_IsLiveSurvivor(target) and target ~= ply
@@ -400,6 +401,7 @@ local function HS2_ClearPlayerWHState(ply)
 	ply:SetNWBool("bonHL", false)
 	ply:SetNWBool("PRwallhaksmod", false)
 	ply:SetNWBool("PRwallhaks", false)
+	ply:SetNWBool("AkaManto_SilentMode", false)
 end
 
 hook.Add("PlayerDeath", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState)
@@ -409,6 +411,22 @@ hook.Add("OnPlayerChangedTeam", "HS2_ClearPlayerWHState", HS2_ClearPlayerWHState
 hook.Add("PlayerChangedTeam", "HS2_ClearPlayerWHStateCompat", HS2_ClearPlayerWHState)
 hook.Add("HS2_RoundEnd", "HS2_ClearRoundWHState", function()
 	for _, ply in ipairs(player.GetAll()) do HS2_ClearPlayerWHState(ply) end
+end)
+
+local function HS2_ClearWHIfNoLiveKiller()
+	for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
+		if killer:Alive() then return end
+	end
+	for _, ply in ipairs(player.GetAll()) do HS2_ClearPlayerWHState(ply) end
+end
+hook.Add("PlayerDeath", "HS2_ClearWHIfLastKillerDies", function(ply)
+	if IsValid(ply) and ply:Team() == TEAM_HS_KILLER then timer.Simple(0, HS2_ClearWHIfNoLiveKiller) end
+end)
+hook.Add("PlayerChangedTeam", "HS2_ClearWHIfNoKillerTeamChange", function()
+	timer.Simple(0, HS2_ClearWHIfNoLiveKiller)
+end)
+hook.Add("OnPlayerChangedTeam", "HS2_ClearWHIfNoKillerTeamChangeCompat", function()
+	timer.Simple(0, HS2_ClearWHIfNoLiveKiller)
 end)
 
 --[[ 5) WH Sonic.EXE: global pulse to all living survivors every hs2_exe_wh_interval seconds.

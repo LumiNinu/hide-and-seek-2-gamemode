@@ -469,7 +469,8 @@ end)
 local auraMarks = {}
 hook.Add("PreDrawHalos", "HS2_TrapAuraDraw", function()
 	local me = LocalPlayer()
-	local active = IsValid(me) and me:Team() == TEAM_HS_SURVIVOR and me:GetNWFloat("HS2_TrapAuraUntil", 0) > CurTime()
+	local active = IsValid(me) and me:Alive() and me:Team() == TEAM_HS_SURVIVOR
+		and me:GetNWFloat("HS2_TrapAuraUntil", 0) > CurTime()
 	if not active or not HS2_WH_Highlight then
 		for _, e in ipairs(auraMarks) do if IsValid(e) then e:Remove() end end
 		auraMarks = {}

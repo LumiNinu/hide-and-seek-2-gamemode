@@ -8,6 +8,8 @@ local glow=CreateMaterial("HKShapeLivingWash","UnlitGeneric",{
  ["$additive"]="1",["$vertexalpha"]="1",["$vertexcolor"]="1",["$nofog"]="1"
 })
 local function strength()
+ local ply = LocalPlayer()
+ if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return 0 end
  return HalloweenKnifeShapeFade and HalloweenKnifeShapeFade() or 0
 end
 local function eligible(e,p)

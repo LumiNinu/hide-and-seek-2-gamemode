@@ -2023,7 +2023,7 @@ else
     -- пиллов сборки (Locust, EYX, мимики, Bon) не рисовалась
     hook.Add("PreDrawHalos", "tewg_pill_xray", function()
         local ply = LocalPlayer()
-        if not IsValid(ply) then return end
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
         local pillentity = ply.pk_pill_ent
         if not IsValid(pillentity) or not istable(pillentity.formTable) then return end
 
