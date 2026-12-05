@@ -637,82 +637,40 @@ end
 if SERVER then
     util.AddNetworkString('rpp_herobrine_pill_cam')
     util.AddNetworkString("rpp_herobrine_variableset")
-    net.Receive("rpp_herobrine_variableset", function()
-        local ply = net.ReadEntity()
-        ply:SetNWFloat("_rpp_hallucinationhighlight", CurTime()+7)
+    net.Receive("rpp_herobrine_variableset", function(_, ply)
+        if net.ReadEntity() ~= ply or not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(ply) then return end
+        for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
+            local pill = HS2_WH_IsRoundPlayer(killer, TEAM_HS_KILLER) and HS2.GetPillEnt(killer)
+            if IsValid(pill) and pill:GetPillForm() == "rpp_herobrine" then
+                ply:SetNWFloat("_rpp_hallucinationhighlight", CurTime() + 7)
+                return
+            end
+        end
     end)
 else
     local fadeAmount = 0
+    hook.Add("HS2_ClientCharacterFXReset", "HerobrineHallucination", function() fadeAmount = 0 end)
     hook.Add("RenderScreenspaceEffects", "herobrine_effect_darken", function()
         local ply = LocalPlayer()
-        local ft = FrameTime()
-        if ply:GetNWFloat("_rpp_hallucinationhighlight") > CurTime() then
-            fadeAmount = math.Clamp(fadeAmount + ft * 0.5, 0, 1)
-        else
-            fadeAmount = math.Clamp(fadeAmount - ft * 0.3, 0, 1)
-        end
-
-        if fadeAmount <= 0 then return end
+        if not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(ply) then fadeAmount = 0 return end
+        local active = ply:GetNWFloat("_rpp_hallucinationhighlight", 0) > CurTime()
+        fadeAmount = math.Approach(fadeAmount, active and 1 or 0, FrameTime() * (active and 1.8 or 2.4))
+        local k = fadeAmount * fadeAmount * (3 - 2 * fadeAmount)
+        if k <= 0.001 then return end
         DrawColorModify({
-            ["$pp_colour_addr"] = fadeAmount * 0.7,
-            ["$pp_colour_addg"] = fadeAmount * 0.7,
-            ["$pp_colour_addb"] = fadeAmount * 0.7,
-
-            ["$pp_colour_brightness"] = fadeAmount * -0.8,
-            ["$pp_colour_contrast"] = 1 - (fadeAmount * 0.7),
-            ["$pp_colour_colour"] = 1 - (fadeAmount * 0.8),
-
+            ["$pp_colour_addr"] = k * 0.045,
+            ["$pp_colour_addg"] = k * 0.073,
+            ["$pp_colour_addb"] = k * 0.065,
+            ["$pp_colour_brightness"] = k * -0.46,
+            ["$pp_colour_contrast"] = 1 - k * 0.35,
+            ["$pp_colour_colour"] = 1 - k * 0.65,
             ["$pp_colour_mulr"] = 0,
             ["$pp_colour_mulg"] = 0,
-            ["$pp_colour_mulb"] = 0
+            ["$pp_colour_mulb"] = 0,
         })
     end)
 
-    net.Receive('rpp_herobrine_pill_cam', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-
-        local hookID = "redimated_herobrine_cam_" .. LocalPlayer():SteamID()
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 80 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
+    HS2_RegisterCinematic("rpp_herobrine_pill_cam", { fov = 80, transition = 0.7 / 3 })
 
     local preservedmats = {
         ["herobrian_fog"] = Material("redimated/herobrine/herobrian_fog.png"),
@@ -805,7 +763,15 @@ else
     local HALLUCINATION_LIFETIME_MIN = 6
     local HALLUCINATION_LIFETIME_MAX = 25
     local MIN_GROUND_NORMAL_Z = 0.85
-    local FADE_SPEED = 1
+    local nextPositionUpdate = 0
+
+    local function ClearHallucinations()
+        for _, entity in ipairs(Hallucinations) do if IsValid(entity) then entity:Remove() end end
+        Hallucinations, PositionsToCheck = {}, {}
+        nextPositionUpdate = 0
+    end
+
+    hook.Add("HS2_ClientCharacterFXReset", "HerobrineHallucinations", ClearHallucinations)
 
     local function SpawnHallucination(ply)
         if #Hallucinations >= 1 then return end
@@ -846,79 +812,55 @@ else
             ent.Alpha = 0
             ent.FadingOut = false
 
-            table.insert(Hallucinations, ent)
-
-            timer.Create("HallucinationFadeIn"..ent:EntIndex(), 0, 0, function()
-                if not IsValid(ent) then timer.Remove("HallucinationFadeIn"..ent:EntIndex()) return end
-
-                if ent.Alpha < 255 then
-                    ent.Alpha = math.min(ent.Alpha + 255 * FrameTime(), 255)
-                    ent:SetColor(Color(255, 255, 255, ent.Alpha))
-                else
-                    timer.Remove("HallucinationFadeIn"..ent:EntIndex())
-                end
-            end)
-
-            local lifetime = math.Rand(HALLUCINATION_LIFETIME_MIN, HALLUCINATION_LIFETIME_MAX)
-            timer.Simple(lifetime, function()
-                if !IsValid(ent) then return end
-                ent.FadingOut = true
-            end)
+            ent.HS2_Expires = CurTime() + math.Rand(HALLUCINATION_LIFETIME_MIN, HALLUCINATION_LIFETIME_MAX)
+            Hallucinations[#Hallucinations + 1] = ent
 
             return
         end
     end
 
     hook.Add("Think", "ClientHallucinationSystem_FIXED", function()
-        local ply = LocalPlayer()
-        if !IsValid(ply) then return end
-        local entities = {}
-
-        for _, ent in ipairs(ents.GetAll()) do
-            if !IsValid(ent) then continue end
-            if ent.formTable then else continue end
-            if ent.formTable.redimated_herobrine then else continue end
-            table.insert(entities, ent:GetPos())
+        local ply, now = LocalPlayer(), CurTime()
+        if not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(ply) then
+            if #Hallucinations > 0 or #PositionsToCheck > 0 then ClearHallucinations() end
+            return
         end
-
-        PositionsToCheck = entities
-
+        if now >= nextPositionUpdate then
+            nextPositionUpdate = now + 0.25
+            PositionsToCheck = {}
+            for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
+                local pill = HS2_WH_IsRoundPlayer(killer, TEAM_HS_KILLER) and HS2.GetPillEnt(killer)
+                if IsValid(pill) and pill:GetPillForm() == "rpp_herobrine" then
+                    PositionsToCheck[#PositionsToCheck + 1] = pill:GetPos()
+                end
+            end
+        end
 
         for i = #Hallucinations, 1, -1 do
             local ent = Hallucinations[i]
-            if !IsValid(ent) then
+            if not IsValid(ent) then
                 table.remove(Hallucinations, i)
-                continue
-            end
-
-            if ply:GetPos():DistToSqr(ent:GetPos()) < 200 * 200 then
-                if !IsValid(ent) then return end
-                if not FadingOut then
-                    net.Start("rpp_herobrine_variableset")
+            else
+                if not ent.FadingOut then
+                    local near = ply:GetPos():DistToSqr(ent:GetPos()) < 200 ^ 2
+                    if near then
+                        net.Start("rpp_herobrine_variableset")
                         net.WriteEntity(ply)
-                    net.SendToServer()
-                end
-                ent.FadingOut = true
-    
-            end
-
-            if ent.FadingOut then
-                ent.Alpha = ent.Alpha - FADE_SPEED * 255 * FrameTime()
-                if ent.Alpha <= 0 then
-                    if IsValid(ent) then
-                        ent:Remove()
-                        table.RemoveByValue(Hallucinations, ent)
+                        net.SendToServer()
                     end
-                    
+                    if near or now >= ent.HS2_Expires then ent.FadingOut = true end
+                end
+                ent.Alpha = math.Approach(ent.Alpha, ent.FadingOut and 0 or 255, 255 * FrameTime())
+                if ent.Alpha <= 0 and ent.FadingOut then
+                    ent:Remove()
+                    table.remove(Hallucinations, i)
                 else
-                    ent:SetColor(Color(255, 255, 255, ent.Alpha))
-
-
-                    if not ent.FadeSoundPlayed then
-                        ent:EmitSound("redimated/herobrine/cave"..math.random(1,6)..".wav", 70, 100)
+                    local alpha = ent.Alpha / 255
+                    ent:SetColor(Color(255, 255, 255, 255 * alpha * alpha * (3 - 2 * alpha)))
+                    if ent.FadingOut and not ent.FadeSoundPlayed then
+                        ent:EmitSound("redimated/herobrine/cave" .. math.random(1, 6) .. ".wav", 70, 100)
                         ent.FadeSoundPlayed = true
                     end
-
                 end
             end
         end

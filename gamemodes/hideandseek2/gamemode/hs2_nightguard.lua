@@ -973,11 +973,17 @@ end)
 local shots = {}  -- { from, to, t0, dur, hit, owner }
 local flashes = {} -- { ply, from, to, t0 }
 
+hook.Add("HS2_ClientCharacterFXReset", "HS2_NGFX", function(_, roundEnded)
+	hold = nil
+	if roundEnded then shots, flashes = {}, {} end
+end)
+
 net.Receive("HS2_NGFX", function()
 	local kind = net.ReadUInt(3)
 	local ent = net.ReadEntity()
 	local a, b = net.ReadVector(), net.ReadVector()
 	local hit = net.ReadBool()
+	if not HS2_WH_RoundActive() then return end
 	if kind == 1 then
 		shots[#shots + 1] = { from = a, to = b, t0 = CurTime(), dur = math.Clamp(a:Distance(b) / 2600, 0.05, 0.5), hit = hit, owner = ent }
 	elseif kind == 2 then
@@ -992,7 +998,7 @@ net.Receive("HS2_NGFX", function()
 	end
 end)
 
-local function Zig(from, to, n, amp, seed)
+local function Zig(from, to, n, amp, seed, alpha)
 	render.StartBeam(n + 1)
 	for i = 0, n do
 		local f = i / n
@@ -1000,13 +1006,13 @@ local function Zig(from, to, n, amp, seed)
 		if i > 0 and i < n then
 			p = p + Vector(math.sin(seed + i * 3.1) , math.cos(seed + i * 2.3), math.sin(seed * 1.7 + i)) * amp
 		end
-		render.AddBeam(p, 2, f, Color(170, 210, 255, 255))
+		render.AddBeam(p, 1.8, f, Color(170, 210, 255, alpha or 255))
 	end
 	render.EndBeam()
 end
 
 hook.Add("PostDrawTranslucentRenderables", "HS2_NGFX", function(depth, sky)
-	if depth or sky then return end
+	if depth or sky or not HS2_WH_RoundActive() then return end
 	local t = CurTime()
 	for i = #shots, 1, -1 do
 		local s = shots[i]
@@ -1020,13 +1026,14 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_NGFX", function(depth, sky)
 			local from = s.from
 			if IsValid(s.owner) then
 				local rb = s.owner:LookupBone("ValveBiped.Bip01_R_Hand")
-				if rb then from = s.owner:GetBonePosition(rb) end
+				if rb then from = s.owner:GetBonePosition(rb) or from end
 			end
 			render.SetMaterial(beamMat)
-			Zig(from, tip, 10, (f >= 1 and s.hit) and 3 or 1, t * 40)
+			local opacity = math.Clamp((life - e) / 0.22, 0, 1)
+			Zig(from, tip, 10, (f >= 1 and s.hit) and 2.4 or 1, t * 24, 235 * opacity)
 			render.SetMaterial(glow)
-			render.DrawSprite(tip, 10, 10, Color(200, 230, 255, 230))
-			if f >= 1 and s.hit then render.DrawSprite(tip, 36 + math.sin(t * 60) * 8, 36, Color(120, 180, 255, 160)) end
+			render.DrawSprite(tip, 9, 9, Color(200, 230, 255, 230 * opacity))
+			if f >= 1 and s.hit then render.DrawSprite(tip, 27 + math.sin(t * 26) * 4, 27, Color(120, 180, 255, 140 * opacity)) end
 		end
 	end
 	for i = #flashes, 1, -1 do
@@ -1052,7 +1059,8 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_NGFX", function(depth, sky)
 		end
 		-- провод шокера: от руки охранника до киллера, пока он держит
 		local k = p:GetNWEntity("HS2_NGTetherEnt")
-		if IsValid(k) and p:GetNWFloat("HS2_NGTetherUntil", 0) > t and p:Alive() then
+		if HS2_WH_IsRoundPlayer(k, TEAM_HS_KILLER) and HS2_WH_IsLiveSurvivor(p)
+			and p:GetNWFloat("HS2_NGTetherUntil", 0) > t then
 			local src = HS2_AccEnt and HS2_AccEnt(p) or p
 			local rb = src:LookupBone("ValveBiped.Bip01_R_Hand")
 			local from = rb and src:GetBonePosition(rb) or p:WorldSpaceCenter()
@@ -1085,6 +1093,7 @@ end)
 
 -- свет от вспышки фонаря (мягкий, без засвета)
 hook.Add("Think", "HS2_NGFlashLight", function()
+	if not HS2_WH_RoundActive() then return end
 	local t = CurTime()
 	for _, fl in ipairs(flashes) do
 		local e = t - fl.t0
@@ -1105,7 +1114,7 @@ end)
 --[[ ОСЛЕПЛЕНИЕ (у киллера): тёмно-серая пелена, без белого. Плавно наползает и плавно сходит. ]]
 hook.Add("RenderScreenspaceEffects", "HS2_NGBlind", function()
 	local me = LocalPlayer()
-	if not IsValid(me) then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(me, TEAM_HS_KILLER) then return end
 	local untilT = me:GetNWFloat("HS2_BlindUntil", 0)
 	local now = CurTime()
 	if untilT <= now then return end

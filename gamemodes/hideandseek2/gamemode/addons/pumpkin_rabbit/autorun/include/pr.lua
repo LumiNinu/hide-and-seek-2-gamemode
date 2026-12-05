@@ -63,58 +63,28 @@ pk_pills.register("pill_PRtoybox",{
 init = function(ply, ent)
     if not IsValid(ent) then return end
 
+    if not SERVER then return end
     local timerName = "CheckPlaySoundPR" .. ent:EntIndex()
-    local soundObj = CreateSound(ent, "dark/PR/idle.wav")
-    local targetVolume = 1
-    local currentVolume = 0
-    local fadeSpeed = 0.7
+    local idle = CreateSound(ent, "dark/PR/idle.wav")
+    if not idle then return end
+    idle:PlayEx(0, 100)
 
-    soundObj:Play()
-    soundObj:ChangeVolume(0, 0) -- start muted
-
-    -- Timer to replay the sound every 30 seconds
-    timer.Create(timerName .. "_Replay", 30, 0, function()
-        if not IsValid(ent) or not IsValid(ply) then
-            if soundObj then soundObj:Stop() end
-            timer.Remove(timerName .. "_Replay")
-            return
-        end
-
-        soundObj:Stop()
-        soundObj:Play()
-        soundObj:ChangeVolume(currentVolume, 0)
-    end)
-
-    -- Timer to adjust volume smoothly every 0.1 seconds
+    local function StopIdle()
+        timer.Remove(timerName)
+        idle:Stop()
+    end
+    ent:CallOnRemove("HS2_PumpkinIdleSound", StopIdle)
     timer.Create(timerName, 0.1, 0, function()
-        if not IsValid(ent) or not IsValid(ply) then
-            if soundObj then soundObj:Stop() end
-            timer.Remove(timerName)
-            timer.Remove(timerName .. "_Replay")
-            return
-        end
-
-        -- Mute if certain lines are playing
-        if ent.killlineplaying or ent.highlightlineplaying or ent.laughlineplaying then
-            targetVolume = 0
-        else
-            local speed = ply:GetVelocity():Length2D()
-            if speed > 80 then
-                targetVolume = 0.35
-            else
-                targetVolume = 1
-            end
-        end
-
-        -- Tween volume
-        currentVolume = Lerp(fadeSpeed, currentVolume, targetVolume)
-        soundObj:ChangeVolume(currentVolume, 0)
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not IsValid(ent) then StopIdle() return end
+        local volume = ply:GetVelocity():Length2D() > 80 and 0.35 or 1
+        if ent.killlineplaying or ent.highlightlineplaying or ent.laughlineplaying then volume = 0 end
+        if not idle:IsPlaying() then idle:PlayEx(0, 100) end
+        idle:ChangeVolume(volume, volume == 0 and 0.12 or 0.28)
     end)
 end,
 
 
-
-	
 --Left Click Attack Function
 attack = {
     mode = 'trigger',

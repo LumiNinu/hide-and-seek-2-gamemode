@@ -130,3 +130,44 @@ function HS2_KillerCdPress(ply, slot)
 	ply.HS2_CdPress = ply.HS2_CdPress or {}
 	ply.HS2_CdPress[slot] = CurTime()
 end
+
+if CLIENT then
+	-- Presentation driven by confirmed pack state. Each adapter describes an
+	-- effect window, not the length of the ability cooldown.
+	local active = {
+		Pumpkin_Rabbit = { [1] = { key = "HS2_PRPreyUntil", kind = "f", tint = Color(255, 156, 80) } },
+		Nosey = { [1] = { key = "HS2_NoseyWHUntil", kind = "f", tint = Color(255, 103, 95) } },
+		The_Witch_Sheep = { [1] = { key = "Rwallhaks", tint = Color(202, 139, 255) } },
+		The_Locust = { [2] = { key = "locust_indomain_gen", bool = true, tint = Color(127, 220, 156) } },
+		The_Withered_Bon = {
+			[1] = { key = "trueform_duration", kind = "f2", tint = Color(193, 215, 232) },
+			[2] = { key = "HS2_BonCarry", bool = true, player = true, tint = Color(193, 215, 232) },
+		},
+		The_Aka_Manto = { [1] = { key = "AkaManto_SilentEnd", flag = "AkaManto_SilentMode", kind = "f", player = true, tint = Color(245, 89, 113) } },
+		Ao_Oni = {
+			[1] = { key = "OniVision", bool = true, tint = Color(164, 154, 255) },
+			[2] = { key = "OniShapeshifted", bool = true, tint = Color(164, 154, 255) },
+		},
+		Sonic_EXE = { [1] = { key = "HS2_ExeChargeAnimUntil", kind = "f", tint = Color(255, 88, 85) } },
+		Sonic_EYX = { [1] = { key = "EYXjumpscare2", bool = true, player = true, tint = Color(223, 121, 218) } },
+		Ignited_Bonnie = { [1] = { key = "BonnieRushdown_Gentoi_Duration", kind = "f", tint = Color(255, 131, 76) } },
+		Indoraptor = {
+			[2] = { key = "HS2_IndoRoarWHUntil", kind = "f", tint = Color(247, 198, 104) },
+			[3] = { key = "INDORAPTOR_TV_ON", bool = true, tint = Color(247, 198, 104) },
+		},
+	}
+
+	function HS2_KillerActiveState(ply, pill, slot, now)
+		local char = active[CharId(ply)]
+		local effect = char and char[slot]
+		if not effect then return end
+		local source = effect.player and ply or pill
+		if not IsValid(source) or (effect.flag and not source:GetNWBool(effect.flag, false)) then return end
+		if effect.bool then
+			if source:GetNWBool(effect.key, false) then return true, nil, effect.tint end
+		else
+			local left = ReadNW(source, effect.key, effect.kind) - now
+			if left > 0 then return true, left, effect.tint end
+		end
+	end
+end

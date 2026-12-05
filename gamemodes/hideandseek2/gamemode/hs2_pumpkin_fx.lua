@@ -254,6 +254,12 @@ if CLIENT then
 	--[[ r51: сюда же можно добавить любое временное состояние: HS2_FXAdd(id, name, dur).
 	     Плашка справа покажет его наравне с тыквенными эффектами. ]]
 	local NAMES, TOTALS = {}, {}
+	local fxRows, fxNext = {}, 0
+	hook.Add("HS2_ClientCharacterFXReset", "HS2_PumpkinFX", function()
+		ACTIVE, NAMES, TOTALS = {}, {}, {}
+		HS2_NVBlockUntil, HS2_PumpkinScare, HS2_PumpkinLook, HS2_PumpkinSense, HS2_PumpkinFear = nil, nil, nil, nil, nil
+		fxRows, fxNext = {}, 0
+	end)
 
 	function HS2_FXAdd(id, name, dur)
 		if not isstring(id) or (tonumber(dur) or 0) <= 0 then return end
@@ -272,6 +278,7 @@ if CLIENT then
 		local e = BY_ID[id]
 		if not e then return end
 		local target = id == "fear_mark" and net.ReadEntity() or NULL
+		if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer()) then return end
 
 		if HS2_ShowToast then
 			local label = e.kind == "trick" and Lang("ПАКОСТЬ: ", "TRICK: ") or (e.kind == "rare" and Lang("РЕДКОЕ: ", "RARE: ") or Lang("УГОЩЕНИЕ: ", "TREAT: "))
@@ -315,8 +322,6 @@ if CLIENT then
 	end
 
 	-- кэш списка: пересобираем 5 раз в секунду, а не каждый кадр (кадры дороже)
-	local fxRows, fxNext = {}, 0
-
 	local function RebuildRows(now)
 		local rows = {}
 		for id, untilT in pairs(ACTIVE) do
@@ -340,6 +345,7 @@ if CLIENT then
 	end
 
 	function HS2_FXRows(now)
+		if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer()) then return {} end
 		if HS2_NVBlockUntil and HS2_NVBlockUntil > now then
 			HS2_FXAdd("nv_block", Lang("Ночное зрение отключено", "Night vision off"), HS2_NVBlockUntil - now)
 		end
@@ -409,6 +415,7 @@ if CLIENT then
 	end
 
 	hook.Add("HUDPaint", "HS2_PumpkinFX_HUD", function()
+		if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer()) then return end
 		if HS2_HUDHidden and HS2_HUDHidden() then return end
 		local now = RealTime()
 

@@ -4175,101 +4175,10 @@ else
     end)
 end)
 
-    net.Receive('indoraptor_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-
-        local hookID = "indoraptor_jumpscare_" .. LocalPlayer():SteamID()
-
-        --print(state)
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 75 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
-
-    net.Receive('indoraptor_pilljumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-    
-        local hookID = "indoraptor_pilljumpscare_" .. LocalPlayer():SteamID()
-    
-        --print(state)
-    
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-    
-                local cam = ent:GetAttachment(ent:LookupAttachment('pillcamera'))
-    
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(true)
-    
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 75 
-    
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-    
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
+    HS2_RegisterCinematic("indoraptor_jumpscare_gen", { fov = 75, transition = 0.7 / 3 })
+    HS2_RegisterCinematic("indoraptor_pilljumpscare_gen", {
+        attachment = "pillcamera", fov = 75, transition = 0.7 / 3, showWeapon = true,
+    })
 end
 
 local function AdvancedPillSound(SoundData, ent)
@@ -4468,12 +4377,15 @@ if CLIENT then
 
     hook.Add("RenderScreenspaceEffects", "Indo_Thermal_RSE_Master", function()
         local lp = LocalPlayer()
-        if not IsValid(lp) then return end
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(lp, TEAM_HS_KILLER) then
+            for _, reg in pairs(regs) do reg.lerp = 0 end
+            return
+        end
 
         local pillEnt = Thermal_GetMappedPillEnt(lp)
         if not IsValid(pillEnt) or not pillEnt.formTable then
             for _, reg in pairs(regs) do
-                reg.lerp = Lerp(FrameTime() * 12, reg.lerp, 0)
+                reg.lerp = Lerp(1 - math.exp(-FrameTime() * 12), reg.lerp, 0)
             end
             return
         end
@@ -4483,12 +4395,12 @@ if CLIENT then
             if not cfg then continue end
 
             if pillEnt.formTable.hud_id ~= cfg.hud_id then
-                reg.lerp = Lerp(FrameTime() * 12, reg.lerp, 0)
+                reg.lerp = Lerp(1 - math.exp(-FrameTime() * 12), reg.lerp, 0)
                 continue
             end
 
             local amt = Thermal_GetAmount(pillEnt, cfg.prefix)
-            reg.lerp = Lerp(FrameTime() * 12, reg.lerp, amt)
+            reg.lerp = Lerp(1 - math.exp(-FrameTime() * 12), reg.lerp, amt)
             if reg.lerp <= 0.001 then continue end
 
             if cfg.vignette and render.DrawMercVignette then

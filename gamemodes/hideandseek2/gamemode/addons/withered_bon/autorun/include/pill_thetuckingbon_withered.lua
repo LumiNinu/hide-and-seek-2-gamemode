@@ -873,103 +873,15 @@ else
     end)
 
     -- Enhanced CLIENT-SIDE jumpscare with neck-breaking effects
-    net.Receive('bon_jumpscare_gen_withered', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-
-        local hookID = "sbon_jumpscare_gen_" .. LocalPlayer():SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. LocalPlayer():SteamID()
-
-        hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-            if not IsValid(ply) or not ply:Alive() or not IsValid(ent) or not state then
-                hook.Remove('CalcView', hookID)
-                hook.Remove('RenderScreenspaceEffects', effectsHookID)
-                if IsValid(ply) then
-                    ply:RemoveFlags(FL_NOTARGET)
-                    ply:Freeze(false)
-                    ply:DrawViewModel(true)
-                end
-                return
-            end
-
-            local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-            if not cam then 
-                hook.Remove('CalcView', hookID) 
-                hook.Remove('RenderScreenspaceEffects', effectsHookID)
-                return 
-            end
-
-            ply:AddFlags(FL_NOTARGET)
-            ply:Freeze(true)
-            ply:DrawViewModel(false)
-
-            local lerpFactor = math.Clamp((CurTime() - startTime) / 0.7, 0, 1)
-            
-            local targetFOV = 60 
-
-            local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-            local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-            local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-            local dl = DynamicLight(ply:EntIndex())
-            if dl then
-                dl.pos = cam.Pos
-                dl.r = 255
-                dl.g = 255
-                dl.b = 255
-                dl.brightness = 0.5
-                dl.Decay = 1000
-                dl.Size = 125
-                dl.DieTime = CurTime() + 0.1
-            end
-
-            local view = {
-                origin = orgiginlerpto,
-                angles = angleslerpto,
-                fov = fov,
-                drawviewer = false
-            }
-            return view
-        end)
-    end)
+    HS2_RegisterCinematic("bon_jumpscare_gen_withered", { transition = 0.7, light = true })
 
     -- Cleanup functions for proper effect removal
     net.Receive("bon_jumpscare_cleanup_withered", function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        
-        local hookID = "sbon_jumpscare_gen_" .. LocalPlayer():SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. LocalPlayer():SteamID()
-        
-        hook.Remove("CalcView", hookID)
-        hook.Remove("RenderScreenspaceEffects", effectsHookID)
-        
-        local ply = LocalPlayer()
-        if IsValid(ply) then
-            ply:RemoveFlags(FL_NOTARGET)
-            ply:DrawViewModel(true)
-        end
-        
-        --print("[BON PILL DEBUG CLIENT] Jumpscare cleaned up")
+        HS2_CinematicCamera("bon_jumpscare_gen_withered", net.ReadEntity(), false)
     end)
 
     net.Receive("bon_emergency_cleanup_withered", function()
-        local ent = net.ReadEntity()
-        
-        local ply = LocalPlayer()
-        local hookID = "sbon_jumpscare_gen_" .. ply:SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. ply:SteamID()
-        
-        hook.Remove("CalcView", hookID)
-        hook.Remove("RenderScreenspaceEffects", effectsHookID)
-        
-        if IsValid(ply) then
-            ply:RemoveFlags(FL_NOTARGET)
-            ply:DrawViewModel(true)
-        end
-        
-        --print("[BON PILL DEBUG CLIENT] Emergency cleanup completed")
+        HS2_CinematicCamera("bon_jumpscare_gen_withered", net.ReadEntity(), false)
     end)
 end
 

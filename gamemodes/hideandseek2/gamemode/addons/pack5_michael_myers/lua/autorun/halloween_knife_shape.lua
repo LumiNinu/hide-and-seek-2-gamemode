@@ -334,7 +334,7 @@ if CLIENT then
  hook.Add("PrePlayerDraw","HalloweenKnife.ShapeInvisible",function(p)if HalloweenKnifeShapeHidden(p,LocalPlayer())then return true end end)
  hook.Add("HUDDrawTargetID","HalloweenKnife.ShapeName",function()local tr=LocalPlayer():GetEyeTrace();if HalloweenKnifeShapeHidden(tr.Entity,LocalPlayer())then return true end end)
  hook.Add("RenderScreenspaceEffects","HalloweenKnife.ShapeWorld",function()
-  if fade<=0 then return end
+  if fade<=0 or not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer(), TEAM_HS_KILLER) then return end
   DrawColorModify({["$pp_colour_addr"]=-.018*fade,["$pp_colour_addg"]=-.005*fade,["$pp_colour_addb"]=.045*fade,
    ["$pp_colour_brightness"]=-.13*fade,["$pp_colour_contrast"]=1+.05*fade,["$pp_colour_colour"]=1-.78*fade,
    ["$pp_colour_mulr"]=-.08*fade,["$pp_colour_mulg"]=-.02*fade,["$pp_colour_mulb"]=.06*fade})

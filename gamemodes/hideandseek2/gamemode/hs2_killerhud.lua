@@ -501,6 +501,7 @@ end)
 net.Receive("HS2_HitboxFX", function()
 	local a = net.ReadEntity()
 	local v = net.ReadEntity()
+	if a == LocalPlayer() then hook.Run("HS2_ClientConfirmedHit") end
 	local t = CurTime() + AttackVolumeTime()
 	if IsValid(a) then HIT_UNTIL[a] = t end
 	if IsValid(v) then HIT_UNTIL[v] = t end

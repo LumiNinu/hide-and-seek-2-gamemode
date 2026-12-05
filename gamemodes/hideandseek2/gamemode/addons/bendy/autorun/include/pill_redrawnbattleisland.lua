@@ -849,57 +849,7 @@ else
     end)
 
 
-    net.Receive('gentoi_Redrawn_cam', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-
-        local hookID = "gentoi_Redrawn_cam_" .. LocalPlayer():SteamID()
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-            local lp = LocalPlayer()
-            if IsValid(lp) then
-                lp:RemoveFlags(FL_NOTARGET)
-                lp:Freeze(false)
-                lp:DrawViewModel(true)
-            end
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 80 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
+    HS2_RegisterCinematic("gentoi_Redrawn_cam", { fov = 80, transition = 0.7 / 3 })
 
     local preservedmats = {
         [0] = Material("icons/redrawn/inkbuttonicon.png"),
@@ -1035,38 +985,54 @@ else
         end
     end)
 
+    local currentPanel
     net.Receive("redrawndomainpopup_ui", function()
         local entity = net.ReadEntity()
         local tvstable = net.ReadTable()
         local player = LocalPlayer()
-        if not IsValid(entity) then return end
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER)
+            or not IsValid(entity) or HS2.GetPillEnt(player) ~= entity then return end
+        local screens = {}
+        for _, tv in ipairs(tvstable) do if IsValid(tv) then screens[#screens + 1] = tv end end
+        if #screens == 0 then return end
+        tvstable = screens
+        if IsValid(currentPanel) then currentPanel:Remove() end
 
         local locustframe = vgui.Create("DFrame")
+        currentPanel = locustframe
         locustframe:SetTitle("")
-        locustframe:SetSize(900*2, 200)
+        locustframe:SetSize(math.min(1200, ScrW() - 48), 200)
         locustframe:Center()
         locustframe:MakePopup()
         locustframe:ShowCloseButton(false)
         locustframe.Paint = function(self, w, h)
             draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 0))
         end
-        locustframe:SetPos(ScrW() / 2 - 450*2, ScrH() - 300)
+        locustframe:SetPos((ScrW() - locustframe:GetWide()) / 2, ScrH() - 270)
 
 
         local currentTV = tvstable[1]
-        locustframe.OnRemove = function() HS2_PillCamReleaseLater() end -- HS2
         local selectedIndex = 1
 
-        local hookID = "locust_cameraview_" .. LocalPlayer():SteamID()
-        HS2_PillCamTakeOver(hookID) -- HS2: захват камеры с возвратом чужих хуков (hs2_addons.lua)
+        local hookID = "HS2_BendyPortalView"
+        HS2_PillCamTakeOver(hookID, entity)
+        local lease = HS2_PillCamState.lease
+        local life = player:GetNWInt("HS2_WHLife", 0)
+        local loopSound
+        locustframe.OnRemove = function()
+            if loopSound then loopSound:Stop() end
+            if HS2_PillCamState.lease == lease then HS2_PillCamReleaseLater(entity) end
+            if currentPanel == locustframe then currentPanel = nil end
+        end
+        locustframe.Think = function(panel)
+            if HS2_PillCamState.lease ~= lease or not HS2_WH_RoundActive()
+                or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER) or player:GetNWInt("HS2_WHLife", 0) ~= life
+                or HS2.GetPillEnt(player) ~= entity or not IsValid(currentTV) then panel:Remove() end
+        end
 
         hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
             if ply == player then
-                if not IsValid(currentTV) then
-                    hook.Remove('CalcView', hookID)
-                    HS2_PillCamReleaseLater()
-                    return
-                end
+                if not IsValid(currentTV) or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) then return end
 
                 local view = {
                     origin = currentTV:GetPos() + currentTV:GetForward() * -25 + Vector(0,0,45),
@@ -1078,7 +1044,7 @@ else
             end
         end)
 
-        local loopSound = CreateSound(LocalPlayer(), "redrawn/bendy/Redrawn_inkportalloop.wav")
+        loopSound = CreateSound(LocalPlayer(), "redrawn/bendy/Redrawn_inkportalloop.wav")
 
         if loopSound then
             loopSound:Play()
@@ -1087,8 +1053,8 @@ else
         end
 
         for i, tv in ipairs(tvstable) do
-            local buttonSize = 100
-            local spacing = 15
+            local spacing = 8
+            local buttonSize = math.min(100, (locustframe:GetWide() - 24 - spacing * (#tvstable - 1)) / #tvstable)
             local centerX = locustframe:GetWide() / 2 - buttonSize / 2
             local yPos = locustframe:GetTall() / 2 - buttonSize / 2
 
@@ -1096,14 +1062,8 @@ else
             button:SetSize(buttonSize, buttonSize)
             button:SetText("")
 
-            if i == 1 then
-                button:SetPos(centerX, yPos)
-            else
-                local step = math.floor((i - 2) / 2) + 1
-                local dir = (i % 2 == 0) and 1 or -1
-                local xPos = centerX + dir * (step * (buttonSize + spacing))
-                button:SetPos(xPos, yPos)
-            end
+            local x = centerX + (i - (#tvstable + 1) / 2) * (buttonSize + spacing)
+            button:SetPos(x, yPos)
 
             button.Paint = function(self, w, h)
                 if selectedIndex == i then
@@ -1112,12 +1072,13 @@ else
                     surface.SetDrawColor(255, 255, 255) 
                 end
                 surface.SetMaterial(preservedmats[0])
-                surface.DrawTexturedRect(0, 0, buttonSize*1.2, buttonSize*1.2)
+                surface.DrawTexturedRect(0, 0, w, h)
 
-                draw.SimpleText(i, "DermaLarge", 58, h / 2 + 10, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                draw.SimpleText(i, "DermaLarge", w / 2, h / 2 + 4, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
 
             button.DoClick = function()
+                if HS2_PillCamState.lease ~= lease or not IsValid(tv) then return end
                 surface.PlaySound("gentoi/anologhorror/locust/camerachance.wav")
                 if currentTV ~= tv then
                     currentTV = tv
@@ -1133,9 +1094,7 @@ else
                     net.WriteAngle(tv:GetAngles() + Angle(0,0,0))
                     net.SendToServer()
                     locustframe:Close()
-                    loopSound:Stop()
 
-                    HS2_PillCamReleaseLater()
                     
                 end
             end

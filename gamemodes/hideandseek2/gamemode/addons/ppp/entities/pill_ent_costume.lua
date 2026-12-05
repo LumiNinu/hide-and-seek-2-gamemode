@@ -330,6 +330,13 @@ function ENT:Think()
         --Anims
         local anims = table.Copy(self.formTable.anims.default or {})
         table.Merge(anims, (IsValid(ply:GetActiveWeapon()) and self.formTable.anims[ply:GetActiveWeapon():GetHoldType()]) or (self.forceAnimSet and self.formTable.anims[self.forceAnimSet]) or {})
+        if self.formTable.exe_initialize and self:GetNWFloat("HS2_ExeChargeAnimUntil", 0) > CurTime() then
+            anims.run = "charge"
+        elseif self.formTable.eyx_initialize and ply:GetNWBool("EYXjumpscare2", false) then
+            anims.run, anims.walk = "idle", "idle"
+        elseif self.formTable.pr_initialize and self:GetNWFloat("HS2_PRPreyPoseUntil", 0) > CurTime() then
+            anims.run = "walk"
+        end
         local anim
         --local useSeqVel=true
         local overrideRate

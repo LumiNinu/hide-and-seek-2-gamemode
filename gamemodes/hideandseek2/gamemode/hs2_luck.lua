@@ -289,7 +289,7 @@ local function Clover()
 	surface.DrawRect(-1, 0, 2, 14)
 end
 
-local flips = {} -- [ply] = { t = старт, win = bool, done = время итога }
+local flips = setmetatable({}, { __mode = "k" })
 local guns = {}  -- [ply] = clientside пистолет
 local failedGunModels = {}
 
@@ -335,6 +335,8 @@ KIT.Draw = function(ply, cosmeticOnly)
 	-- монетка над головой: тихо вращается; при броске взлетает и кувыркается, потом светится итогом
 	local f = flips[ply]
 	local up, spin, face = 7 + math.sin(t * 2) * 0.8, t * 90, nil
+	if f and (cosmeticOnly or f.life ~= ply:GetNWInt("HS2_WHLife", 0)) then f = nil end
+	local confidence = 0
 	if f then
 		local e = t - f.t
 		if e < 0.75 then
@@ -342,6 +344,7 @@ KIT.Draw = function(ply, cosmeticOnly)
 			spin = e * 1400
 		elseif e < 2.2 then
 			face = f.win and GREEN or RED
+			confidence = math.Clamp((2.2 - e) / 0.45, 0, 1)
 		else
 			flips[ply] = nil
 		end
@@ -352,7 +355,7 @@ KIT.Draw = function(ply, cosmeticOnly)
 	ang:RotateAroundAxis(ang:Forward(), 90)
 	if face then
 		render.SetMaterial(glow)
-		render.DrawSprite(cp, 30 * sc, 30 * sc, Color(face.r, face.g, face.b, 150))
+		render.DrawSprite(cp, 30 * sc, 30 * sc, Color(face.r, face.g, face.b, 150 * confidence))
 	end
 	cam.Start3D2D(cp, ang, 0.18 * sc)
 		draw.NoTexture()
@@ -397,10 +400,10 @@ local function Star(cx, cy, r, col)
 end
 
 hook.Add("PostDrawTranslucentRenderables", "HS2_LuckStun", function(depth, sky)
-	if depth or sky then return end
+	if depth or sky or not HS2_WH_RoundActive() then return end
 	local t = CurTime()
 	for _, p in ipairs(player.GetAll()) do
-		if p:Alive() and p:GetNWFloat("HS2_StunUntil", 0) > t then
+		if HS2_WH_IsRoundPlayer(p, TEAM_HS_KILLER) and p:GetNWFloat("HS2_StunUntil", 0) > t then
 			local pill = HS2.GetPillEnt and HS2.GetPillEnt(p)
 			local top
 			if IsValid(pill) then
@@ -428,10 +431,10 @@ end)
 local nextTrail = 0
 hook.Add("Think", "HS2_LuckTrail", function()
 	local t = CurTime()
-	if t < nextTrail then return end
+	if t < nextTrail or not HS2_WH_RoundActive() then return end
 	nextTrail = t + 0.05
 	for _, p in ipairs(player.GetAll()) do
-		if p:Alive() and p:GetNWFloat("HS2_KitAct3", 0) > t and HS2_KitOf(p) == KIT and not p:GetNoDraw() then
+		if HS2_WH_IsLiveSurvivor(p) and p:GetNWFloat("HS2_KitAct3", 0) > t and HS2_KitOf(p) == KIT and not p:GetNoDraw() then
 			local pos = p:GetPos() + Vector(0, 0, 10)
 			local em = ParticleEmitter(pos)
 			if em then
@@ -462,8 +465,9 @@ net.Receive("HS2_LuckFX", function()
 	local ent = net.ReadEntity()
 	local val = net.ReadUInt(8)
 	local me = LocalPlayer()
-	if kind == 1 and IsValid(ent) then
-		flips[ent] = { t = CurTime(), win = val == 1 }
+	if not HS2_WH_RoundActive() then return end
+	if kind == 1 and HS2_WH_IsLiveSurvivor(ent) then
+		flips[ent] = { t = CurTime(), win = val == 1, life = ent:GetNWInt("HS2_WHLife", 0) }
 	elseif kind == 2 and ent == me then
 		if val == 1 then
 			Banner(HS2_TR("ПОВЕЗЛО! +1 удача", "LUCKY! +1 luck"), GREEN)
@@ -479,10 +483,16 @@ net.Receive("HS2_LuckFX", function()
 	end
 end)
 
+hook.Add("HS2_ClientCharacterFXReset", "HS2_LuckBanner", function(ply)
+	banner.text = ""
+	flips[ply] = nil
+end)
+
 hook.Add("HUDPaint", "HS2_LuckBanner", function()
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer()) then return end
 	local e = RealTime() - banner.t
 	if e > 1.6 or banner.text == "" then return end
-	local a = e < 1.2 and 1 or (1.6 - e) / 0.4
+	local a = math.Clamp(e / 0.12, 0, 1) * math.Clamp((1.6 - e) / 0.35, 0, 1)
 	surface.SetFont("HS2_ScoreSmall")
 	local tw, th = surface.GetTextSize(banner.text)
 	local w, h = tw + 40, th + 18

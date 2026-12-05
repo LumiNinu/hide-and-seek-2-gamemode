@@ -513,7 +513,7 @@ end
 
 local mineList, nextScan = {}, 0
 hook.Add("PostDrawTranslucentRenderables", "HS2_TrapDraw", function(depth, sky)
-	if depth or sky then return end
+	if depth or sky or not HS2_WH_RoundActive() then return end
 	local t = CurTime()
 	local me = LocalPlayer()
 	local aura = IsValid(me) and me:Team() == TEAM_HS_SURVIVOR and me:GetNWFloat("HS2_TrapAuraUntil", 0) > t
@@ -524,7 +524,7 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_TrapDraw", function(depth, sky)
 		Stake(w.b)
 	end
 	-- превью растяжки владельцу
-	if IsValid(me) and Pending(me) and HS2_KitOf(me) == KIT then
+	if HS2_WH_IsLiveSurvivor(me) and Pending(me) and HS2_KitOf(me) == KIT then
 		local a = me:GetNWVector("HS2_TrapA", vector_origin)
 		local tr = util.TraceLine({ start = me:EyePos(), endpos = me:EyePos() + me:GetAimVector() * CV("hs2_trap_reach", 200), filter = me, mask = MASK_SOLID })
 		local ok = tr.Hit and a:Distance(tr.HitPos) <= CV("hs2_trap_wire_len", 300)
@@ -548,10 +548,11 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_TrapDraw", function(depth, sky)
 	for _, e in ipairs(mineList) do
 		if IsValid(e) then
 			local armed = e:GetNWBool("HS2_TrapArmed", false)
-			local on = armed and (t * 2) % 1 < 0.5 or (not armed and (t * 6) % 1 < 0.5)
-			if on then
-				render.DrawSprite(e:WorldSpaceCenter() + Vector(0, 0, 8), 14, 14, armed and Color(255, 60, 40) or Color(255, 200, 60))
-			end
+			local flicker = 0.5 + 0.5 * math.sin(t * (armed and 7 or 14) + e:EntIndex() * 0.8)
+			local alpha = 110 + 120 * flicker
+			local tint = armed and Color(255, 65, 38, alpha) or Color(255, 189, 62, alpha)
+			local size = armed and 12 or 9
+			render.DrawSprite(e:WorldSpaceCenter() + Vector(0, 0, 8), size, size, tint)
 		end
 	end
 end)

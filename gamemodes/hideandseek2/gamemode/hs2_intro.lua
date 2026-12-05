@@ -55,6 +55,7 @@ local function Ease(x) x = math.Clamp(x, 0, 1) return 1 - (1 - x) ^ 3 end
 local function Mix(c, d, k) return Color(Lerp(k, c.r, d.r), Lerp(k, c.g, d.g), Lerp(k, c.b, d.b)) end
 
 local function Clear()
+	IN.token = nil
 	if IsValid(IN.mp) then IN.mp:Remove() end
 	if IsValid(IN.mp2) then IN.mp2:Remove() end
 	-- сердцебиение — через CreateSound, чтобы гасло в конце заставки и при пропуске
@@ -236,6 +237,8 @@ end
 function HS2_IntroStart(killers, dur)
 	Clear()
 	if not HS2_IntroFancyEnabled() or dur < 1.5 then return end
+	local token = {}
+	IN.token = token
 	local me = LocalPlayer()
 	local first = killers[1] or {}
 	local char, key = FindChar(first.id)
@@ -255,7 +258,7 @@ function HS2_IntroStart(killers, dur)
 	IN.k = v
 	IN.title = HS2_Upper(char and HS2_CharName(char) or T("Киллер", "Killer"))
 	IN.nick = IsValid(mine.ply) and mine.ply:Nick() or ""
-	IN.surv = math.max(0, #player.GetAll() - #killers)
+	IN.surv = team.NumPlayers(TEAM_HS_SURVIVOR)
 	IN.abil = {}
 	for _, ab in ipairs((char and char.abilities) or {}) do
 		if (isstring(ab) or ab.name) and #IN.abil < 3 then IN.abil[#IN.abil + 1] = (HS2_AbilityText(ab)) end
@@ -278,7 +281,7 @@ function HS2_IntroStart(killers, dur)
 	if Snd(sting) then
 		sound.PlayFile("sound/" .. sting, "noplay", function(ch)
 			if not IsValid(ch) then return end
-			if not IN.k then ch:Stop() return end
+			if IN.token ~= token then ch:Stop() return end
 			ch:SetVolume(0.6)
 			ch:Play()
 			IN.st = ch
@@ -289,10 +292,10 @@ function HS2_IntroStart(killers, dur)
 	if voice and Snd(voice) then
 		local vol = IN.mode == "surv" and 0.55 or 0.85
 		timer.Create("HS2_IntroVoice", 0.9, 1, function()
-			if not IN.k then return end
+			if IN.token ~= token then return end
 			sound.PlayFile("sound/" .. voice, "noplay", function(ch)
 				if not IsValid(ch) then return end
-				if not IN.k then ch:Stop() return end
+				if IN.token ~= token then ch:Stop() return end
 				ch:SetVolume(vol)
 				ch:Play()
 				IN.vc = ch
@@ -376,8 +379,8 @@ function HS2_IntroFancy(t, dur)
 	local W, H = ScrW(), ScrH()
 	local surv = IN.mode == "surv"
 	local isK = IN.mode == "killer"
-	local fadeOut = math.Clamp((dur - t) / 0.45, 0, 1)
-	local a = math.Clamp(t / 0.25, 0, 1) * fadeOut
+	local fadeOut = Ease((dur - t) / 0.45)
+	local a = Ease(t / 0.25) * fadeOut
 	local ac = v.accent
 	-- выжившим — холодный фон с оттенком киллера, ui-цвет мятный
 	local bg = surv and Mix(v.bg, Color(8, 22, 26), 0.55) or v.bg
@@ -415,7 +418,7 @@ function HS2_IntroFancy(t, dur)
 		end
 	end
 
-	for _, mp in ipairs({ IN.mp, IN.mp2 }) do
+	for _, mp in pairs({ IN.mp, IN.mp2 }) do
 		if IsValid(mp) then
 			mp:SetAlpha(255 * a)
 			mp:PaintManual()
@@ -432,9 +435,7 @@ function HS2_IntroFancy(t, dur)
 		surface.DrawRect(px, py, p.s, p.s * (isK and 1.6 or 1))
 	end
 
-	-- плёночные полосы и виньетка (у выживших пульсирует в такт сердцу)
-	surface.SetDrawColor(0, 0, 0, 40 * a)
-	for y = (math.floor(CurTime() * 90) % 6), H, 6 do surface.DrawRect(0, y, W, 2) end
+	-- Виньетка оставляет характер заставки без мельтешения строчек поверх модели.
 	local beat = surv and math.max(0, math.sin(t * 7.5)) ^ 4 or 0
 	Vignette(W, H, a * (1 + beat * 0.8), surv and Color(70 * beat, 0, 0) or Color(0, 0, 0))
 

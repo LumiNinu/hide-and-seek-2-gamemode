@@ -5,13 +5,15 @@ local fadeFrac = 0
 
 local function GetIndoraptorPill()
 	local ply = LocalPlayer()
-	if not IsValid(ply) or not pk_pills or not isfunction(pk_pills.getMappedEnt) then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+		or not pk_pills or not isfunction(pk_pills.getMappedEnt) then return end
 	local ent = pk_pills.getMappedEnt(ply)
 	if IsValid(ent) and ent:GetPillForm() == PILL_ID then return ent end
 end
 
 hook.Add("Think", "INDO_ThermalFadeThink", function()
 	local ent = GetIndoraptorPill()
+	if not IsValid(ent) then fadeFrac = 0 return end
 	local want = IsValid(ent) and ent:GetNWBool("INDORAPTOR_TV_ON", false) and 1 or 0
 	fadeFrac = math.Approach(fadeFrac, want, FrameTime() * 2)
 
@@ -22,9 +24,9 @@ hook.Add("Think", "INDO_ThermalFadeThink", function()
 	dl.pos = ply:EyePos()
 	dl.r, dl.g, dl.b = 10, 10, 10
 	dl.brightness = fadeFrac
-	dl.Size = 3500
-	dl.Decay = 800
-	dl.DieTime = CurTime() + 0.1
+	dl.size = 3500
+	dl.decay = 800
+	dl.dietime = CurTime() + 0.1
 end)
 
 hook.Add("PrePlayerDraw", "INDO_HideSelfInThermal", function(ply)

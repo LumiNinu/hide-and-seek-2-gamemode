@@ -457,18 +457,33 @@ end
 
 -- ритуальный круг: свет, кольца, руны и тихий эмбиент на месте
 local loops = {}
-local function StopLoop(k)
-	local c = loops[k]
-	if IsValid(c) then c:Stop() end
-	loops[k] = nil
+local reviveAudio = {}
+local audioEpoch = 0
+
+local function StopLoop(ply)
+	local state = loops[ply]
+	if state and IsValid(state.channel) then state.channel:Stop() end
+	loops[ply] = nil
+end
+
+local function ClearAngelScene()
+	audioEpoch = audioEpoch + 1
+	for ply in pairs(loops) do StopLoop(ply) end
+	for channel in pairs(reviveAudio) do if IsValid(channel) then channel:Stop() end end
+	reviveAudio = {}
+end
+
+local function RitualVisible(ply)
+	return HS2_WH_RoundActive() and IsValid(ply) and HS2_KitOf(ply) == KIT
+		and ply:GetNWBool("HS2_AngelRitOn", false)
 end
 
 hook.Add("PostDrawTranslucentRenderables", "HS2_AngelRitual", function(depth, sky)
-	if depth or sky then return end
+	if depth or sky or not HS2_WH_RoundActive() then return end
 	local t = CurTime()
 	local eye = EyePos()
 	for _, p in ipairs(player.GetAll()) do
-		if p:GetNWBool("HS2_AngelRitOn", false) then
+		if RitualVisible(p) then
 			local pos = p:GetNWVector("HS2_AngelRit", vector_origin)
 			if pos:DistToSqr(eye) < 2500 * 2500 then
 				render.SetMaterial(glow)
@@ -499,33 +514,34 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_AngelRitual", function(depth, sk
 end)
 
 timer.Create("HS2_AngelLoops", 0.5, 0, function()
-	local seen = {}
-	for _, p in ipairs(player.GetAll()) do
-		local k = p:EntIndex()
-		if p:GetNWBool("HS2_AngelRitOn", false) then
-			seen[k] = true
-			local pos = p:GetNWVector("HS2_AngelRit", vector_origin)
-			local c = loops[k]
-			if IsValid(c) then
-				c:SetPos(pos)
-				c:SetVolume(0.8 * FxVol())
-			elseif c == nil then
-				loops[k] = false -- грузится
-				sound.PlayFile("sound/" .. SND.loop, "3d noblock", function(ch)
-					if not IsValid(ch) then loops[k] = nil return end
-					if loops[k] ~= false then ch:Stop() return end
-					ch:SetPos(pos)
+	for ply in pairs(loops) do if not RitualVisible(ply) then StopLoop(ply) end end
+	for channel in pairs(reviveAudio) do
+		if not IsValid(channel) or channel:GetState() == GMOD_CHANNEL_STOPPED then reviveAudio[channel] = nil end
+	end
+	if not HS2_WH_RoundActive() then return end
+	for _, ply in ipairs(player.GetAll()) do
+		if RitualVisible(ply) then
+			local state = loops[ply]
+			if state and IsValid(state.channel) then
+				state.channel:SetVolume(0.8 * FxVol())
+			elseif not state then
+				state = {}
+				loops[ply] = state
+				sound.PlayFile("sound/" .. SND.loop, "3d noblock noplay", function(ch)
+					if not IsValid(ch) then
+						if loops[ply] == state then loops[ply] = nil end
+						return
+					end
+					if loops[ply] ~= state or not RitualVisible(ply) then ch:Stop() return end
+					state.channel = ch
+					ch:SetPos(ply:GetNWVector("HS2_AngelRit", vector_origin))
 					ch:Set3DFadeDistance(150, 1000)
 					ch:EnableLooping(true)
 					ch:SetVolume(0.8 * FxVol())
 					ch:Play()
-					loops[k] = ch
 				end)
 			end
 		end
-	end
-	for k in pairs(loops) do
-		if not seen[k] then StopLoop(k) end
 	end
 end)
 
@@ -549,18 +565,28 @@ local function Burst(pos, n, col, up)
 	em:Finish()
 end
 
-local flash = 0
+local flash, limboBlend = 0, 0
+hook.Add("HS2_ClientCharacterFXReset", "HS2_AngelScene", function(ply, roundEnded)
+	if roundEnded then ClearAngelScene() end
+	if not ply:Alive() or roundEnded then flash, limboBlend = 0, 0 end
+end)
+hook.Add("ShutDown", "HS2_AngelScene", ClearAngelScene)
+
 net.Receive("HS2_AngelFX", function()
 	local kind = net.ReadUInt(3)
 	local pos = net.ReadVector()
 	local ent = net.ReadEntity()
+	if not HS2_WH_RoundActive() then return end
 	if kind == 1 then -- блок
 		Burst(pos, 26, WHITE, 40)
 	elseif kind == 2 then -- возрождение: тихо на всю карту
 		Burst(pos, 40, GOLD, 90)
 		if ent == LocalPlayer() then flash = CurTime() + 1.2 end
-		sound.PlayFile("sound/" .. SND.res, "noblock", function(ch)
+		local epoch = audioEpoch
+		sound.PlayFile("sound/" .. SND.res, "noblock noplay", function(ch)
 			if not IsValid(ch) then return end
+			if audioEpoch ~= epoch or not HS2_WH_RoundActive() then ch:Stop() return end
+			reviveAudio[ch] = true
 			ch:SetVolume(math.Clamp(HS2_CVN("hs2_angel_res_volume", 0.35) * cvRes:GetFloat() * FxVol(), 0, 1))
 			ch:Play()
 		end)
@@ -575,15 +601,18 @@ end)
 hook.Add("HUDPaint", "HS2_AngelLimbo", function()
 	local me = LocalPlayer()
 	if not IsValid(me) then return end
-	local a = 0
-	if me:GetNWBool("HS2_AngelLimbo", false) then
-		a = 230
-	elseif flash > CurTime() then
-		a = (flash - CurTime()) / 1.2 * 200
-	end
-	if a > 0 then
-		surface.SetDrawColor(255, 250, 235, a)
+	if not HS2_WH_RoundActive() then return end
+	local inLimbo = me:GetNWBool("HS2_AngelLimbo", false)
+	limboBlend = Lerp(1 - math.exp(-FrameTime() * 9), limboBlend, inLimbo and 1 or 0)
+	local burst = HS2_WH_IsLiveSurvivor(me) and math.Clamp((flash - CurTime()) / 1.2, 0, 1) ^ 1.8 or 0
+	local a = math.max(145 * limboBlend, 165 * burst)
+	if a > 1 then
+		surface.SetDrawColor(255, 246, 215, a)
 		surface.DrawRect(0, 0, ScrW(), ScrH())
+	end
+	if inLimbo then
+		draw.SimpleTextOutlined(HS2_TR("Ритуал возвращает тебя", "The ritual is bringing you back"),
+			"HS2_ScoreSmall", ScrW() / 2, ScrH() * 0.64, WHITE, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(63, 48, 25))
 	end
 end)
 

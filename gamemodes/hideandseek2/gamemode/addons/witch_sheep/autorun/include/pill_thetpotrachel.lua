@@ -560,14 +560,15 @@ else
         [0] = Material("icons/rachel_scanning_icon.png")
     }
 
+    local sheepEdge = Material("vgui/gradient-u")
     hook.Add("HUDPaint", "Rachel_hudpaint", function()
-
         local ply = LocalPlayer()
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) then return end
         local pillentity = LocalPlayer().pk_pill_ent
         local screenW, screenH = ScrW(), ScrH()
 
-        if IsValid(pillentity) then
-            if pillentity:GetNWInt("RwallhaksCooldown",0) > 0 then
+        if IsValid(pillentity) and pillentity:GetPillForm() == "PIll_rachel_ah" then
+            if GetConVarString("hs2_hud_skin", "") ~= "forsaken" then
                 surface.SetDrawColor(35, 35, 35, 255) 
                 local iconsize = screenW / 12
                 local xaxis = iconsize / 3
@@ -600,160 +601,21 @@ else
                 end
             end
 
-            if pillentity:GetNWInt("Rwallhaks",0) >= CurTime() then
-                
-                local endTime = pillentity:GetNWInt('Rwallhaks', 0)
-                --
-                local numbfactor = 0.6
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        numbfactor = Lerp((CurTime() - startTime) / fadeDuration, 1, 0.6)
-                    elseif CurTime() > endTime - fadeDuration then
-                        numbfactor = Lerp((endTime - CurTime()) / fadeDuration, 1,0.6)
-                    else
-                        numbfactor = 0.6
-                    end
-                end
-
-                local brightnessfactor = 0
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        brightnessfactor = Lerp((CurTime() - startTime) / fadeDuration, 0, -0.1)
-                    elseif CurTime() > endTime - fadeDuration then
-                        brightnessfactor = Lerp((endTime - CurTime()) / fadeDuration, 0,-0.1)
-                    else
-                        brightnessfactor = -0.1
-                    end
-                end
-
-                local bluefactor = 0
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        bluefactor = Lerp((CurTime() - startTime) / fadeDuration, 0,0.1)
-                    elseif CurTime() > endTime - fadeDuration then
-                        bluefactor = Lerp((endTime - CurTime()) / fadeDuration, 0,0.1)
-                    else
-                        bluefactor = 0.1
-                    end
-                end
-                local pp_colour_contrast = 1
-
-                local colorModify = {
-                    ["$pp_colour_addr"] = bluefactor,
-                    ["$pp_colour_addg"] = 0,
-                    ["$pp_colour_addb"] = bluefactor,
-                    ["$pp_colour_brightness"] = brightnessfactor,
-                    ["$pp_colour_contrast"] = 1,
-                    ["$pp_colour_colour"] = numbfactor,
-                    ["$pp_colour_mulr"] = 0,
-                    ["$pp_colour_mulg"] = 0,
-                    ["$pp_colour_mulb"] = 0
-                }
-
-                DrawColorModify(colorModify)
-
-                -- top
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Yaxis = 0 
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        Yaxis = Lerp((CurTime() - startTime) / fadeDuration, 0-screenH/10, 0)
-                    elseif CurTime() > endTime - fadeDuration then
-                        Yaxis = Lerp((endTime - CurTime()) / fadeDuration, 0-screenH/10,0)
-                    else
-                        Yaxis = 0
-                    end
-                end
-                surface.DrawRect(0, Yaxis, screenW, screenH/14)
-
-                -- bottom
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Yaxis = screenH-screenH/14
-
-                if endTime > CurTime() then
-                    local totalDuration = 10
-                    local startTime = endTime - totalDuration
-                    local fadeDuration = 1
-                    if CurTime() < startTime + fadeDuration then
-                        Yaxis = Lerp((CurTime() - startTime) / fadeDuration, screenH, screenH-screenH/14)
-                    elseif CurTime() > endTime - fadeDuration then
-                        Yaxis = Lerp((endTime - CurTime()) / fadeDuration, screenH, screenH-screenH/14)
-                    else
-                        Yaxis = screenH-screenH/14
-                    end
-                end
-                surface.DrawRect(0, Yaxis, screenW, screenH/13)
-
+            local left = pillentity:GetNWInt("Rwallhaks", 0) - CurTime()
+            if left > 0 then
+                local fade = math.Clamp((10 - left) / 0.8, 0, 1) * math.Clamp(left / 0.85, 0, 1)
+                fade = fade * fade * (3 - 2 * fade)
+                surface.SetMaterial(sheepEdge)
+                surface.SetDrawColor(72, 26, 116, 135 * fade)
+                surface.DrawTexturedRect(0, 0, screenW, screenH * 0.16)
+                surface.DrawTexturedRectRotated(screenW / 2, screenH * 0.92, screenW, screenH * 0.16, 180)
             end
         end
     end)
 
 
-    net.Receive('rachel_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
+    HS2_RegisterCinematic("rachel_jumpscare_gen", { fov = 80, transition = 0.7 / 3 })
 
-        local hookID = "rachel_jumpscare_" .. LocalPlayer():SteamID()
-
-        --print(state)
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 80 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
 
 end
 

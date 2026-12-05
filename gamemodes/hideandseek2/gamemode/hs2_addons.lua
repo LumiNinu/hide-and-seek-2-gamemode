@@ -308,14 +308,14 @@ function HS2_PillCamRelease(ent)
 		if cur[id] == nil then hook.Add("CalcView", id, fn) end
 	end
 
-	st.saved, st.name, st.ent = {}, nil, nil
+	st.saved, st.name, st.ent, st.lease = {}, nil, nil, nil
 end
 
 function HS2_PillCamTakeOver(name, ent)
 	HS2_PillCamRelease()
 
 	local st = HS2_PillCamState
-	st.name, st.ent = name, ent
+	st.name, st.ent, st.lease = name, ent, {}
 
 	for id, fn in pairs(table.Copy(hook.GetTable().CalcView or {})) do
 		if id ~= name and not (isstring(id) and string.StartWith(id, "HS2")) then
@@ -325,16 +325,124 @@ function HS2_PillCamTakeOver(name, ent)
 	end
 end
 
--- из самого CalcView нельзя добавлять хуки (ломается обход таблицы) — откладываем на кадр
+-- Отложенный возврат камеры принадлежит конкретному захвату.
 function HS2_PillCamReleaseLater(ent)
 	local st = HS2_PillCamState
-	if st.releasing then return end
-	st.releasing = true
-
+	local lease = st.lease
+	if not lease or (ent ~= nil and st.ent ~= ent) or lease.releasing then return end
+	lease.releasing = true
 	timer.Simple(0, function()
-		st.releasing = nil
-		HS2_PillCamRelease(ent)
+		if st.lease == lease then HS2_PillCamRelease(ent) end
 	end)
+end
+
+if CLIENT then
+	local previous
+	hook.Add("Think", "HS2_CharacterFXLifecycle", function()
+		local ply = LocalPlayer()
+		if not IsValid(ply) then return end
+		local state = GetGlobalInt("HS2_State", 0)
+		local role, life = ply:Team(), ply:GetNWInt("HS2_WHLife", 0)
+		local observing = ply:GetObserverMode() ~= OBS_MODE_NONE
+		local char, alive = ply:GetNWString("HS2_CharID", ""), ply:Alive()
+		if previous and (state ~= previous.state or role ~= previous.role or life ~= previous.life
+			or char ~= previous.char or alive ~= previous.alive or observing ~= previous.observing or ply ~= previous.ply) then
+			hook.Run("HS2_ClientCharacterFXReset", ply, previous.state == HS2.State.ACTIVE and state ~= HS2.State.ACTIVE)
+		end
+		if not previous then previous = {} end
+		previous.ply, previous.state, previous.role, previous.life = ply, state, role, life
+		previous.char, previous.alive, previous.observing = char, alive, observing
+	end)
+
+	local camera
+	local function ClearCinematic()
+		camera = nil
+		if HS2_PillCamState.name == "HS2_CinematicView" then HS2_PillCamRelease() end
+	end
+	hook.Add("HS2_ClientCharacterFXReset", "HS2_CinematicView", ClearCinematic)
+
+	function HS2_CinematicCamera(id, ent, enabled, config)
+		if not enabled then
+			if camera and camera.id == id and (not IsValid(ent) or camera.ent == ent) then ClearCinematic() end
+			return
+		end
+
+		local ply = LocalPlayer()
+		if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply) or not IsValid(ent) then return end
+		local slot = config.attachment or "camera"
+		if isstring(slot) then slot = ent:LookupAttachment(slot) end
+		if not slot or slot < 1 then return end
+
+		local shot = {
+			id = id, ent = ent, viewer = ply, slot = slot, config = config, started = CurTime(),
+			life = ply:GetNWInt("HS2_WHLife", 0), role = ply:Team(),
+		}
+		camera = shot
+		HS2_PillCamTakeOver("HS2_CinematicView", ent)
+		hook.Add("CalcView", "HS2_CinematicView", function(viewer, pos, angles, fov)
+			if not HS2_CinematicActive(viewer) then return end
+			local attachment = shot.ent:GetAttachment(shot.slot)
+			if not attachment then return end
+			local t = math.Clamp((CurTime() - shot.started) / shot.config.transition, 0, 1)
+			t = t * t * (3 - 2 * t)
+			if shot.config.light then
+				local dl = DynamicLight(viewer:EntIndex())
+				if dl then
+					dl.pos = attachment.Pos
+					dl.r, dl.g, dl.b = 230, 240, 255
+					dl.brightness, dl.size, dl.decay, dl.dietime = 0.45, 125, 950, CurTime() + 0.1
+				end
+			end
+			return {
+				origin = LerpVector(t, pos, attachment.Pos),
+				angles = LerpAngle(t, angles, attachment.Ang),
+				fov = Lerp(t, fov, shot.config.fov or fov),
+				drawviewer = false,
+			}
+		end)
+	end
+
+	function HS2_CinematicActive(viewer)
+		return camera ~= nil and viewer == camera.viewer and HS2_PillCamState.name == "HS2_CinematicView"
+			and HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(viewer, camera.role)
+			and viewer:GetNWInt("HS2_WHLife", 0) == camera.life and IsValid(camera.ent)
+	end
+
+	hook.Add("Think", "HS2_CinematicView", function()
+		if not camera then return end
+		if not HS2_CinematicActive(LocalPlayer()) or CurTime() - camera.started > 30 then ClearCinematic() end
+	end)
+
+	hook.Add("PreDrawViewModel", "HS2_CinematicView", function(_, ply)
+		if HS2_CinematicActive(ply) and not camera.config.showWeapon then return true end
+	end)
+
+	hook.Add("RenderScreenspaceEffects", "HS2_CinematicView", function()
+		if not HS2_CinematicActive(LocalPlayer()) or not camera.config.grade
+			or not camera.ent:GetAttachment(camera.slot) then return end
+		local impact = CurTime() - camera.started - 3.25
+		if impact <= 0 then return end
+		local f = math.Clamp(impact / 0.18, 0, 1)
+		DrawColorModify({
+			["$pp_colour_addr"] = 0.08 * f,
+			["$pp_colour_addg"] = 0,
+			["$pp_colour_addb"] = 0,
+			["$pp_colour_brightness"] = -0.16 * f,
+			["$pp_colour_contrast"] = 1 + 0.22 * f,
+			["$pp_colour_colour"] = 1 - 0.52 * f,
+			["$pp_colour_mulr"] = 0,
+			["$pp_colour_mulg"] = 0,
+			["$pp_colour_mulb"] = 0,
+		})
+	end)
+
+	-- Привязка старых сетевых сообщений к камере через модель и конкретный сценарий.
+	function HS2_RegisterCinematic(name, config)
+		net.Receive(name, function()
+			local ent, enabled = net.ReadEntity(), net.ReadBool()
+			HS2_CinematicCamera(name, ent, enabled, config)
+		end)
+	end
 end
 
 if SERVER then
@@ -517,37 +625,8 @@ if CLIENT then
 	end
 
 	local function ReceiveCamera(mode, ent, state)
-		local ply = LocalPlayer()
-		if not IsValid(ply) then return end
-		if not state then
-			HS2_PillCamRelease()
-			return
-		end
-		if not IsValid(ent) then return end
-		local attachment, fov, tag = CameraConfig(mode, ent)
-		if attachment == "camera" then attachment = ent:LookupAttachment("camera") end
-		if not attachment or attachment < 0 then return end
-		local hookName = "HS2_PillCam_" .. tag .. "_" .. ply:EntIndex()
-		HS2_PillCamTakeOver(hookName, ent)
-		local transitionStart = RealTime()
-		hook.Add("CalcView", hookName, function(viewer, pos, angles, oldFov)
-			if not IsValid(viewer) or not viewer:Alive() or not IsValid(ent) then
-				HS2_PillCamReleaseLater()
-				return
-			end
-			local cam = ent:GetAttachment(attachment)
-			if not cam then
-				HS2_PillCamReleaseLater()
-				return
-			end
-			local progress = math.Clamp((RealTime() - transitionStart) / 0.25, 0, 1)
-			return {
-				origin = LerpVector(progress, pos, cam.Pos),
-				angles = LerpAngle(progress, angles, cam.Ang),
-				fov = fov,
-				drawviewer = false,
-			}
-		end)
+		local attachment, fov = CameraConfig(mode, ent)
+		HS2_CinematicCamera(mode, ent, state, { attachment = attachment, fov = fov, transition = 0.25 })
 	end
 
 	net.Receive("HS2_PillJumpCam", function()

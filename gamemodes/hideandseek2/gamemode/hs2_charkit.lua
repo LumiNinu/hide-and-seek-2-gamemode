@@ -193,6 +193,7 @@ if SERVER then
 		if not IsValid(ply) or not isnumber(kind) then return end
 		local now = CurTime()
 		ply:SetNWInt("HS2_KitActionKind", math.floor(kind))
+		ply:SetNWInt("HS2_KitActionLife", ply:GetNWInt("HS2_WHLife", 0))
 		ply:SetNWFloat("HS2_KitActionStart", now)
 		ply:SetNWFloat("HS2_KitActionUntil", now + math.max(0.1, tonumber(duration) or 0.5))
 	end
@@ -456,12 +457,11 @@ if CLIENT then
 -- КЛИЕНТ: размытие и поворот камеры (HS2_KitDisorient)
 hook.Add("RenderScreenspaceEffects", "HS2_KitBlur", function()
 	local me = LocalPlayer()
-	if not IsValid(me) then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(me) then return end
 	local left = me:GetNWFloat("HS2_BlurUntil", 0) - CurTime()
 	if left <= 0 then return end
 	local k = me:GetNWFloat("HS2_BlurK", 1) * math.Clamp(left / math.min(1, me:GetNWFloat("HS2_BlurLen", 1)), 0, 1)
 	DrawMotionBlur(0.12, 0.85 * k, 0.01)
-	DrawToyTown(math.max(1, math.floor(8 * k)), ScrH())
 	DrawColorModify({ ["$pp_colour_addr"] = 0, ["$pp_colour_addg"] = 0, ["$pp_colour_addb"] = 0, ["$pp_colour_brightness"] = 0,
 		["$pp_colour_contrast"] = 1 - 0.15 * k, ["$pp_colour_colour"] = 1 - 0.5 * k, ["$pp_colour_mulr"] = 0, ["$pp_colour_mulg"] = 0, ["$pp_colour_mulb"] = 0 })
 end)
@@ -579,7 +579,7 @@ local function DrawKitAction(ply)
 	local start = ply:GetNWFloat("HS2_KitActionStart", 0)
 	local untilT = ply:GetNWFloat("HS2_KitActionUntil", 0)
 	local t = CurTime()
-	if kind < 1 or untilT <= t then return end
+	if kind < 1 or untilT <= t or ply:GetNWInt("HS2_KitActionLife", 0) ~= ply:GetNWInt("HS2_WHLife", 0) then return end
 	local elapsed = t - start
 	local src = HS2_AccEnt and HS2_AccEnt(ply) or ply
 	local rb = src:LookupBone("ValveBiped.Bip01_R_Hand")
@@ -701,7 +701,9 @@ end
 hook.Add("PrePlayerDraw", "HS2_KitActionGesture", function(ply)
 	local kind = ply:GetNWInt("HS2_KitActionKind", 0)
 	local start = ply:GetNWFloat("HS2_KitActionStart", 0)
-	if kind < 1 or ply:GetNWFloat("HS2_KitActionUntil", 0) <= CurTime() then
+	if kind < 1 or not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply)
+		or ply:GetNWInt("HS2_KitActionLife", 0) ~= ply:GetNWInt("HS2_WHLife", 0)
+		or ply:GetNWFloat("HS2_KitActionUntil", 0) <= CurTime() then
 		actionSeen[ply] = nil
 		return
 	end
@@ -712,7 +714,7 @@ hook.Add("PrePlayerDraw", "HS2_KitActionGesture", function(ply)
 end)
 
 hook.Add("PostPlayerDraw", "HS2_KitDraw", function(ply)
-	if not IsValid(ply) or not ply:Alive() or ply:GetNoDraw() then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply) or ply:GetNoDraw() then return end
 	local mimicID = ply:GetNWString("HS2_OniMimicChar", "")
 	if mimicID ~= "" then
 		local mimicKit = HS2_KITS[mimicID]
@@ -938,11 +940,11 @@ net.Receive("HS2_KitShot", function()
 	local kind = net.ReadUInt(2)
 	local hit = net.ReadBool()
 	local pos = net.ReadVector()
-	if not IsValid(p) then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(p) then return end
 	local t = CurTime()
 	-- жест выстрела (видят все; у стрелка — в виде от третьего лица)
 	p:AnimRestartGesture(GESTURE_SLOT_ATTACK_AND_RELOAD, ACT_HL2MP_GESTURE_RANGE_ATTACK_PISTOL, true)
-	tpFlash[#tpFlash + 1] = { p = p, kind = kind, t0 = t }
+	tpFlash[#tpFlash + 1] = { p = p, kind = kind, t0 = t, life = p:GetNWInt("HS2_WHLife", 0) }
 	-- искры в точке попадания
 	local ed = EffectData()
 	ed:SetOrigin(pos)
@@ -1081,12 +1083,12 @@ end)
 
 -- вспышка и свет у руки стрелка (вид со стороны)
 hook.Add("PostDrawTranslucentRenderables", "HS2_KitShotTP", function(depth, sky)
-	if depth or sky or #tpFlash == 0 then return end
+	if depth or sky or #tpFlash == 0 or not HS2_WH_RoundActive() then return end
 	local t, me = CurTime(), LocalPlayer()
 	for i = #tpFlash, 1, -1 do
 		local f = tpFlash[i]
 		local e = t - f.t0
-		if e > 0.12 or not IsValid(f.p) then
+		if e > 0.12 or not HS2_WH_IsLiveSurvivor(f.p) or f.p:GetNWInt("HS2_WHLife", 0) ~= f.life then
 			table.remove(tpFlash, i)
 		elseif not (f.p == me and FirstPerson(me)) then
 			local src = HS2_AccEnt and HS2_AccEnt(f.p) or f.p
@@ -1110,6 +1112,11 @@ hook.Add("PostDrawTranslucentRenderables", "HS2_KitShotTP", function(depth, sky)
 			end
 		end
 	end
+end)
+
+hook.Add("HS2_ClientCharacterFXReset", "HS2_KitShotFP", function(_, roundEnded)
+	SHOT.last, SHOT.marker, SHOT.animShotAt = nil, nil, nil
+	if roundEnded then tpFlash = {} end
 end)
 
 hook.Add("ShutDown", "HS2_KitShotFP", function() if IsValid(SHOT.gun) then SHOT.gun:Remove() end end)
@@ -1316,7 +1323,7 @@ local function FinishRunnerChannel(ply, silent)
 	if ply:GetNWInt("HS2_KitActionKind", 0) == 7 then ply:SetNWFloat("HS2_KitActionUntil", 0) end
 	HS2_KitSetActive(ply, 2, 0)
 	ply:SetNWFloat("HS2_RunnerHealActiveUntil", 0)
-	ply:SetNWFloat("HS2_RunnerHealResultUntil", CurTime() + 1.5)
+	ply:SetNWFloat("HS2_RunnerHealResultUntil", not silent and CurTime() + 1.5 or 0)
 	if not silent and channel.healed > 0 then
 		if HS2_Toast then HS2_Toast(ply, HS2_TR("Второе дыхание: +", "Catch Breath: +") .. math.floor(channel.healed + 0.5) .. " HP", 1) end
 	end

@@ -479,54 +479,8 @@ if SERVER then
 
 else
 
-    net.Receive('nosey_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
+    HS2_RegisterCinematic("nosey_jumpscare_gen", { fov = 80, transition = 0.7 })
 
-        local hookID = "nosey_jumpscare_" .. LocalPlayer():SteamID()
-
-        --print(state)
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7), 0, 1)
-                
-                local targetFOV = 80 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
-    
     net.Receive("nosey_scanmap", function()
         local ply, pill = LocalPlayer(), net.ReadEntity()
         if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)

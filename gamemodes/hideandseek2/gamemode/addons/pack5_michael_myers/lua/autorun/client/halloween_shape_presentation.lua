@@ -25,7 +25,8 @@ end
 hook.Add("Think","HalloweenKnife.ShapeAudio",function()
  local p=LocalPlayer();if not IsValid(p)then stopAll();return end
  local w=p:GetActiveWeapon()
- if not p:Alive() or not IsValid(w) or w:GetClass()~="weapon_halloween_knife" then stopAll();return end
+ if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(p, TEAM_HS_KILLER)
+  or not IsValid(w) or w:GetClass()~="weapon_halloween_knife" then stopAll();return end
  local active=p:GetNW2Bool("HK.Shape",false)
  local phase=active and p:GetNW2Int("HK.ShapePhase",0) or 0
  local now=CurTime()
@@ -84,7 +85,7 @@ hook.Add("Think","HalloweenKnife.ShapeBlackTrail",function()
  local now=RealTime()
  local p=LocalPlayer()
  do
-  if IsValid(p) and p==LocalPlayer() and p:Alive() and p:GetNW2Bool("HK.Shape",false) and not p:GetNoDraw() then
+  if HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(p, TEAM_HS_KILLER) and p:GetNW2Bool("HK.Shape",false) and not p:GetNoDraw() then
    local dash=p:GetNW2Float("HK.ShapeDashEnd",0)>CurTime()
    local velocity=p:GetVelocity();local moving=velocity:Length2DSqr()>1600
    local interval=dash and .025 or .085

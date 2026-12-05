@@ -545,33 +545,20 @@ if CLIENT then
         end
     end)
 
+    local huntEdge = Material("vgui/gradient-u")
     hook.Add("HUDPaint", "AkaManto_SilentRedScreen", function()
         local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:GetNWBool("AkaManto_SilentMode", false) or silentStartTime <= 0 then return end
-        local w, h, currentTime = ScrW(), ScrH(), CurTime()
-        local maxAlpha, alpha = 45, 45
-        local fadeIn = currentTime - silentStartTime
-        if fadeIn < 2 then alpha = maxAlpha * (fadeIn / 2) end
-        if quickEndTime > 0 then
-            local quickElapsed = currentTime - quickEndTime
-            alpha = quickElapsed < 0.8 and alpha * (1 - quickElapsed / 0.8) or 0
-        else
-            local fadeOut = silentEndTime - currentTime
-            if fadeOut < 3 then alpha = maxAlpha * (fadeOut / 3) end
-        end
-        alpha = math.Clamp(alpha, 0, maxAlpha)
-        if alpha > 1 then
-            surface.SetDrawColor(150, 0, 0, alpha)
-            surface.DrawRect(0, 0, w, h)
-            for i = 1, 4 do
-                local edgeAlpha = alpha * (1 - i / 5)
-                surface.SetDrawColor(120, 0, 0, edgeAlpha)
-                surface.DrawRect(0, 0, w, i * 30)
-                surface.DrawRect(0, h - i * 30, w, i * 30)
-                surface.DrawRect(0, 0, i * 30, h)
-                surface.DrawRect(w - i * 30, 0, i * 30, h)
-            end
-        end
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not ply:GetNWBool("AkaManto_SilentMode", false) or silentStartTime <= 0 then return end
+        local now, w, h = CurTime(), ScrW(), ScrH()
+        local fadeIn = math.Clamp((now - silentStartTime) / 2, 0, 1)
+        local fadeOut = quickEndTime > 0 and math.Clamp(1 - (now - quickEndTime) / 0.8, 0, 1)
+            or math.Clamp((silentEndTime - now) / 3, 0, 1)
+        local opacity = fadeIn * fadeOut
+        surface.SetMaterial(huntEdge)
+        surface.SetDrawColor(157, 22, 38, 95 * opacity)
+        surface.DrawTexturedRect(0, 0, w, h * 0.19)
+        surface.DrawTexturedRectRotated(w / 2, h * 0.905, w, h * 0.19, 180)
     end)
 
     -- ===== КАМЕРА (УНИВЕРСАЛЬНАЯ, ПО ОБРАЗЦУ TNAF) =====

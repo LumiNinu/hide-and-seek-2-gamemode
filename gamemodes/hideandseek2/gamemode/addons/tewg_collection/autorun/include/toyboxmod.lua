@@ -1261,146 +1261,15 @@ if SERVER then
 else
 
     -- Enhanced CLIENT-SIDE jumpscare with neck-breaking effects
-    net.Receive('bon_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-
-        local hookID = "sbon_jumpscare_gen_" .. LocalPlayer():SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. LocalPlayer():SteamID()
-
-        hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-            if not IsValid(ply) or not ply:Alive() or not IsValid(ent) or not state then
-                hook.Remove('CalcView', hookID)
-                hook.Remove('RenderScreenspaceEffects', effectsHookID)
-                if IsValid(ply) then
-                    ply:RemoveFlags(FL_NOTARGET)
-                    ply:Freeze(false)
-                    ply:DrawViewModel(true)
-                end
-                return
-            end
-
-            local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-            if not cam then 
-                hook.Remove('CalcView', hookID) 
-                hook.Remove('RenderScreenspaceEffects', effectsHookID)
-                return 
-            end
-
-            ply:AddFlags(FL_NOTARGET)
-            ply:Freeze(true)
-            ply:DrawViewModel(false)
-
-            local lerpFactor = math.Clamp((CurTime() - startTime) / 0.7, 0, 1)
-            
-            local targetFOV = 60 
-
-            local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-            local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-            local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-            local view = {
-                origin = orgiginlerpto,
-                angles = angleslerpto,
-                fov = interpolatedFOV,
-                drawviewer = false
-            }
-            return view
-        end)
-
-        -- Enhanced screen effects for neck-breaking scene
-        hook.Add("RenderScreenspaceEffects", effectsHookID, function()
-            if not IsValid(ent) or not state then
-                hook.Remove("RenderScreenspaceEffects", effectsHookID)
-                return
-            end
-
-            local timeSinceStart = CurTime() - startTime
-            
-            -- Neck-breaking effects start after 3.25 seconds
-            if timeSinceStart >= 3.25 then
-                local effectTime = timeSinceStart - 3.25 
-                
-                if effectTime <= 0.1 then
-                    -- Initial flash effect
-                    local flashIntensity = 1 - (effectTime / 0.1) 
-                    
-                    DrawColorModify({
-                        ["$pp_colour_brightness"] = flashIntensity * 0.3,
-                        ["$pp_colour_contrast"] = 1 + flashIntensity * 0.5,
-                        ["$pp_colour_colour"] = 1,
-                        ["$pp_colour_addr"] = flashIntensity * 0.8, 
-                        ["$pp_colour_addg"] = 0,
-                        ["$pp_colour_addb"] = 0,
-                        ["$pp_colour_mulr"] = 1 + flashIntensity * 0.5,
-                        ["$pp_colour_mulg"] = 1 - flashIntensity * 0.3,
-                        ["$pp_colour_mulb"] = 1 - flashIntensity * 0.3
-                    })
-                    
-                else
-                    -- Sustained dark/horror effect
-                    local constantIntensity = 0.8 
-                    
-                    -- Motion blur for disorientation
-                    DrawMotionBlur(0.15, constantIntensity * 0.9, 0.01)
-                    
-                    -- Dark, desaturated look
-                    DrawColorModify({
-                        ["$pp_colour_brightness"] = -constantIntensity * 0.25,
-                        ["$pp_colour_contrast"] = 1 + constantIntensity * 0.4,
-                        ["$pp_colour_colour"] = 1 - constantIntensity * 0.7, 
-                        ["$pp_colour_addr"] = constantIntensity * 0.15,
-                        ["$pp_colour_addg"] = 0,
-                        ["$pp_colour_addb"] = 0,
-                        ["$pp_colour_mulr"] = 1 + constantIntensity * 0.15,
-                        ["$pp_colour_mulg"] = 1 - constantIntensity * 0.2,
-                        ["$pp_colour_mulb"] = 1 - constantIntensity * 0.2
-                    })
-                    
-                    -- Bloom effect for eerie glow
-                    DrawBloom(0.7, constantIntensity * 2.2, 9, 9, 1, 1, 1, 1, 1)
-                end
-            end
-        end)
-    end)
+    HS2_RegisterCinematic("bon_jumpscare_gen", { fov = 60, transition = 0.7, grade = true })
 
     -- Cleanup functions for proper effect removal
     net.Receive("bon_jumpscare_cleanup", function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        
-        local hookID = "sbon_jumpscare_gen_" .. LocalPlayer():SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. LocalPlayer():SteamID()
-        
-        hook.Remove("CalcView", hookID)
-        hook.Remove("RenderScreenspaceEffects", effectsHookID)
-        
-        local ply = LocalPlayer()
-        if IsValid(ply) then
-            ply:RemoveFlags(FL_NOTARGET)
-            ply:DrawViewModel(true)
-        end
-        
-        print("[BON PILL DEBUG CLIENT] Jumpscare cleaned up")
+        HS2_CinematicCamera("bon_jumpscare_gen", net.ReadEntity(), false)
     end)
 
     net.Receive("bon_emergency_cleanup", function()
-        local ent = net.ReadEntity()
-        
-        local ply = LocalPlayer()
-        local hookID = "sbon_jumpscare_gen_" .. ply:SteamID()
-        local effectsHookID = "sbon_jumpscare_effects_" .. ply:SteamID()
-        
-        hook.Remove("CalcView", hookID)
-        hook.Remove("RenderScreenspaceEffects", effectsHookID)
-        
-        if IsValid(ply) then
-            ply:RemoveFlags(FL_NOTARGET)
-            ply:DrawViewModel(true)
-        end
-        
-        print("[BON PILL DEBUG CLIENT] Emergency cleanup completed")
+        HS2_CinematicCamera("bon_jumpscare_gen", net.ReadEntity(), false)
     end)
 end
 
@@ -3395,11 +3264,7 @@ pk_pills.register("pill_exemod",{
             ent:PillSound("charge")
             ply:SetRunSpeed(550)
             ply:SetWalkSpeed(100)
-            ent.formTable.anims.default.run = "charge"
-            timer.Simple(0.7, function()
-                if not IsValid(ent) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
-                ent.formTable.anims.default.run = "run"
-            end)
+            ent:SetNWFloat("HS2_ExeChargeAnimUntil", CurTime() + 0.7)
 
             local damageDealt = false -- Flag to track if damage has been dealt
             local chargeDuration = 1.7 -- Duration of the charge
@@ -3475,7 +3340,6 @@ pk_pills.register("pill_exemod",{
                 if IsValid(ply) then
                     ply:SetRunSpeed(HS2_KRunU())
                     ply:SetWalkSpeed(HS2_KWalkU())
-                    if IsValid(ent) then ent.formTable.anims.default.run = "run" end
                 end
     
                 timer.Remove("damage_heartbeat_" .. ply:EntIndex())
@@ -3835,8 +3699,6 @@ attack2 = {
         if not ply.isInvisible and not ply.isOnCooldown then
             -- Make the player invisible by setting a fully transparent material and color
             --print(ent:GetPuppet())
-            ent.formTable.anims.default.run = "idle"
-            ent.formTable.anims.default.walk = "idle"
             ent:GetPuppet():SetColor(Color(0, 0, 0, 0))
 			ply:SetNWBool("EYXjumpscare2", true)
             ent:PillSound("phase")
@@ -3849,8 +3711,6 @@ attack2 = {
             net.Broadcast()
             timer.Simple(1, function() if IsValid(ply) then ply.InvisEYX = true end end)
         elseif ply.isInvisible and not ply.isOnCooldown and ply.InvisEYX == true then
-            ent.formTable.anims.default.run = "run"
-            ent.formTable.anims.default.walk = "walk"
 		    ply:SetNWBool("EYXjumpscare2", false)
             -- Affect all entities in front of the player within a cone radius
             local startPos = ply:GetPos() + ply:OBBCenter() -- Get the position of the entity
@@ -6019,58 +5879,28 @@ pk_pills.register("pill_pumpkinrabbitmod",{
 init = function(ply, ent)
     if not IsValid(ent) then return end
 
+    if not SERVER then return end
     local timerName = "CheckPlaySoundPR" .. ent:EntIndex()
-    local soundObj = CreateSound(ent, "dark/PR/idle.wav")
-    local targetVolume = 1
-    local currentVolume = 0
-    local fadeSpeed = 0.7
+    local idle = CreateSound(ent, "dark/PR/idle.wav")
+    if not idle then return end
+    idle:PlayEx(0, 100)
 
-    soundObj:Play()
-    soundObj:ChangeVolume(0, 0) -- start muted
-
-    -- Timer to replay the sound every 30 seconds
-    timer.Create(timerName .. "_Replay", 30, 0, function()
-        if not IsValid(ent) or not IsValid(ply) then
-            if soundObj then soundObj:Stop() end
-            timer.Remove(timerName .. "_Replay")
-            return
-        end
-
-        soundObj:Stop()
-        soundObj:Play()
-        soundObj:ChangeVolume(currentVolume, 0)
-    end)
-
-    -- Timer to adjust volume smoothly every 0.1 seconds
+    local function StopIdle()
+        timer.Remove(timerName)
+        idle:Stop()
+    end
+    ent:CallOnRemove("HS2_PumpkinIdleSound", StopIdle)
     timer.Create(timerName, 0.1, 0, function()
-        if not IsValid(ent) or not IsValid(ply) then
-            if soundObj then soundObj:Stop() end
-            timer.Remove(timerName)
-            timer.Remove(timerName .. "_Replay")
-            return
-        end
-
-        -- Mute if certain lines are playing
-        if ent.killlineplaying or ent.highlightlineplaying or ent.laughlineplaying then
-            targetVolume = 0
-        else
-            local speed = ply:GetVelocity():Length2D()
-            if speed > 80 then
-                targetVolume = 0.35
-            else
-                targetVolume = 1
-            end
-        end
-
-        -- Tween volume
-        currentVolume = Lerp(fadeSpeed, currentVolume, targetVolume)
-        soundObj:ChangeVolume(currentVolume, 0)
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not IsValid(ent) then StopIdle() return end
+        local volume = ply:GetVelocity():Length2D() > 80 and 0.35 or 1
+        if ent.killlineplaying or ent.highlightlineplaying or ent.laughlineplaying then volume = 0 end
+        if not idle:IsPlaying() then idle:PlayEx(0, 100) end
+        idle:ChangeVolume(volume, volume == 0 and 0.12 or 0.28)
     end)
 end,
 
 
-
-	
 --Left Click Attack Function
 attack = {
     mode = 'trigger',
@@ -6265,6 +6095,8 @@ attack2 = {
         if ply.OnHold or ent:GetNWInt("m2CD") > now then return end
 
         ent:SetNWInt("m2CD", now + cooldown)
+        ent:SetNWFloat("HS2_PRPreyUntil", now + 8)
+        ent:SetNWFloat("HS2_PRPreyPoseUntil", now + 3)
 
         ent:PillSound("highlight")
         timer.Simple(5, function()
@@ -6276,7 +6108,6 @@ attack2 = {
 
         ply:SetRunSpeed(50)
         ply:SetWalkSpeed(50)
-        ent.formTable.anims.default.run = "walk"
 
         ply.OnHold = true
 
@@ -6292,14 +6123,12 @@ attack2 = {
             ply.OnHold = false
             ply:SetRunSpeed(HS2_KRunU())
             ply:SetWalkSpeed(HS2_KWalkU())
-            ent.formTable.anims.default.run = "run"
         end)
 
         timer.Simple(8, function()
             for _, p in ipairs(people) do
                 if IsValid(p) then p:SetNWBool("PRwallhaksmod", false) end
             end
-            if IsValid(ent) then ent.formTable.anims.default.run = "run" end
         end)
     end,
 },

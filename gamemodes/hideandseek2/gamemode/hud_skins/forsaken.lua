@@ -19,10 +19,15 @@ local DIM = Color(200, 200, 200, 160)
 local RED = Color(230, 60, 60, 255)
 local PINK = Color(240, 120, 130, 255)
 local GOLD = Color(240, 200, 90, 255)
+local ACTIVE_SURVIVOR = Color(132, 220, 173)
 
 surface.CreateFont("HS2_KHud_Key", { font = "Russo One", size = 18, weight = 800, extended = true, antialias = true })
 surface.CreateFont("HS2_KHud_Small", { font = "Russo One", size = 15, weight = 700, extended = true, antialias = true })
 surface.CreateFont("HS2_KHud_Big", { font = "Russo One", size = 44, weight = 800, extended = true, antialias = true })
+
+hook.Add("HS2_ClientCharacterFXReset", "HS2_ForsakenAbilityCue", function(ply)
+	ply.HS2_HudCool, ply.HS2_HudReadyAt = nil, nil
+end)
 
 local function jitter(seed, i) return math.sin(seed * 12.9898 + i * 78.233) * 0.06 end
 
@@ -164,7 +169,7 @@ end
 -- кольца способностей справа снизу + клавиша сверху, название снизу, кд из набора
 local function drawAbilities(ply)
 	-- вне активного раунда способности не нужны: иначе кольца висят в лобби и после раунда
-	if GetGlobalInt("HS2_State", 0) ~= 1 then return end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply) then return end
 	local ab = abilitiesOf(ply)
 	local cid = ply:GetNWString("HS2_CharID", "")
 	local isKiller = ply:Team() == TEAM_HS_KILLER
@@ -181,6 +186,8 @@ local function drawAbilities(ply)
 
 	if n == 0 then return end
 	local kit = HS2_KitOf and HS2_KitOf(ply)
+	local pill = isKiller and HS2.GetPillEnt(ply)
+	local now = CurTime()
 	local pipRows = {}
 	if kit and kit.HudPips then
 		local a, b, c = kit.HudPips(ply)
@@ -209,12 +216,21 @@ local function drawAbilities(ply)
 			-- у киллеров: сначала реальные данные пака, иначе отсчёт от нажатия
 			cdLeft = select(1, HS2_KillerCdLeft(ply, slot)) or 0
 		end
-		local cooling = cdLeft > 0
+		local active, activeLeft, activeTint
+		if slot then
+			if isKiller then
+				active, activeLeft, activeTint = HS2_KillerActiveState(ply, pill, slot, now)
+			elseif kit then
+				activeLeft = ply:GetNWFloat("HS2_KitAct" .. slot, 0) - now
+				active, activeTint = activeLeft > 0, ACTIVE_SURVIVOR
+			end
+		end
+		local cooling = cdLeft > 0 and not active
 
 		-- след состояния: как только кд кончился — короткая вспышка «готово»
 		ply.HS2_HudCool = ply.HS2_HudCool or {}
 		ply.HS2_HudReadyAt = ply.HS2_HudReadyAt or {}
-		if cooling then
+		if cdLeft > 0 then
 			ply.HS2_HudCool[trackKey] = true
 		elseif ply.HS2_HudCool[trackKey] then
 			ply.HS2_HudCool[trackKey] = nil
@@ -228,7 +244,7 @@ local function drawAbilities(ply)
 
 		-- r42: нарисованные бейджи убраны по просьбе — снова свои кольца,
 		-- и секунды кд вернулись в центр: без них не видно, когда способность готова
-		local ringCol = cooling and DIM or WHITE
+		local ringCol = active and activeTint or (cooling and DIM or WHITE)
 		ringProc(cx, cy, S / 2, 100 + i * 13, ringCol, 3 + pulse * 3, math.min(255, (cooling and 170 or 235) + pulse * 20))
 
 		local icon = HS2_AbilIconKey and HS2_AbilIconKey(a) or nil
@@ -257,6 +273,8 @@ local function drawAbilities(ply)
 				surface.SetDrawColor(112, 174, 143, 255)
 				surface.DrawRect(cx - S * 0.3, cy + S * 0.27, bw, 3)
 			end
+		elseif active and activeLeft then
+			label(string.format("%.1f", activeLeft), "HS2_KHud_Key", cx, cy, WHITE)
 		elseif cooling then
 			local txt = cdLeft >= 10 and tostring(math.ceil(cdLeft)) or string.format("%.1f", cdLeft)
 			-- r50: два вида отката подписаны по-разному: «с раунда» и «после использования»
@@ -276,10 +294,12 @@ local function drawAbilities(ply)
 		local readyTxt = HS2_TR("готово", "ready")
 		local abilityName = HS2_AbilityText and HS2_AbilityText(a, ply) or (a.name or "")
 		local sub = HS2_FitText and HS2_FitText(abilityName, "HS2_KHud_Small", S * 0.95, "…") or HS2_UTF8Truncate(abilityName, 18, "…")
-		if not cooling and state and state ~= readyTxt then
+		if active then
+			sub = HS2_TR("Действует", "Active")
+		elseif not cooling and state and state ~= readyTxt then
 			sub = HS2_FitText and HS2_FitText(state, "HS2_KHud_Small", S * 0.95, "…") or state
 		end
-		label(sub, "HS2_KHud_Small", cx, y + S + 14, cooling and DIM or WHITE)
+		label(sub, "HS2_KHud_Small", cx, y + S + 14, ringCol)
 		x = x + S + gap
 	end
 end

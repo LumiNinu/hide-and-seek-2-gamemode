@@ -135,6 +135,10 @@ local PAPER, SHADOW, INK = Color(236, 226, 204), Color(40, 90, 210), Color(34, 2
 local cache = { key = nil, rows = {}, w = 0 }
 local ICON_W = 24 -- r19: место под иконку 18 px слева от строки
 local nextCheck = 0
+local activeInk, pendingInk = Color(42, 105, 75), Color(128, 77, 42)
+hook.Add("HS2_ClientCharacterFXReset", "HS2_AbilityHUD", function()
+	cache.key, cache.rows, nextCheck = nil, {}, 0
+end)
 
 local function CharacterFor(ply, role)
 	local id = ply:GetNWString("HS2_CharID", "")
@@ -148,7 +152,7 @@ local function CharacterFor(ply, role)
 end
 
 function HS2_AbilityCardActive(ply)
-	if not cv:GetBool() or not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_SURVIVOR then return false end
+	if not cv:GetBool() or not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(ply) then return false end
 	if not (HS2_KitOf and HS2_KitOf(ply)) then return false end
 	local char = CharacterFor(ply, "survivor")
 	return char ~= nil and istable(char.abilities) and #char.abilities > 0
@@ -176,8 +180,7 @@ hook.Add("HUDPaint", "HS2_AbilityHUD", function()
 	if not cv:GetBool() or HS2_Intro then return end
 	if GetConVarString("hs2_hud_skin") == "forsaken" then return end
 	local me = LocalPlayer()
-	if not IsValid(me) or not me:Alive() then return end
-	if me:Team() == TEAM_HS_KILLER then return end -- killer pack cards own this HUD
+	if not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(me) then return end
 	if me:GetNWString("HS2_CharID", "") == "survivor_nightguard"
 		and me:GetNWFloat("HS2_NGWatchUntil", 0) > CurTime() then return end
 	local tm = me:Team()
@@ -215,7 +218,7 @@ hook.Add("HUDPaint", "HS2_AbilityHUD", function()
 				if active then st = "+" .. healed .. "/" .. maxHeal .. " HP"
 				elseif result then st = "+" .. healed .. " HP" end
 			end
-			sts[i] = { "  [" .. st .. "]", k }
+			sts[i] = { "  [" .. st .. "]", k == 2 and activeInk or (k == 3 and pendingInk or INK) }
 			w = math.max(w, pad * 2 + ICON_W + surface.GetTextSize(r) + surface.GetTextSize(sts[i][1]))
 		end
 	end
@@ -253,7 +256,7 @@ hook.Add("HUDPaint", "HS2_AbilityHUD", function()
 		local shown = HS2_FitText and HS2_FitText(r, "HS2_ScoreSmall", w - pad * 2 - ICON_W - statusW, "…") or r
 		local tw = draw.SimpleText(shown, "HS2_ScoreSmall", x + pad + ICON_W, ty, INK, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		if s then
-			draw.SimpleText(s[1], "HS2_ScoreSmall", x + pad + ICON_W + tw, ty, INK, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			draw.SimpleText(s[1], "HS2_ScoreSmall", x + pad + ICON_W + tw, ty, s[2], TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		end
 	end
 	for j, p in ipairs(pips) do

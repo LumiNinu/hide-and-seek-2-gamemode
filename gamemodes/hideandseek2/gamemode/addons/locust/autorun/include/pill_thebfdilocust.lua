@@ -232,7 +232,9 @@ else
         [3] = Material("icons/locuststalking_gen.png")
     }
 
+    local domainTransition = math.max(0.1, SoundDuration("gentoi/anologhorror/locust/backintime.wav") * 0.5)
     hook.Add("HUDPaint", "locust_hudpaint", function()
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(LocalPlayer(), TEAM_HS_KILLER) then return end
 
         local ply = LocalPlayer()
         local pillentity = LocalPlayer().pk_pill_ent
@@ -319,134 +321,44 @@ else
 
             end
 
-            if pillentity:GetNWBool('locust_indomain_gen') or ply:GetNWInt("Going2Domain") >= CurTime() or ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                
-                --[[ Kind of flashing lights like, don't like
-                if pillentity:GetNWBool('locust_indomain_gen') and ply:GetNWInt("Going2Domain") < CurTime() and ply:GetNWInt("FadingOut_locus_gen") < CurTime() and ply:GetNWInt("duration2_locust") < CurTime() then
-
-                    surface.SetMaterial(preservedmats[1])
-                    surface.SetDrawColor(255, 255, 255, math.random(100, 200)) 
-                    surface.DrawTexturedRectUV(
-                        0, 0, screenW, screenH,
-                        math.random(), math.random(),
-                        math.random(1, 2), math.random(1, 2) 
-                    )
-                end]]
-
-                local numbfactor = 0.3
-
-                if ply:GetNWInt("Going2Domain") >= CurTime() then
-                    local duration = SoundDuration("gentoi/anologhorror/locust/backintime.wav") *0.50
-                    local lerpFactor = math.Clamp((ply:GetNWInt("Going2Domain")-CurTime() ) / duration, 0, duration)
-                    numbfactor = Lerp(lerpFactor, 0.3, 1)
+            local now = CurTime()
+            local inDomain = pillentity:GetNWBool("locust_indomain_gen", false)
+            local entering = ply:GetNWInt("Going2Domain", 0) - now
+            local exiting = ply:GetNWInt("FadingOut_locus_gen", 0) - now
+            local cut = ply:GetNWInt("duration2_locust", 0)
+            if inDomain or entering > 0 or exiting > 0 then
+                local strength = 1
+                if entering > 0 then
+                    strength = 1 - math.Clamp(entering / math.max(0.1, domainTransition), 0, 1)
+                elseif exiting > 0 then
+                    strength = math.Clamp(exiting, 0, 1)
                 end
-                if ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                    local lerpFactor = math.Clamp((ply:GetNWInt("FadingOut_locus_gen")-CurTime() ) / 1, 0, 1)
-                    numbfactor = Lerp(lerpFactor, 1, 0.3)
+                local blackout = cut > 0 and math.Clamp(1 - math.abs(cut - now), 0, 1) or 0
+                surface.SetDrawColor(5, 13, 14, math.max(52 * strength, 210 * blackout))
+                surface.DrawRect(0, 0, screenW, screenH)
+                surface.SetMaterial(preservedmats[1])
+                surface.SetDrawColor(147, 214, 169, 30 * strength)
+                surface.DrawTexturedRectUV(0, 0, screenW, screenH, 0, now * 0.055 % 1, 1, 1 + now * 0.055 % 1)
+                if inDomain and entering <= 0 and exiting <= 0 then
+                    draw.SimpleText(HS2_TR("Экран ", "Screen ") .. pillentity:GetNWInt("CurrentSpectatingCamera", 0),
+                        "CloseCaption_BoldItalic", 24, 32, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
                 end
-
-                local brightnessfactor = 0
-                if ply:GetNWInt("duration2_locust") >= CurTime() then 
-                    local lerpFactor = math.Clamp((ply:GetNWInt("duration2_locust")-CurTime() ) / 1, 0, 1)
-                    brightnessfactor = Lerp(lerpFactor, -1, 0)
-                else
-                    if ply:GetNWInt("duration2_locust") + 1 >= CurTime() then 
-                        local lerpFactor = math.Clamp((ply:GetNWInt("duration2_locust")+1-CurTime() ) / 1, 0, 1)
-                        brightnessfactor = Lerp(lerpFactor, 0, -1)
-                    end
-                end
-
-                local pp_colour_contrast = 1
-
-                local colorModify = {
-                    ["$pp_colour_addr"] = 0,
-                    ["$pp_colour_addg"] = 0,
-                    ["$pp_colour_addb"] = 0,
-                    ["$pp_colour_brightness"] = brightnessfactor,
-                    ["$pp_colour_contrast"] = 1,
-                    ["$pp_colour_colour"] = numbfactor,
-                    ["$pp_colour_mulr"] = 0,
-                    ["$pp_colour_mulg"] = 0,
-                    ["$pp_colour_mulb"] = 0
-                }
-
-                DrawColorModify(colorModify)
-
-                -- left
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Xaxis = 0
-                if ply:GetNWInt("Going2Domain") >= CurTime() then
-                    local duration = SoundDuration("gentoi/anologhorror/locust/backintime.wav") *0.50
-                    local lerpFactor = math.Clamp((ply:GetNWInt("Going2Domain")-CurTime() ) / duration, 0, duration)
-                    Xaxis = Lerp(lerpFactor, 0, 0 - screenW/5)
-                end
-                if ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                    local lerpFactor = math.Clamp((ply:GetNWInt("FadingOut_locus_gen")-CurTime() ) / 1, 0, 1)
-                    Xaxis = Lerp(lerpFactor, 0 - screenW/5, 0)
-                end
-
-                surface.DrawRect(Xaxis, 0, screenW/5, screenH)
-
-                -- right
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Xaxis = screenW-screenW/5
-                if ply:GetNWInt("Going2Domain") >= CurTime() then
-                    local duration = SoundDuration("gentoi/anologhorror/locust/backintime.wav") *0.50
-                    local lerpFactor = math.Clamp((ply:GetNWInt("Going2Domain")-CurTime() ) / duration, 0, duration)
-                    Xaxis = Lerp(lerpFactor, screenW-screenW/5, screenW)
-                end
-                if ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                    local lerpFactor = math.Clamp((ply:GetNWInt("FadingOut_locus_gen")-CurTime() ) / 1, 0, 1)
-                    Xaxis = Lerp(lerpFactor, screenW, screenW-screenW/5)
-                end
-                surface.DrawRect(Xaxis, 0, screenW/5, screenH)
-
-                -- top
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Yaxis = 0
-                if ply:GetNWInt("Going2Domain") >= CurTime() then
-                    local duration = SoundDuration("gentoi/anologhorror/locust/backintime.wav") *0.50
-                    local lerpFactor = math.Clamp((ply:GetNWInt("Going2Domain")-CurTime() ) / duration, 0, duration)
-                    Yaxis = Lerp(lerpFactor, 0, 0-screenH/10)
-                end
-                if ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                    local lerpFactor = math.Clamp((ply:GetNWInt("FadingOut_locus_gen")-CurTime() ) / 1, 0, 1)
-                    Yaxis = Lerp(lerpFactor, 0-screenH/10, 0)
-                end
-                surface.DrawRect(0, Yaxis, screenW, screenH/10)
-
-                -- bottom
-                surface.SetDrawColor(0, 0, 0, 255) 
-
-                local Yaxis = screenH-screenH/10
-                if ply:GetNWInt("Going2Domain") >= CurTime() then
-                    local duration = SoundDuration("gentoi/anologhorror/locust/backintime.wav") *0.50
-                    local lerpFactor = math.Clamp((ply:GetNWInt("Going2Domain")-CurTime() ) / duration, 0, duration)
-                    Yaxis = Lerp(lerpFactor, screenH-screenH/10, screenH)
-                end
-                if ply:GetNWInt("FadingOut_locus_gen") >= CurTime() then
-                    local lerpFactor = math.Clamp((ply:GetNWInt("FadingOut_locus_gen")-CurTime() ) / 1, 0, 1)
-                    Yaxis = Lerp(lerpFactor, screenH, screenH-screenH/10)
-                end
-                surface.DrawRect(0, Yaxis, screenW, screenH/10)
-
-                if pillentity:GetNWBool('locust_indomain_gen') and ply:GetNWInt("Going2Domain") < CurTime() and ply:GetNWInt("FadingOut_locus_gen") < CurTime() and ply:GetNWInt("duration2_locust") < CurTime() then
-
-                    draw.SimpleText('Television '.. pillentity:GetNWInt("CurrentSpectatingCamera"), "CloseCaption_BoldItalic", 0 +ScreenScale(15), 0 + ScreenScale(15), Color(255, 255, 255), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-                end
-
             end
         end
     end)
 
+    local currentPanel
     net.Receive("locustdomainpopup_ui", function()
         local entity = net.ReadEntity()
         local tvstable = net.ReadTable()
         local player = LocalPlayer()
-        if not IsValid(entity) then return end
+        if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER)
+            or not IsValid(entity) or HS2.GetPillEnt(player) ~= entity then return end
+        local screens = {}
+        for _, tv in ipairs(tvstable) do if IsValid(tv) then screens[#screens + 1] = tv end end
+        if #screens == 0 then return end
+        tvstable = screens
+        if IsValid(currentPanel) then currentPanel:Remove() end
 
         local function resetthepowerbreak(chosen, numb, bool)
             for i,v in ipairs(tvstable) do
@@ -467,33 +379,42 @@ else
         end
 
         local locustframe = vgui.Create("DFrame")
+        currentPanel = locustframe
         locustframe:SetTitle("")
-        locustframe:SetSize(900, 200)
+        locustframe:SetSize(math.min(900, ScrW() - 48), 200)
         locustframe:Center()
         locustframe:MakePopup()
         locustframe:ShowCloseButton(false)
         locustframe.Paint = function(self, w, h)
             draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 0))
         end
-        locustframe:SetPos(ScrW() / 2 - 450, ScrH() - 300)
+        locustframe:SetPos((ScrW() - locustframe:GetWide()) / 2, ScrH() - 270)
 
         local currentTV = tvstable[1]
-        locustframe.OnRemove = function() HS2_PillCamReleaseLater() end -- HS2
         resetthepowerbreak(tvstable[1],1, false)
         local selectedIndex = 1 
         pk_pills.getMappedEnt(LocalPlayer()):SetNWInt("CurrentSpectatingCamera",selectedIndex)
 
 
-        local hookID = "locust_cameraview_" .. LocalPlayer():SteamID()
-        HS2_PillCamTakeOver(hookID) -- HS2: захват камеры с возвратом чужих хуков (hs2_addons.lua)
+        local hookID = "HS2_LocustTVView"
+        HS2_PillCamTakeOver(hookID, entity)
+        local lease = HS2_PillCamState.lease
+        local life = player:GetNWInt("HS2_WHLife", 0)
+        local loopSound
+        locustframe.OnRemove = function()
+            if loopSound then loopSound:Stop() end
+            if HS2_PillCamState.lease == lease then HS2_PillCamReleaseLater(entity) end
+            if currentPanel == locustframe then currentPanel = nil end
+        end
+        locustframe.Think = function(panel)
+            if HS2_PillCamState.lease ~= lease or not HS2_WH_RoundActive()
+                or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER) or player:GetNWInt("HS2_WHLife", 0) ~= life
+                or HS2.GetPillEnt(player) ~= entity or not IsValid(currentTV) then panel:Remove() end
+        end
 
         hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
             if ply == player then
-                if not IsValid(currentTV) then
-                    hook.Remove('CalcView', hookID)
-                    HS2_PillCamReleaseLater()
-                    return
-                end
+                if not IsValid(currentTV) or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) then return end
 
                 local view = {
                     origin = currentTV:GetPos() + Vector(0,0,10),
@@ -507,8 +428,8 @@ else
 
 
         for i, tv in ipairs(tvstable) do
-            local buttonSize = 100
-            local spacing = 15
+            local spacing = 8
+            local buttonSize = math.min(100, (locustframe:GetWide() - 24 - spacing * (#tvstable - 1)) / #tvstable)
             local centerX = locustframe:GetWide() / 2 - buttonSize / 2
             local yPos = locustframe:GetTall() / 2 - buttonSize / 2
 
@@ -516,14 +437,8 @@ else
             button:SetSize(buttonSize, buttonSize)
             button:SetText("")
 
-            if i == 1 then
-                button:SetPos(centerX, yPos)
-            else
-                local step = math.floor((i - 2) / 2) + 1
-                local dir = (i % 2 == 0) and 1 or -1
-                local xPos = centerX + dir * (step * (buttonSize + spacing))
-                button:SetPos(xPos, yPos)
-            end
+            local x = centerX + (i - (#tvstable + 1) / 2) * (buttonSize + spacing)
+            button:SetPos(x, yPos)
 
             button.Paint = function(self, w, h)
                 if selectedIndex == i then
@@ -532,12 +447,13 @@ else
                     surface.SetDrawColor(255, 255, 255) 
                 end
                 surface.SetMaterial(preservedmats[0])
-                surface.DrawTexturedRect(0, 0, buttonSize, buttonSize)
+                surface.DrawTexturedRect(0, 0, w, h)
 
-                draw.SimpleText(i, "DermaLarge", 40, h / 2 + 20, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                draw.SimpleText(i, "DermaLarge", w / 2, h / 2 + 4, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
 
             button.DoClick = function()
+                if HS2_PillCamState.lease ~= lease or not IsValid(tv) then return end
                 surface.PlaySound("gentoi/anologhorror/locust/camerachance.wav")
                 if currentTV ~= tv then
                     currentTV = tv
@@ -557,7 +473,6 @@ else
                     net.SendToServer()
                     locustframe:Close()
 
-                    HS2_PillCamReleaseLater()
                     
                 end
             end
@@ -565,53 +480,8 @@ else
     end)
 
 
-    net.Receive('locust_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
+    HS2_RegisterCinematic("locust_jumpscare_gen", { fov = 80, transition = 0.7 / 3 })
 
-        local hookID = "locust_jumpscare_" .. LocalPlayer():SteamID()
-
-        --print(state)
-
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then
-                        ply:RemoveFlags(FL_NOTARGET)
-                        ply:Freeze(false)
-                        ply:DrawViewModel(true)
-                    end
-                    return
-                end
-
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                
-                local targetFOV = 80 
-
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-
-                local view = {
-                    origin = orgiginlerpto,
-                    angles = angleslerpto,
-                    fov = interpolatedFOV,
-                    drawviewer = false
-                }
-                return view
-            end)
-        end
-    end)
 
 end
 

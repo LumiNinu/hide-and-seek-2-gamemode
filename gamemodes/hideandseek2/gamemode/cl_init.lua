@@ -4407,56 +4407,108 @@ hook.Add("HUDPaint", "HS2_SurvivorCrosshair", function()
 	surface.DrawRect(x - 1, y - 1, 2, 2)
 end)
 
-local HS2_DamageHits = {}
-local HS2_DamageFlashUntil = 0
+local damageHits, damageAt, damageStrength = {}, 0, 0
+local damageMaterial = {
+	Material("vgui/gradient-u"), Material("vgui/gradient-d"),
+	Material("vgui/gradient-l"), Material("vgui/gradient-r"),
+}
+local hitConfirmAt = 0
 
-net.Receive("HS2_DamageFX", function()
-	local pos = net.ReadVector()
-	local damage = net.ReadFloat()
-	HS2_DamageHits[#HS2_DamageHits + 1] = { pos = pos, damage = damage, time = CurTime() }
-	HS2_DamageFlashUntil = CurTime() + 0.18
+hook.Add("HS2_ClientCharacterFXReset", "HS2_CombatPresentation", function(_, roundEnded)
+	damageHits, damageAt, damageStrength, hitConfirmAt = {}, 0, 0, 0
+	HS2_ActiveFX, HS2_Flash, HS2_Vignette = {}, nil, nil
+	if roundEnded and HS2_Intro then HS2_IntroSkip() end
 end)
 
+hook.Add("HS2_ClientConfirmedHit", "HS2_CombatPresentation", function()
+	if HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(LocalPlayer(), TEAM_HS_KILLER) then hitConfirmAt = CurTime() end
+end)
+
+net.Receive("HS2_DamageFX", function()
+	local pos, damage = net.ReadVector(), net.ReadFloat()
+	local me = LocalPlayer()
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(me, TEAM_HS_SURVIVOR) or damage <= 0 then return end
+	local now = CurTime()
+	local heading = (pos - me:EyePos()):Angle().y
+	local hit
+	for _, existing in ipairs(damageHits) do
+		if math.abs(math.AngleDifference(heading, existing.heading)) < 22 then
+			hit = existing
+			break
+		end
+	end
+	if not hit then
+		if #damageHits >= 4 then table.remove(damageHits, 1) end
+		hit = {}
+		damageHits[#damageHits + 1] = hit
+	end
+	hit.heading, hit.time, hit.strength = heading, now, math.Clamp(damage / 50, 0.3, 1)
+	local remaining = math.Clamp((damageAt + 0.25 - now) / 0.25, 0, 1)
+	damageStrength = math.max(damageStrength * remaining, hit.strength)
+	damageAt = now
+end)
+
+local function DamageArc(cx, cy, radius, heading, strength, opacity)
+	local arc = 0.20 + 0.14 * strength
+	surface.SetDrawColor(255, 98, 76, opacity)
+	for i = 0, 9 do
+		local t = i / 10 - 0.5
+		local a, b = heading + arc * t * 2, heading + arc * (t + 0.1) * 2
+		local inner = radius - (2 + 5 * strength) * (1 - 1.65 * math.abs(t + 0.05))
+		surface.DrawPoly({
+			{x = cx + math.sin(a) * inner, y = cy - math.cos(a) * inner},
+			{x = cx + math.sin(a) * radius, y = cy - math.cos(a) * radius},
+			{x = cx + math.sin(b) * radius, y = cy - math.cos(b) * radius},
+			{x = cx + math.sin(b) * inner, y = cy - math.cos(b) * inner},
+		})
+	end
+end
+
 hook.Add("HUDPaint", "HS2_DamageIndicator", function()
-	local ply = LocalPlayer()
-	if not IsValid(ply) or not ply:Alive() then
-		HS2_DamageHits = {}
+	local me = LocalPlayer()
+	if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(me)
+		or HS2_HUDHidden() or gui.IsGameUIVisible() or HS2_CinematicActive(me) then return end
+	local now, w, h = CurTime(), ScrW(), ScrH()
+	local cx, cy = w / 2, h / 2
+	if me:Team() == TEAM_HS_KILLER then
+		local t = (now - hitConfirmAt) / 0.21
+		if hitConfirmAt > 0 and t < 1 then
+			local a = 210 * (1 - t) ^ 1.6
+			local gap = 9 + t * 5
+			surface.SetDrawColor(250, 230, 215, a)
+			for sx = -1, 1, 2 do
+				for sy = -1, 1, 2 do
+					surface.DrawLine(cx + sx * gap, cy + sy * gap, cx + sx * (gap + 5), cy + sy * (gap + 5))
+				end
+			end
+		end
 		return
 	end
 
-	local now = CurTime()
-	local eye = ply:EyePos()
-	local yaw = EyeAngles().y
-	local cx, cy = ScrW() * 0.5, ScrH() * 0.5
-	local radius = math.min(ScrW(), ScrH()) * 0.18
-
-	draw.NoTexture()
-	for i = #HS2_DamageHits, 1, -1 do
-		local hit = HS2_DamageHits[i]
-		local age = now - hit.time
-		if age > 0.9 then
-			table.remove(HS2_DamageHits, i)
-		else
-			local delta = math.AngleDifference((hit.pos - eye):Angle().y, yaw)
-			local alpha = math.floor(255 * (1 - age / 0.9))
-			surface.SetDrawColor(255, 70, 60, alpha)
-			for j = 0, 7 do
-				local a0 = math.rad(delta - 14 + j * 3.5)
-				local a1 = math.rad(delta - 14 + (j + 1) * 3.5)
-				surface.DrawLine(cx + math.sin(a0) * radius, cy - math.cos(a0) * radius,
-					cx + math.sin(a1) * radius, cy - math.cos(a1) * radius)
-			end
-		end
+	local fade = math.Clamp((damageAt + 0.25 - now) / 0.25, 0, 1)
+	if damageAt > 0 and fade > 0 then
+		local edge = math.max(16, math.floor(h * 0.13))
+		surface.SetDrawColor(180, 34, 22, 105 * damageStrength * fade ^ 2)
+		surface.SetMaterial(damageMaterial[1])
+		surface.DrawTexturedRect(0, 0, w, edge)
+		surface.SetMaterial(damageMaterial[2])
+		surface.DrawTexturedRect(0, h - edge, w, edge)
+		surface.SetMaterial(damageMaterial[3])
+		surface.DrawTexturedRect(0, 0, edge, h)
+		surface.SetMaterial(damageMaterial[4])
+		surface.DrawTexturedRect(w - edge, 0, edge, h)
 	end
 
-	if now < HS2_DamageFlashUntil then
-		local alpha = math.floor(110 * (HS2_DamageFlashUntil - now) / 0.18)
-		local w, h, edge = ScrW(), ScrH(), math.max(2, math.floor(ScrH() * 0.018))
-		surface.SetDrawColor(255, 35, 30, alpha)
-		surface.DrawRect(0, 0, w, edge)
-		surface.DrawRect(0, h - edge, w, edge)
-		surface.DrawRect(0, 0, edge, h)
-		surface.DrawRect(w - edge, 0, edge, h)
+	draw.NoTexture()
+	for i = #damageHits, 1, -1 do
+		local hit = damageHits[i]
+		local t = (now - hit.time) / 0.85
+		if t >= 1 then
+			table.remove(damageHits, i)
+		else
+			local delta = math.rad(math.AngleDifference(EyeAngles().y, hit.heading))
+			DamageArc(cx, cy, math.min(w, h) * (0.18 + 0.012 * t), delta, hit.strength, 235 * (1 - t) ^ 1.5)
+		end
 	end
 end)
 
@@ -5012,6 +5064,7 @@ hook.Add("HUDPaint", "HS2_LMSConfetti", function()
 end)
 
 hook.Add("CalcView", "HS2_FXZoom", function(ply, pos, ang, fov)
+	if HS2_CinematicActive(ply) then return end
 	local z = HS2_ActiveFX.zoom
 
 	if not z or not z.endTime or CurTime() >= z.endTime then

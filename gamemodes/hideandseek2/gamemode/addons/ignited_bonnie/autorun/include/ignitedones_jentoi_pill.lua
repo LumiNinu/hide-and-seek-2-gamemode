@@ -562,7 +562,7 @@ else
     end
 
     hook.Add("PostDrawTranslucentRenderables", "ignitedbonnie_eye_flicker_fx", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingSkybox then return end
+        if bDrawingDepth or bDrawingSkybox or not HS2_WH_RoundActive() then return end
         local me = LocalPlayer()
         if not IsValid(me) then return end
         local now = CurTime()
@@ -573,11 +573,13 @@ else
             local far = EyeLightFar(c.ent, c.puppet, origin, c.ang, 360)
             local alpha = c.flickering and 22 or 10
             if c.rushing then alpha = alpha * 1.3 end
-            render.StartBeam(3, 28, EYE_CORE, Color(255, 18, 12, alpha))
+            render.SetMaterial(EYE_CORE)
+            render.StartBeam(2)
             render.AddBeam(origin, 2, 0, Color(255, 18, 12, alpha))
             render.AddBeam(origin + c.dir * far, 30, 1, Color(255, 18, 12, 0))
             render.EndBeam()
-            render.StartBeam(5, 48, EYE_CORE, Color(255, 18, 12, math.floor(alpha * 0.28)))
+            render.SetMaterial(EYE_CORE)
+            render.StartBeam(2)
             render.AddBeam(origin, 4, 0, Color(255, 18, 12, math.floor(alpha * 0.28)))
             render.AddBeam(origin + c.dir * far, 52, 1, Color(255, 18, 12, 0))
             render.EndBeam()
@@ -592,7 +594,10 @@ else
 
     hook.Add("Think", "ignitedbonnie_eye_light_update", function()
         local me = LocalPlayer()
-        if not IsValid(me) then return end
+        if not IsValid(me) or not HS2_WH_RoundActive() then
+            for ent in pairs(eyeLights) do KillEyeLight(ent) end
+            return
+        end
         local now = CurTime()
         local candidates = CollectEyeCandidates(now, me:GetPos(), false)
         local projected = EyeLightSupported()
@@ -618,9 +623,9 @@ else
                     dl.pos = c.mid + c.dir * 60
                     dl.r, dl.g, dl.b = 255, 18, 12
                     dl.brightness = c.flickering and 1.4 or 0.55
-                    dl.Size = 180
-                    dl.Decay = 900
-                    dl.DieTime = now + 0.1
+                    dl.size = 180
+                    dl.decay = 900
+                    dl.dietime = now + 0.1
                     used = used + 1
                 end
             end
@@ -637,35 +642,7 @@ else
         for ent in pairs(eyeLights) do KillEyeLight(ent) end
     end)
 
-    net.Receive('ignited_jumpscare_gen', function()
-        local ent = net.ReadEntity()
-        local state = net.ReadBool()
-        local startTime = CurTime()
-        local hookID = "ignited_jumpscare_" .. LocalPlayer():SteamID()
-        if not state then
-            hook.Remove('CalcView', hookID)
-        else
-            hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
-                if not IsValid(ply) or not ply:Alive() or !IsValid(ent) then
-                    hook.Remove('CalcView', hookID)
-                    if IsValid(ply) then ply:RemoveFlags(FL_NOTARGET) ply:Freeze(false) ply:DrawViewModel(true) end
-                    return
-                end
-                local cam = ent:GetAttachment(ent:LookupAttachment('camera'))
-                if not cam then return end -- HS2: у модели нет attachment camera
-                ply:AddFlags(FL_NOTARGET)
-                ply:Freeze(true)
-                ply:DrawViewModel(false)
-                local lerpFactor = math.Clamp((CurTime() - startTime) / (0.7/3), 0, 1)
-                local targetFOV = 80
-                local orgiginlerpto = LerpVector(lerpFactor, pos, cam.Pos)
-                local angleslerpto = LerpAngle(lerpFactor, angles, cam.Ang)
-                local interpolatedFOV = Lerp(lerpFactor, fov, targetFOV)
-                local view = { origin = orgiginlerpto, angles = angleslerpto, fov = interpolatedFOV, drawviewer = false }
-                return view
-            end)
-        end
-    end)
+    HS2_RegisterCinematic("ignited_jumpscare_gen", { fov = 80, transition = 0.7 / 3 })
 
     -- ========================================================================
     -- КЛИЕНТСКИЕ ШАГИ IGNITED BONNIE (финальная версия)

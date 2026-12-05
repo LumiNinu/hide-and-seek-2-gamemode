@@ -924,11 +924,11 @@ if CLIENT then
 		local owner = IsValid(source) and (source:IsPlayer() and source or HS2_KitKillerOf and HS2_KitKillerOf(source)) or nil
 		local name = string.lower(data.SoundName or data.OriginalSoundName or "")
 		local footstep = name:find("footstep", 1, true) or name:find("bon_walkstep", 1, true)
-			or name:find("bon_runstep", 1, true) or name:find("gentoi/witheredbon/", 1, true) or name:find("circlestep", 1, true)
+			or name:find("bon_runstep", 1, true) or name:find("gentoi/witheredbon/bon walk step", 1, true) or name:find("gentoi/witheredbon/bon run step", 1, true) or name:find("circlestep", 1, true)
 			or name:find("ds.oni", 1, true) or name:find("oni/footsteps/", 1, true)
 			or name:find("redrawn/bendy/redrawn_step", 1, true)
 			or name:find("locust_body_step", 1, true) or name:find("ignitedones/step_", 1, true)
-			or name:find("nexus/indoraptor/", 1, true) or name:find("redimated/herobrine/step", 1, true)
+			or name:match("^nexus/indoraptor/[^/]*step") or name:find("redimated/herobrine/step", 1, true)
 			or name:find("dark/eyxnew/footsteps/", 1, true) or name:find("dark/exe/footsteps/", 1, true)
 			or name:find("slender/aka_manto/footstep/", 1, true) or name:find("halloween/footsteps", 1, true)
 		if footstep and owner and HS2_CrouchSilent(owner) then return true end
@@ -937,12 +937,13 @@ if CLIENT then
 		local third = GetConVar("pk_pill_cl_thirdperson")
 		if third and third:GetBool() then return end
 		if owner ~= listener then return end
-		if footstep then data.Volume = (data.Volume or 1) * 0.25 end
+		if footstep then data.Volume = (data.Volume or 1) * 0.25 return true end
 	end)
 
 	local function Wrap(fn)
 		if wrapped[fn] then return fn end
 		local w = function(ply, ...)
+			if HS2_CinematicActive(ply) then return end
 			local a, b, c = fn(ply, ...)
 			if istable(a) then
 				a = HS2_FixPillView(ply, a)
@@ -960,14 +961,17 @@ if CLIENT then
 
 	HS2_CalcViewRawAdd = HS2_CalcViewRawAdd or hook.Add
 	local rawAdd = HS2_CalcViewRawAdd
+	local function WrapCamera(id, fn)
+		return isfunction(fn) and id ~= "HS2_FXZoom" and id ~= "HS2_CinematicView"
+	end
 	function hook.Add(ev, id, fn, ...)
-		if ev == "CalcView" and isfunction(fn) and id ~= "HS2_FXZoom" then fn = Wrap(fn) end
+		if ev == "CalcView" and WrapCamera(id, fn) then fn = Wrap(fn) end
 		return rawAdd(ev, id, fn, ...)
 	end
 
 	local function WrapExisting()
 		for id, fn in pairs(table.Copy(hook.GetTable().CalcView or {})) do
-			if isfunction(fn) and not wrapped[fn] and id ~= "HS2_FXZoom" then rawAdd("CalcView", id, Wrap(fn)) end
+			if WrapCamera(id, fn) and not wrapped[fn] then rawAdd("CalcView", id, Wrap(fn)) end
 		end
 	end
 	WrapExisting()
