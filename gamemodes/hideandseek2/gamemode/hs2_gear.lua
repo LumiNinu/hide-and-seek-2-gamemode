@@ -41,6 +41,8 @@ end
 
 
 if SERVER then
+	-- util.IsValidModel on clients requires a server-precached model. Resource.AddFile alone does not precache.
+	if file.Exists(HS2_FLASH_MODEL, "GAME") then util.PrecacheModel(HS2_FLASH_MODEL) end
 	--[[ ---------- раздача контента клиентам (dedicated) ---------- ]]
 	for _, f in ipairs({
 		"models/weapons/c_arms_apex.mdl",
@@ -263,6 +265,14 @@ end
 
 --[[ ======================= CLIENT ======================= ]]
 
+-- The generic embedded loader may not see gamemode Lua paths on a remote client.
+-- Load only the missing HS2 VManip base, using the same relative path as AddCSLuaFile.
+local existingVManip = rawget(_G, "VManip")
+if not existingVManip or not isfunction(existingVManip.DrawHS2Gesture) then
+	local ok, err = pcall(include, "addons/pack3_vmanip/lua/autorun/client/cl_vmanip.lua")
+	if not ok then ErrorNoHalt("[HS2 GEAR] VManip load failed: " .. tostring(err) .. "\n") end
+end
+
 -- если аддоны всё же стоят отдельно — их хуки отключаем, иначе будет второй фонарь/VManip
 local function HS2_KillAddonHooks()
 	hook.Remove("PlayerBindPress", "FlashLight_KeyPress")
@@ -386,12 +396,16 @@ end
 -- HS2 owns the light and server state; Shaky's model uses the existing VManip rig.
 local FLASH_ANIM = "hs2_shaky_flashlight"
 local function OwnGesture()
-	return VManip and VManip:IsActive() and VManip:GetCurrentAnim() == FLASH_ANIM
+	local vm = rawget(_G, "VManip")
+	return vm and isfunction(vm.IsActive) and isfunction(vm.GetCurrentAnim) and vm:IsActive() and vm:GetCurrentAnim() == FLASH_ANIM
 end
 
 local function RegisterFlashAnim()
-	if not VManip or not isfunction(VManip.RegisterAnim) then return false end
-	if not file.Exists(HS2_FLASH_MODEL, "GAME") or not util.IsValidModel(HS2_FLASH_MODEL) then return false end
+	local vm = rawget(_G, "VManip")
+	if not vm or not isfunction(vm.RegisterAnim) or not isfunction(vm.GetAnim) or not isfunction(vm.PlayAnim) then return false, "VManip API missing" end
+	-- This is a clientside model; do not gate it on the server precache status.
+	-- VManip validates the created clientside entities and the deploy sequence.
+	if not file.Exists(HS2_FLASH_MODEL, "GAME") then return false, "model file missing: " .. HS2_FLASH_MODEL end
 	if VManip:GetAnim(FLASH_ANIM) then return true end
 	VManip:RegisterAnim(FLASH_ANIM, {
 		model = "shaky/weapons/flashlight/vmanip_flashlight.mdl",
@@ -430,17 +444,44 @@ end)
 
 local function UpdateFlashGesture(ply, on, v)
 	if not FlashVisualAllowed(ply) or not HS2_FlashAllowed(ply) then
+		v.status = "first-person/weapon/role restriction"
 		if OwnGesture() then VManip:Remove() end
 		return
 	end
 	if OwnGesture() then
+		v.status = "gesture active"
 		if not on and not VManip.LastSegment then VManip:SetCycle(1) end
 		return
 	end
-	if not on or not VManip or VManip:IsActive() or CurTime() < v.nextTry then return end
+	if not on then v.status = "off" return end
+	local vm = rawget(_G, "VManip")
+	if not vm or not isfunction(vm.IsActive) then v.status = "VManip missing" return end
+	if vm:IsActive() then v.status = "other gesture active" return end
+	if CurTime() < v.nextTry then return end
 	v.nextTry = CurTime() + 0.25
-	if RegisterFlashAnim() then VManip:PlayAnim(FLASH_ANIM) else v.nextTry = CurTime() + 1 end
+	local registered, why = RegisterFlashAnim()
+	if not registered then
+		v.status, v.nextTry = why, CurTime() + 1
+		return
+	end
+	local played = vm:PlayAnim(FLASH_ANIM)
+	v.status = played and "gesture started" or "VManip rejected PlayAnim (model, sequence or weapon restriction)"
+	if not played then v.nextTry = CurTime() + 1 end
 end
+
+-- On-demand local diagnostics; no per-frame console spam and no server permissions required.
+concommand.Add("hs2_flash_debug", function()
+	local ply = LocalPlayer()
+	if not IsValid(ply) then print("[HS2 FLASH] LocalPlayer not ready") return end
+	local vm = rawget(_G, "VManip")
+	local weapon = ply:GetActiveWeapon()
+	local gesture = vm and isfunction(vm.GetVMGesture) and vm:GetVMGesture()
+	local post = hook.GetTable().PostDrawViewModel or {}
+	print("[HS2 FLASH] on=" .. tostring(ply:GetNW2Bool("HS2_FlashOn", false)) .. " allowed=" .. tostring(HS2_FlashAllowed(ply)) .. " firstperson=" .. tostring(FirstPersonLocal(ply)))
+	print("[HS2 FLASH] model=" .. tostring(file.Exists(HS2_FLASH_MODEL, "GAME")) .. " vmanip=" .. tostring(vm ~= nil) .. " hs2bridge=" .. tostring(vm and isfunction(vm.DrawHS2Gesture) or false) .. " renderhook=" .. tostring(isfunction(post.VManip)))
+	print("[HS2 FLASH] weapon=" .. (IsValid(weapon) and weapon:GetClass() or "none") .. " viewmodel=" .. tostring(IsValid(ply:GetViewModel())) .. " gesture=" .. tostring(IsValid(gesture)) .. " status=" .. tostring(FL.vm.status))
+	if IsValid(gesture) then print("[HS2 FLASH] sequence=" .. tostring(gesture:GetSequenceName(gesture:GetSequence())) .. " cycle=" .. tostring(gesture:GetCycle())) end
+end)
 
 hook.Add("Think", "HS2_FlashLights", function()
 	local me = LocalPlayer()
