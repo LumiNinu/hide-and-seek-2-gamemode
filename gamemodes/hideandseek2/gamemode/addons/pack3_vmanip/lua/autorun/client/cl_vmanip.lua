@@ -409,6 +409,90 @@ end
 local posparentcache
 local curtimecheck=0 --prevents the hook from ever running twice in the same frame
 local scalevec = Vector(1,1,1)
+
+-- Shaky supplies a stock ValveBiped animation rig, not visible hands. HS2's
+-- Apex and custom c-models may have extra twist/wrist bones or non-unit scales.
+-- Keep the generic VManip path untouched for every other gesture.
+local flashBoneCache = setmetatable({}, {__mode = "k"})
+local function FlashBoneMap(vm, gesture)
+	local cached = flashBoneCache[vm]
+	local model, source = vm:GetModel(), gesture:GetModel()
+	if cached and cached.model == model and cached.source == source
+		and cached.count == vm:GetBoneCount() then return cached end
+	local map = {model = model, source = source, count = vm:GetBoneCount(), direct = {}, helper = {}}
+	for i = 0, (map.count or 0) - 1 do
+		local name = vm:GetBoneName(i)
+		if name and string.find(name, "_L_", 1, true) then
+			local b = gesture:LookupBone(name)
+			if b and b >= 0 then map.direct[i] = b end
+		end
+	end
+	for i = 0, (map.count or 0) - 1 do
+		local name = vm:GetBoneName(i)
+		if name and string.find(name, "_L_", 1, true) and not map.direct[i] then
+			-- Unmatched helper bones follow their nearest matched parent,
+			-- preserving their own local transform rather than collapsing onto it.
+			local ancestor = vm:GetBoneParent(i)
+			for _ = 1, map.count do
+				if not ancestor or ancestor < 0 or ancestor == i then break end
+				if map.direct[ancestor] then map.helper[i] = ancestor break end
+				ancestor = vm:GetBoneParent(ancestor)
+			end
+			if not map.helper[i] then
+				local fallbackName
+				if string.find(name, "Ulna", 1, true) then fallbackName = "ValveBiped.Bip01_L_Forearm"
+				elseif string.find(name, "Wrist", 1, true) then fallbackName = "ValveBiped.Bip01_L_Hand" end
+				local fallback = fallbackName and vm:LookupBone(fallbackName)
+				if fallback and map.direct[fallback] then map.helper[i] = fallback end
+			end
+		end
+	end
+	flashBoneCache[vm] = map
+	return map
+end
+
+local function ApplyFlashPose(vm, gesture)
+	local map = FlashBoneMap(vm, gesture)
+	local weight = 1 - math.pow(math.Clamp(VManip.VMatrixlerp or 1, 0, 1), VManip.Lerp_Curve or 1)
+	if weight <= 0 then return end
+	local old, pose = {}, {}
+	for bone, source in pairs(map.direct) do
+		local from, to = vm:GetBoneMatrix(bone), gesture:GetBoneMatrix(source)
+		if from and to then
+			old[bone] = Matrix(from)
+			local scale = from:GetScale()
+			if scale.x > 0.0001 and scale.y > 0.0001 and scale.z > 0.0001 then
+				local m = Matrix()
+				m:SetTranslation(LerpVector(weight, from:GetTranslation(), to:GetTranslation()))
+				m:SetAngles(LerpAngle(weight, from:GetAngles(), to:GetAngles()))
+				m:SetScale(scale)
+				pose[bone] = m
+			end
+		end
+	end
+	-- Read every original matrix before writing any bone; helper offsets must
+	-- come from the unmodified destination skeleton for this frame.
+	for bone, ancestor in pairs(map.helper) do
+		local from, parentOld, parentNew = vm:GetBoneMatrix(bone), old[ancestor], pose[ancestor]
+		if from and parentOld and parentNew then
+			local scale = from:GetScale()
+			if scale.x > 0.0001 and scale.y > 0.0001 and scale.z > 0.0001 then
+				local pos, ang = WorldToLocal(from:GetTranslation(), from:GetAngles(),
+					parentOld:GetTranslation(), parentOld:GetAngles())
+				pos, ang = LocalToWorld(pos, ang, parentNew:GetTranslation(), parentNew:GetAngles())
+				local m = Matrix()
+				m:SetTranslation(pos)
+				m:SetAngles(ang)
+				m:SetScale(scale)
+				pose[bone] = m
+			end
+		end
+	end
+	for bone, matrix in pairs(pose) do
+		if vm:GetBoneName(bone) ~= "__INVALIDBONE__" then vm:SetBoneMatrix(bone, matrix) end
+	end
+end
+
 local function DrawVManipGesture(vm,ply,weapon,custom)
 
 if not IsValid(vm) or not IsValid(ply) or not IsValid(weapon) then return end
@@ -496,6 +580,9 @@ end
 local rigpick2 = leftarmbones
 local rigpick = leftarmbones
 
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+	VManip.VMGesture:InvalidateBoneCache()
+end
 VManip.VMGesture:SetupBones()
 VManip.VMGesture:DrawModel()
 
@@ -534,6 +621,9 @@ end
 
 --[[The actual manipulation part below]]
 
+if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+	if not isfunction(weapon.GetStatus) or weapon:GetStatus() ~= 5 then ApplyFlashPose(vm, VManip.VMGesture) end
+else
 for k,v in pairs(rigpick) do
 
 VManip.GestureMatrix = nil
@@ -570,6 +660,7 @@ if VMBone !=nil and VManip.GestureMatrix != nil then
 
 end
 end
+end -- generic VManip gesture path
 
 if VManip.Cycle>=1 and !VManip.Loop then
 	if VManip:IsSegmented() and !VManip.SegmentFinished then

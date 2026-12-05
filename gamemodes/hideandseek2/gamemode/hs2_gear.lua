@@ -476,10 +476,12 @@ concommand.Add("hs2_flash_debug", function()
 	local vm = rawget(_G, "VManip")
 	local weapon = ply:GetActiveWeapon()
 	local gesture = vm and isfunction(vm.GetVMGesture) and vm:GetVMGesture()
+	local hands = ply:GetHands()
 	local post = hook.GetTable().PostDrawViewModel or {}
 	print("[HS2 FLASH] on=" .. tostring(ply:GetNW2Bool("HS2_FlashOn", false)) .. " allowed=" .. tostring(HS2_FlashAllowed(ply)) .. " firstperson=" .. tostring(FirstPersonLocal(ply)))
 	print("[HS2 FLASH] model=" .. tostring(file.Exists(HS2_FLASH_MODEL, "GAME")) .. " vmanip=" .. tostring(vm ~= nil) .. " hs2bridge=" .. tostring(vm and isfunction(vm.DrawHS2Gesture) or false) .. " renderhook=" .. tostring(isfunction(post.VManip)))
 	print("[HS2 FLASH] weapon=" .. (IsValid(weapon) and weapon:GetClass() or "none") .. " viewmodel=" .. tostring(IsValid(ply:GetViewModel())) .. " gesture=" .. tostring(IsValid(gesture)) .. " status=" .. tostring(FL.vm.status))
+	print("[HS2 FLASH] hands=" .. (IsValid(hands) and hands:GetModel() or "none") .. " baseVM=" .. (IsValid(ply:GetViewModel()) and ply:GetViewModel():GetModel() or "none"))
 	if IsValid(gesture) then print("[HS2 FLASH] sequence=" .. tostring(gesture:GetSequenceName(gesture:GetSequence())) .. " cycle=" .. tostring(gesture:GetCycle())) end
 end)
 
@@ -556,6 +558,17 @@ hook.Add("Think", "HS2_FlashLights", function()
 		local delta = want - eye
 		v.origin = LerpVector(math.min(1, FrameTime() * 18), v.origin or delta, delta)
 		Place(me, eye, eye + v.origin, ang, v.alpha)
+		-- The original Shaky addon adds a small local fill light near the lens.
+		-- Use an entity-only light, not another world projector or a gameplay light.
+		if FirstPersonLocal(me) and OwnGesture() then
+			local fill = DynamicLight(me:EntIndex() + 16384, true)
+			if fill then
+				fill.pos = SafeOrigin(me, eye, eye + v.origin + ang:Forward() * 12)
+				fill.r, fill.g, fill.b = 255, 242, 226
+				fill.brightness = 0.2 * v.alpha
+				fill.size, fill.decay, fill.dietime = 75, 1000, CurTime() + 0.1
+			end
+		end
 	else
 		v.origin = nil
 	end
