@@ -12,6 +12,7 @@ VManip={}
 VMLegs={}
 local curtime=0
 local HS2_FLASH_GESTURE = "hs2_shaky_flashlight"
+local RestoreApexHands
 
 local function LerpC(t,a,b,powa) --Non linear lerping
 
@@ -120,6 +121,7 @@ VManip.Remove = function()
 	if VManip:IsActive() then hook.Run("VManipPreRemove",VManip:GetCurrentAnim()) end
 	if IsValid(VManip.VMGesture) then VManip.VMGesture:Remove() end
 	if IsValid(VManip.VMCam) then VManip.VMCam:Remove() end
+	if RestoreApexHands then RestoreApexHands() end
 	if IsValid(VManip.HS2FlashHands) then VManip.HS2FlashHands:Remove() end
 	VManip.HS2FlashHands = nil
 	VManip.VMGesture=nil
@@ -493,6 +495,82 @@ local function ApplyFlashPose(vm, gesture)
 	end
 end
 
+-- The HS2 Apex VM contains animation bones, not hand geometry. Do not
+-- overwrite its matrices: gmod_hands bone-merges with this animated skeleton.
+-- Render the flashlight's left hand on the original Shaky rig instead,
+-- just as the already-working custom kit weapon pass does.
+local function IsApexHands(vm, weapon)
+	return IsValid(vm) and IsValid(weapon) and weapon:GetClass() == "hs2_hands"
+		and string.lower(vm:GetModel() or "") == "models/weapons/c_arms_apex.mdl"
+end
+
+local function EnsureFlashHands(ply)
+	local hands = ply:GetHands()
+	local gesture = VManip:GetVMGesture()
+	if not IsValid(hands) or not IsValid(gesture) then return end
+	local model = hands:GetModel()
+	if not model or model == "" then return end
+	local copy = VManip.HS2FlashHands
+	if not IsValid(copy) or copy:GetModel() ~= model or copy:GetParent() ~= gesture then
+		if IsValid(copy) then copy:Remove() end
+		copy = ClientsideModel(model, RENDERGROUP_VIEWMODEL)
+		VManip.HS2FlashHands = copy
+		if not IsValid(copy) then return end
+		copy:SetNoDraw(true)
+		copy:SetParent(gesture)
+		copy:AddEffects(EF_BONEMERGE)
+		for i = 0, (copy:GetBoneCount() or 0) - 1 do
+			local name = copy:GetBoneName(i)
+			if name and string.find(name, "_R_", 1, true) then copy:ManipulateBoneScale(i, Vector(0, 0, 0)) end
+		end
+	end
+	copy:SetSkin(hands:GetSkin())
+	for i = 0, math.min(hands:GetNumBodyGroups(), copy:GetNumBodyGroups()) - 1 do
+		copy:SetBodygroup(i, hands:GetBodygroup(i))
+	end
+	return copy
+end
+
+-- Temporarily hide only the original left arm for its own render pass.
+-- Restore exact existing bone scales, not Vector(1,1,1), and never
+-- change the Apex viewmodel's walking/running/idle animations.
+local hiddenApex
+local zeroScale = Vector(0, 0, 0)
+RestoreApexHands = function()
+	local hidden = hiddenApex
+	hiddenApex = nil
+	if not hidden or not IsValid(hidden.entity) then return end
+	for bone, scale in pairs(hidden.scales) do
+		hidden.entity:ManipulateBoneScale(bone, scale)
+	end
+	hidden.entity:InvalidateBoneCache()
+end
+
+hook.Add("PreDrawPlayerHands", "HS2_ShakyApexLeft", function(hands, vm, ply, weapon)
+	RestoreApexHands()
+	if ply ~= LocalPlayer() or not IsValid(hands) or not IsApexHands(vm, weapon) then return end
+	if not VManip:IsActive() or VManip:GetCurrentAnim() ~= HS2_FLASH_GESTURE then return end
+	-- Luck and Night-Guard have their own working render path even if they
+	-- happen to carry hs2_hands. Do not interfere with their custom pass.
+	local id = ply:GetNWString("HS2_CharID", "")
+	if id == "survivor_luck" or id == "survivor_nightguard" then return end
+	if not IsValid(EnsureFlashHands(ply)) then return end
+	local scales = {}
+	for i = 0, (hands:GetBoneCount() or 0) - 1 do
+		local name = hands:GetBoneName(i)
+		if name and string.find(name, "_L_", 1, true) then
+			scales[i] = hands:GetManipulateBoneScale(i)
+			hands:ManipulateBoneScale(i, zeroScale)
+		end
+	end
+	hiddenApex = {entity = hands, scales = scales}
+	hands:InvalidateBoneCache()
+end)
+hook.Add("PostDrawPlayerHands", "HS2_ShakyApexLeft", RestoreApexHands)
+-- Safety cleanup if a third-party render hook interrupts the hands pass.
+hook.Add("PreDrawViewModels", "HS2_ShakyApexRestore", RestoreApexHands)
+hook.Add("ShutDown", "HS2_ShakyApexRestore", RestoreApexHands)
+
 local function DrawVManipGesture(vm,ply,weapon,custom)
 
 if not IsValid(vm) or not IsValid(ply) or not IsValid(weapon) then return end
@@ -505,6 +583,7 @@ local vment = not custom and hook.Run("VManipVMEntity",ply,weapon)
 if IsValid(vment) then
 	vm = vment
 end
+local apexFlash = not custom and IsApexHands(vm, weapon) and VManip:GetCurrentAnim() == HS2_FLASH_GESTURE
 if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
 	local gesture = VManip:GetVMGesture()
 	if custom then
@@ -512,8 +591,10 @@ if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
 		gesture:SetPos(EyePos())
 		gesture:SetAngles(EyeAngles())
 	else
-		if IsValid(VManip.HS2FlashHands) then VManip.HS2FlashHands:Remove() end
-		VManip.HS2FlashHands = nil
+		if not apexFlash then
+			if IsValid(VManip.HS2FlashHands) then VManip.HS2FlashHands:Remove() end
+			VManip.HS2FlashHands = nil
+		end
 		if gesture:GetParent() ~= vm then gesture:SetParent(vm) end
 		gesture:SetPos(vm:GetPos())
 		gesture:SetAngles(vm:GetAngles())
@@ -586,8 +667,15 @@ end
 VManip.VMGesture:SetupBones()
 VManip.VMGesture:DrawModel()
 
--- Only the HS2 custom kit viewmodel pass needs separate hands for c-models.
-if custom and VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
+-- Apex uses its own left-hand overlay. Keep the existing custom kit path intact.
+if apexFlash then
+	local copy = EnsureFlashHands(ply)
+	if IsValid(copy) then
+		copy:InvalidateBoneCache()
+		copy:SetupBones()
+		copy:DrawModel()
+	end
+elseif custom and VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
 	local hands = ply:GetHands()
 	local needsHands = not vm:LookupBone("ValveBiped.Bip01_L_Hand")
 		or string.find(string.GetFileFromFilename(vm:GetModel() or ""), "^c_") ~= nil
@@ -622,7 +710,7 @@ end
 --[[The actual manipulation part below]]
 
 if VManip:GetCurrentAnim() == HS2_FLASH_GESTURE then
-	if not isfunction(weapon.GetStatus) or weapon:GetStatus() ~= 5 then ApplyFlashPose(vm, VManip.VMGesture) end
+	if not apexFlash and (not isfunction(weapon.GetStatus) or weapon:GetStatus() ~= 5) then ApplyFlashPose(vm, VManip.VMGesture) end
 else
 for k,v in pairs(rigpick) do
 
