@@ -1,0 +1,15 @@
+{
+  "title": "Garry's Mod Compliant Armature Layer",
+  "type": "tool",
+  "tags": [
+    "realism",
+    "roleplay",
+    "fun"
+  ],
+  "ignore": [
+    "*.md",
+    ".reference",
+    ".claude/*.json",
+    ".unused/*"
+  ]
+}

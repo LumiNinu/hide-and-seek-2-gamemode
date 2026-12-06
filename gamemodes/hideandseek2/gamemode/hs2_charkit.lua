@@ -1037,7 +1037,7 @@ hook.Add("HUDPaintBackground", "HS2_KitShotFP", function()
 		g:SetRenderAngles(ga)
 		g:SetupBones()
 		-- Luck and Night-Guard render their weapons in this pass.
-		HS2.FlashGesture.Draw(g, me, me:GetActiveWeapon())
+		HS2.FlashGesture.Draw(g, me, me:GetActiveWeapon(), true)
 		g:DrawModel()
 		render.SetColorModulation(1, 1, 1)
 		render.SuppressEngineLighting(false)

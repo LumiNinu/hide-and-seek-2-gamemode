@@ -69,9 +69,6 @@ HS2_EMBEDDED_ADDONS = {
 	-- Pack 3: HS2 keeps its own G-key emote wheel; ActMod's HUD, menu and key hooks are not loaded.
 	-- wOS (Animation Extension / DynaBase / Legacy) ПОЛНОСТЬЮ УБРАН по просьбе пользователя.
 	{ id = "pack3_am4_assets", name = "AM4 emote assets (Pack 3)", contentOnly = true },
-	{ id = "pack3_vmanip_assets", name = "VManip models (Pack 3)", contentOnly = true },
-	{ id = "pack3_vmanip", dir = "pack3_vmanip/lua", name = "VManip (Pack 3)",
-		guard = "autorun/client/cl_vmanip.lua", forceEmbedded = true },
 	-- Pack 4: only the requested Herobrine and Indoraptor forms are registered.
 	{ id = "pack4_herobrine", dir = "pack4_herobrine/lua", name = "[PILL PACK] Herobrine (Pack 4)",
 		guard = "autorun/redimated_pill_init.lua", form = "rpp_herobrine", forceEmbedded = true },
@@ -532,20 +529,9 @@ local function InstalledWorks(a)
 	return FormReady(a.form)
 end
 
--- GCAL replaces VManip and the engine's first-person rendering hooks.
--- Keep Lua delivery on the server for clients using the current HS2 renderer.
-local gcalMounted = file.Exists("autorun/gcal_init.lua", "LUA")
-function HS2_GCALPresent()
-	local layer = rawget(_G, "GCAL")
-	return gcalMounted or (istable(layer) and (isfunction(layer.GetTrack)
-		or (istable(layer.Anims) and istable(layer.ActiveTracks))))
-end
-
 for _, a in ipairs(HS2_EMBEDDED_ADDONS) do
 	if a.contentOnly then
 		HS2_EMBEDDED_LOADED[a.id] = true
-	elseif CLIENT and a.id == "pack3_vmanip" and HS2_GCALPresent() then
-		a.skipped = true
 	elseif InstalledWorks(a) and not a.forceEmbedded then
 		-- такой аддон установлен на сервере отдельно и работает -> работает он
 		a.skipped = true

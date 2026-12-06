@@ -2,12 +2,12 @@ HS2 = HS2 or {}
 
 --[[ ===== HS2 GEAR: фонарик выжившего на F + руки (hs2_hands) =====
      Адаптация двух аддонов прямо в режим, отдельные аддоны ставить НЕ нужно:
-       * Shaky Flashlight (VManip only; original HS2 light controller) -> фонарик ТОЛЬКО у выживших, клавиша F.
+       * Shaky Flashlight (GCAL; контроллер света HS2) -> фонарик ТОЛЬКО у выживших, клавиша F.
          Полностью заменяет стандартный фонарик: ванильный в раунде у выживших заблокирован.
          Свет = ProjectedTexture С ТЕНЯМИ (стены/текстуры не пробивает), точка света
          не может оказаться за стеной (трасса от глаз), в руке видна модель фонаря.
          Чужие фонарики тоже видны (свет с тенями + блик на руке), число ограничено конваром.
-         Новая модель Shaky использует встроенную библиотеку VManip; свет остаётся в HS2.
+         Модель Shaky использует локальную дорожку GCAL; свет остаётся в HS2.
        * apex_legends_holster_melee_swep -> оружие hs2_hands (entities/weapons/hs2_hands.lua):
          только визуал рук у живых выживших, без урона/атак/звукового спама.
      Модели/звуки/текстуры лежат в content/ режима. Все конвары — в shared.lua (HS2_DEFAULTS_GEAR). ]]
@@ -267,7 +267,7 @@ end
 
 local gesture = include("hs2_flashgesture.lua")
 
--- если аддоны всё же стоят отдельно — их хуки отключаем, иначе будет второй фонарь/VManip
+-- отключаем штатные хуки Shaky, если установлен отдельный аддон фонаря
 local function HS2_KillAddonHooks()
 	hook.Remove("PlayerBindPress", "FlashLight_KeyPress")
 	hook.Remove("Think", "FlashLight_EnableFlashlight")
