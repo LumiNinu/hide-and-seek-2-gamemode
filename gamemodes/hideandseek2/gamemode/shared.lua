@@ -574,6 +574,7 @@ do
 		AddCSLuaFile("cl_pausemenu.lua")
 		AddCSLuaFile("skins.lua")
 		AddCSLuaFile("hs2_gear.lua")
+		AddCSLuaFile("hs2_flashgesture.lua")
 		AddCSLuaFile("hs2_voicemod.lua")
 		AddCSLuaFile("hs2_pillfix.lua")
 		AddCSLuaFile("hs2_pilltweaks.lua")

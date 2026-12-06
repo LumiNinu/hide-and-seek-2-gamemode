@@ -29,3 +29,7 @@
 ## Эффекты персонажей
 
 Общий цикл клиентских эффектов и скримеров находится в hs2_addons.lua. Хук HS2_ClientCharacterFXReset сообщает о смене роли, жизни или состояния раунда. Для камер со стороны модели используется HS2_RegisterCinematic, а HUD Forsaken читает фазы способностей через HS2_KillerActiveState. Изменения и предложения для всего ростера описаны в [CHARACTER_EFFECTS_RU.md](CHARACTER_EFFECTS_RU.md).
+
+## Базы анимаций
+
+Локальный жест фонаря обслуживает `hs2_flashgesture.lua`. Свет и сетевое состояние фонаря обслуживает `hs2_gear.lua`. Команда `hs2_flash_debug` показывает загруженную базу и совместимость текущих моделей. Аудит баз, отличия GCAL от встроенного VManip и порядок дальнейшего переноса описаны в [ARMATURE_MIGRATION_RU.md](ARMATURE_MIGRATION_RU.md).

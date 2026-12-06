@@ -532,9 +532,20 @@ local function InstalledWorks(a)
 	return FormReady(a.form)
 end
 
+-- GCAL replaces VManip and the engine's first-person rendering hooks.
+-- Keep Lua delivery on the server for clients using the current HS2 renderer.
+local gcalMounted = file.Exists("autorun/gcal_init.lua", "LUA")
+function HS2_GCALPresent()
+	local layer = rawget(_G, "GCAL")
+	return gcalMounted or (istable(layer) and (isfunction(layer.GetTrack)
+		or (istable(layer.Anims) and istable(layer.ActiveTracks))))
+end
+
 for _, a in ipairs(HS2_EMBEDDED_ADDONS) do
 	if a.contentOnly then
 		HS2_EMBEDDED_LOADED[a.id] = true
+	elseif CLIENT and a.id == "pack3_vmanip" and HS2_GCALPresent() then
+		a.skipped = true
 	elseif InstalledWorks(a) and not a.forceEmbedded then
 		-- такой аддон установлен на сервере отдельно и работает -> работает он
 		a.skipped = true

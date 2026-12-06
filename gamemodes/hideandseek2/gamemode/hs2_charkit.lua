@@ -1036,8 +1036,8 @@ hook.Add("HUDPaintBackground", "HS2_KitShotFP", function()
 		g:SetRenderOrigin(pos)
 		g:SetRenderAngles(ga)
 		g:SetupBones()
-		-- Luck/Night-Guard suppress the normal VM pass; run the same VManip gesture here.
-		if VManip and isfunction(VManip.DrawHS2Gesture) then VManip:DrawHS2Gesture(g, me, me:GetActiveWeapon()) end
+		-- Luck and Night-Guard render their weapons in this pass.
+		HS2.FlashGesture.Draw(g, me, me:GetActiveWeapon())
 		g:DrawModel()
 		render.SetColorModulation(1, 1, 1)
 		render.SuppressEngineLighting(false)
