@@ -3,6 +3,12 @@ local function HS2_LocalOptimizedHalo(...)
     return halo.Add(...)
 end
 
+local function HS2_ToyboxLiveSurvivor(p)
+    if HS2_WH_IsLiveSurvivor then return HS2_WH_IsLiveSurvivor(p) end
+    return IsValid(p) and p:IsPlayer() and p:Alive()
+        and p:Team() == TEAM_HS_SURVIVOR and p:GetObserverMode() == OBS_MODE_NONE
+end
+
 AddCSLuaFile()
 
 if SERVER then
@@ -195,6 +201,7 @@ if SERVER then
 function AoOniJumpscare(ply, ent, entity)
         if (ply.HS2_OniKillLock or 0) > CurTime() then return end
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
             ent.jumpscare_entity = entity
             ply.OnHold = true
@@ -287,47 +294,104 @@ function AoOniJumpscare(ply, ent, entity)
         end)
 end
 
+-- Identity is cosmetic. Do not copy subsequent target damage into the killer's real health.
+local oniDisplayActive = setmetatable({}, {__mode = "k"})
+local function ClearOniDisplay(ply)
+    oniDisplayActive[ply] = nil
+    if not IsValid(ply) then return end
+    ply.HS2_OniDisplayTarget = nil
+    ply.HS2_OniDisplaySnapshot = nil
+    ply.HS2_OniPickOpen, ply.HS2_OniPickList, ply.HS2_OniPickPill = nil, nil, nil
+    ply:SetNWEntity("HS2_OniAs", NULL)
+    ply:SetNWString("HS2_OniName", "")
+    ply:SetNWString("HS2_OniMimicChar", "")
+    ply:SetNWString("HS2_OniDisplay", "")
+end
+
+local function UpdateOniDisplay(ply, target)
+    local valid = IsValid(target) and target:IsPlayer()
+    local name = valid and target:Nick() or "?"
+    local hp = valid and math.max(0, target:Health()) or 0
+    local maxHp = valid and math.max(1, target:GetMaxHealth()) or 1
+    local previous = ply.HS2_OniDisplaySnapshot
+    if previous and previous.name == name and previous.hp == hp and previous.max == maxHp then return end
+    local snapshot = {name = name, hp = hp, max = maxHp}
+    ply.HS2_OniDisplaySnapshot = snapshot
+    ply:SetNWString("HS2_OniDisplay", util.TableToJSON(snapshot) or "")
+    ply:SetNWString("HS2_OniName", valid and name or "")
+    if not valid then ply:SetNWEntity("HS2_OniAs", NULL) end
+end
+
+timer.Create("HS2_OniDisplaySync", 0.15, 0, function()
+    for ply, target in pairs(oniDisplayActive) do
+        if not IsValid(ply) then
+            oniDisplayActive[ply] = nil
+        else
+            local pill = HS2 and HS2.GetPillEnt and HS2.GetPillEnt(ply)
+            if ply:Alive() and IsValid(pill) and pill:GetNWBool("OniShapeshifted", false) and GetGlobalInt("HS2_State", 0) == 1 then
+                UpdateOniDisplay(ply, target)
+            else
+                ClearOniDisplay(ply)
+            end
+        end
+    end
+end)
+local function ResetOniLife(ply)
+    ClearOniDisplay(ply)
+    if not IsValid(ply) then return end
+    ply.HS2_OniOriginalHealth, ply.HS2_OniOriginalMaxHealth = nil, nil
+end
+hook.Add("PlayerSpawn", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("PlayerDeath", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("PlayerDisconnected", "HS2_OniDisplayClear", ResetOniLife)
+hook.Add("HS2_RoundEnd", "HS2_OniDisplayClear", function()
+    for ply in pairs(oniDisplayActive) do ClearOniDisplay(ply) end
+end)
+
 function HS2_OniRestoreHealth(ply)
     if not IsValid(ply) then return end
     local hp = ply.HS2_OniOriginalHealth
     local maxHp = ply.HS2_OniOriginalMaxHealth
-    if isnumber(hp) and isnumber(maxHp) then
+    if ply:Alive() and isnumber(hp) and isnumber(maxHp) then
         ply:SetMaxHealth(math.max(1, maxHp))
         ply:SetHealth(math.Clamp(hp, 0, math.max(1, maxHp)))
     end
     ply.HS2_OniOriginalHealth = nil
     ply.HS2_OniOriginalMaxHealth = nil
-    ply:SetNWString("HS2_OniName", "")
+    ClearOniDisplay(ply)
 end
 
 function Shapeshift(ply, ent, _, target) -- HS2: target = облик, выбранный в окне
-    if not IsValid(ply) then return end
+    if not IsValid(ply) or not ply:Alive() or not IsValid(ent) then return end
     local puppet = ent:GetPuppet()
+    if not IsValid(puppet) then return end
     local bool = ent:GetNWBool("OniShapeshifted") == true
     if not bool and not ply:IsOnGround() then return end
 
-    --instead of transforming player into new pill just disable the pill model, and make the player visible.
-    ent:PillSound("transform",true)
-
-    ent:SetNWInt("ShapeshiftCooldown", CurTime())
-
     local newplayers = {}
-
-    for _, v in ipairs(player.GetAll()) do
-        if v ~= ply then
-            table.insert(newplayers, v)
-        else
-            net.Start("CreatePSludgeEffect2")
-            net.Send(ply)
+    if not bool then
+        for _, v in ipairs(player.GetAll()) do
+            if v ~= ply and HS2_PillVictimOK and HS2_PillVictimOK(v, ply) then
+                newplayers[#newplayers + 1] = v
+            end
         end
+        if #newplayers == 0 or (target ~= nil and not table.HasValue(newplayers, target)) then return end
     end
+    ent:PillSound("transform", true)
+    ent:SetNWInt("ShapeshiftCooldown", CurTime())
+    net.Start("CreatePSludgeEffect2")
+    net.Send(ply)
 
     if bool == false then
+        ClearOniDisplay(ply)
         ent:SetNWBool("OniShapeshifted", true)
 
         if #newplayers > 0 then
             -- HS2: облик из окна выбора; без выбора — случайный, как в паке
-            local randomPlayer = IsValid(target) and target or newplayers[math.random(1, #newplayers)]
+            local randomPlayer = IsValid(target) and table.HasValue(newplayers, target) and target or newplayers[math.random(1, #newplayers)]
+            ply.HS2_OniDisplayTarget = randomPlayer
+            oniDisplayActive[ply] = randomPlayer
+            UpdateOniDisplay(ply, randomPlayer)
             ply:SetNWEntity("HS2_OniAs", randomPlayer)
             ply:SetNWString("HS2_OniMimicChar", randomPlayer:GetNWString("HS2_CharID", ""))
             ply:SetNWString("HS2_OniName", randomPlayer:Nick())
@@ -339,17 +403,12 @@ function Shapeshift(ply, ent, _, target) -- HS2: target = облик, выбра
             -- Set the model of the entity to the random player's model'
             --print(e)
             local model = randomPlayer:GetModel()--"models/dieofdeath/harken_pm.mdl"--randomPlayer:GetModel()
-            timer.Simple(0, function()
-                if IsValid(ply) then
-                    ply:SetModel(model)
-                end
-            end)
-
-            timer.Simple(0.1, function()
-                if IsValid(ply) then
-                    ply:SetModel(model)
-                end
-            end)
+            local function applyDisguiseModel()
+                if IsValid(ply) and ply:Alive() and IsValid(ent) and ent:GetNWBool("OniShapeshifted", false)
+                    and ply.HS2_OniDisplayTarget == randomPlayer then ply:SetModel(model) end
+            end
+            timer.Simple(0, applyDisguiseModel)
+            timer.Simple(0.1, applyDisguiseModel)
 
             if randomPlayer.GetBodyGroups then
                 for _, bg in ipairs(randomPlayer:GetBodyGroups()) do
@@ -450,13 +509,10 @@ function OniVision(ply,ent)
 
     ply.OnHold = true
 
-    -- HS2: HangEffect/SlashUI в режиме нет — WH по ПКМ не работал. Живые выжившие в радиусе 18000
-    -- подсвечиваются красной аурой режима на 4.5 с (рисует cl_init.lua, HS2_AuraHalos по HS2_WH_ONI)
-    local whUntil, from = CurTime() + 4.5, ent:GetPos()
-    for _, person in ipairs(player.GetAll()) do
-        if HS2_PillVictimOK and HS2_PillVictimOK(person, ply) and person:GetPos():DistToSqr(from) <= 18000 * 18000 then
-            person:SetNWFloat("HS2_WH_ONI", whUntil)
-        end
+    -- HS2: direct global survivor reveal; no expanding/radius scan.
+    local whUntil = CurTime() + 4.5
+    for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+        if HS2_ToyboxLiveSurvivor(person) then person:SetNWFloat("HS2_WH_ONI", whUntil) end
     end
 
     timer.Simple(4, function()
@@ -1368,6 +1424,7 @@ local function bonjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         jumpscare_entity:SetPos(ply:GetPos() + ent:GetPuppet():GetForward() * 75)
 
         local targetAngle = (ply:GetPos() - jumpscare_entity:GetPos()):Angle()
@@ -1409,20 +1466,18 @@ local function bonjackietien_jumpscare(ply, ent, duration, customanimstuff)
 
             if not IsValid(ent) then return end
 
-            people = {}
+            local people = {}
 
-            for _, person in ipairs(ents.FindInSphere(puppet:LocalToWorld(Vector(0, 0, 50)), 20000)) do
-                if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+            for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                if HS2_ToyboxLiveSurvivor(person) then
                     person:SetNWBool("bonHL", true)
-                    table.insert(people, person)
+                    people[#people + 1] = person
                 end
             end
 
-            timer.Create("Wait", 10, 1, function()
+            timer.Simple(10, function()
                 for _, p in ipairs(people) do
-                    if IsValid(p) then
-                        p:SetNWBool("bonHL", false)
-                    end
+                    if IsValid(p) then p:SetNWBool("bonHL", false) end
                 end
             end)
         end)
@@ -1968,98 +2023,38 @@ else
     -- пиллов сборки (Locust, EYX, мимики, Bon) не рисовалась
     hook.Add("PreDrawHalos", "tewg_pill_xray", function()
         local ply = LocalPlayer()
-
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
         local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if pillentity.formTable._locust_pill_ds == "IT\'S THE AMAZING LOCUST" then
+        if not IsValid(pillentity) or not istable(pillentity.formTable) then return end
 
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if ent:GetNWInt("OutlineEntity_locust_gen") >= CurTime() then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
+        local ft, now = pillentity.formTable, CurTime()
+        local entities, col = {}, nil
+        local function AddMarkedPlayers(flag, mode)
+            for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                if HS2_WH_IsLiveSurvivor(target) then
+                    local marked = (mode == "int" and target:GetNWInt(flag, 0) > now)
+                        or (mode == "float" and target:GetNWFloat(flag, 0) > now)
+                        or (mode == "bool" and target:GetNWBool(flag, false))
+                    if marked then HS2_WH_AddPlayer(entities, target, TEAM_HS_SURVIVOR, ply) end
                 end
-
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(255, 255, 255), 6, 6, 6, true, true) else HS2_LocalOptimizedHalo(entities, Color(255, 255, 255), 6, 6, 6, true, true) end
-
-            -- HS2: подсветку Sonic.EXE (по таймеру) и Pumpkin Rabbit (ПКМ) рисует режим (HS2_AuraHalos)
-            elseif pillentity.formTable.eyx_initialize then
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() then
-                        --    print(ent:GetNWBool("EXETrap"))
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if (ent:GetNWBool("EYXjumpscare") and ent:GetNWBool("EYXjumpscare") == true) then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
-                end
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(255, 0, 0), 2, 2, 1, true, true) else halo.Add(entities, Color(255, 0, 0), 2, 2, 1, true, true) end
-            elseif pillentity.formTable.vitamimic_initialize or pillentity.formTable.eldermimic_initialize then
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() then
-                        --    print(ent:GetNWBool("EXETrap"))
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if (ent:GetNWBool("vitaHL") and ent:GetNWBool("vitaHL") == true) then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
-                end
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(255, 0, 0), 2, 2, 1, true, true) else halo.Add(entities, Color(255, 0, 0), 2, 2, 1, true, true) end
-            elseif pillentity.formTable.think_n_bon then
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() then
-                        --    print(ent:GetNWBool("EXETrap"))
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if (ent:GetNWBool("bonHL") and ent:GetNWBool("bonHL") == true) then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
-                end
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(3, 252, 248), 3, 3, 2, true, true) else halo.Add(entities, Color(3, 252, 248), 3, 3, 2, true, true) end
             end
         end
+
+        if ft._locust_pill_ds == "IT'S THE AMAZING LOCUST" then
+            col = Color(255, 255, 255)
+            AddMarkedPlayers("OutlineEntity_locust_gen", "int")
+        elseif ft.eyx_initialize then
+            col = Color(255, 0, 0)
+            AddMarkedPlayers("EYXjumpscare", "bool")
+        elseif ft.vitamimic_initialize or ft.eldermimic_initialize then
+            col = Color(255, 0, 0)
+            AddMarkedPlayers("vitaHL", "bool")
+        elseif ft.think_n_bon then
+            col = Color(3, 252, 248)
+            AddMarkedPlayers("bonHL", "bool")
+        end
+
+        if col and #entities > 0 then HS2_WH_Highlight(entities, col, 0.16) end
     end)
 
     local preservedmats = {
@@ -2506,6 +2501,7 @@ local function locusjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         
         ent.JuumpscareStart = CurTime()
 
@@ -2682,6 +2678,7 @@ pk_pills.register("pill_exemod",{
                             if v:GetPos():Distance(ply:GetPos()) > 90 then return "failed" end
                             if v:GetNWInt("badguy") == true then return end
                             if ent.grab == true then return end
+                            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, v, nil) then return end
                             --if v:IsPlayer() and v:Team() == TEAM_SPECTATOR then return end
                             ent.grab = true
                             v.grab = true
@@ -3754,6 +3751,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players
@@ -4405,15 +4403,15 @@ pk_pills.register('pill_vitamimicmod',{
             ent.formTable.anims.default.run = "walk"
             puppet.OnHold = true
 
-            people = {}
+            local people = {}
     
             ent:SetNWInt("hlCD", CurTime() + 20)
 
             ent:PillSound("instinct")
-            for _, person in ipairs(ents.FindInSphere(puppet:LocalToWorld(Vector(0, 0, 50)), 24000)) do
-                if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+            for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                if HS2_ToyboxLiveSurvivor(person) then
                     person:SetNWBool("vitaHL", true)
-                    table.insert(people, person)
+                    people[#people + 1] = person
                 end
             end
 
@@ -4424,10 +4422,9 @@ pk_pills.register('pill_vitamimicmod',{
                 puppet.OnHold = false
             end)
 
-            timer.Create("Wait", 7, 1, function()
+            timer.Simple(7, function()
                 for _, p in ipairs(people) do
-                    if not IsValid(p) then return end
-                    p:SetNWBool("vitaHL", false)
+                    if IsValid(p) then p:SetNWBool("vitaHL", false) end
                 end
             end)
         end
@@ -4755,15 +4752,15 @@ pk_pills.register('pill_eldermimicmod',{
             ent.formTable.anims.default.run = "walk"
             puppet.OnHold = true
 
-            people = {}
+            local people = {}
     
             ent:SetNWInt("hlCD", CurTime() + 20)
 
             ent:PillSound("instinct")
-            for _, person in ipairs(ents.FindInSphere(puppet:LocalToWorld(Vector(0, 0, 50)), 24000)) do
-                if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+            for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                if HS2_ToyboxLiveSurvivor(person) then
                     person:SetNWBool("vitaHL", true)
-                    table.insert(people, person)
+                    people[#people + 1] = person
                 end
             end
 
@@ -4774,10 +4771,9 @@ pk_pills.register('pill_eldermimicmod',{
                 puppet.OnHold = false
             end)
 
-            timer.Create("Wait", 7, 1, function()
+            timer.Simple(7, function()
                 for _, p in ipairs(people) do
-                    if not IsValid(p) then return end
-                    p:SetNWBool("vitaHL", false)
+                    if IsValid(p) then p:SetNWBool("vitaHL", false) end
                 end
             end)
         end
@@ -5008,14 +5004,19 @@ pk_pills.register('pill_Locustmod', {
                     end)
                 end)
 
-                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
-                    if not IsValid(locusttv) then return end
-
-                    for _, person in ipairs(ents.FindInSphere(locusttv:LocalToWorld(Vector(0, 0, 50)), 650)) do
-                        if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+                local nextWH = 0
+                local function MarkAllLivingSurvivors()
+                    for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                        if HS2_ToyboxLiveSurvivor(person) then
                             person:SetNWInt("OutlineEntity_locust_gen", CurTime() + 5)
                         end
                     end
+                end
+                MarkAllLivingSurvivors()
+                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
+                    if not IsValid(locusttv) or CurTime() < nextWH then return end
+                    nextWH = CurTime() + 0.5
+                    MarkAllLivingSurvivors()
                 end)
 
 
@@ -6135,6 +6136,7 @@ attack = {
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players
@@ -6308,7 +6310,7 @@ attack2 = {
             ent.highlightlineplaying = false
         end)
 
-        people = {}
+        local people = {}
 
         ply:SetRunSpeed(50)
         ply:SetWalkSpeed(50)
@@ -6316,10 +6318,10 @@ attack2 = {
 
         ply.OnHold = true
 
-        for _, person in ipairs(ents.FindInSphere(ent:LocalToWorld(Vector(0, 0, 50)), 40000)) do
-            if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+        for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_ToyboxLiveSurvivor(person) then
                 person:SetNWBool("PRwallhaksmod", true)
-                table.insert(people, person)
+                people[#people + 1] = person
             end
         end
 
@@ -6331,12 +6333,11 @@ attack2 = {
             ent.formTable.anims.default.run = "run"
         end)
 
-        timer.Create("Waittt2", 8, 1, function()
+        timer.Simple(8, function()
             for _, p in ipairs(people) do
-                if not IsValid(p) then return end
-                p:SetNWBool("PRwallhaksmod", false)
+                if IsValid(p) then p:SetNWBool("PRwallhaksmod", false) end
             end
-            ent.formTable.anims.default.run = "run"
+            if IsValid(ent) then ent.formTable.anims.default.run = "run" end
         end)
     end,
 },

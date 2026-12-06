@@ -61,6 +61,7 @@ hook.Add("Think", "TrackPillCostumes_locust", function()
     end
 end)
 
+local LocustBotFinish
 if SERVER then
     AddCSLuaFile()
     util.AddNetworkString('locust_jumpscare_gen')
@@ -82,10 +83,7 @@ if SERVER then
 
     util.AddNetworkString("Locust_teleport")
 
-    net.Receive("Locust_teleport", function()
-        local Player = net.ReadEntity()
-        local vector2go2 = net.ReadVector()
-        local AngleSet2 = net.ReadAngle()
+    local function LocustNativeExit(Player, vector2go2, AngleSet2)
 
         pk_pills.getMappedEnt(Player):SetNWInt("locusOnesDemonTeleportCooldown_gen", CurTime() + 1e9)
         Player:SetNWInt("FadingOut_locus_gen", CurTime() +1)
@@ -140,8 +138,69 @@ if SERVER then
             Player:SetMoveType(MOVETYPE_WALK)
             Player:SetPos(Player:GetPos()+pk_pills.getMappedEnt(Player):GetPuppet():GetForward()*50)
         end)
+    end
+
+    net.Receive("Locust_teleport", function(_, sender)
+        local Player = net.ReadEntity()
+        local vector2go2 = net.ReadVector()
+        local AngleSet2 = net.ReadAngle()
+        if Player ~= sender or not IsValid(Player) or not IsValid(Player.pk_pill_ent) then return end
+        LocustNativeExit(Player, vector2go2, AngleSet2)
     end)
 
+
+    local function BotExitRoom(ply, q, ignore)
+        if not util.IsInWorld(q) then return false end
+        local mn,mx=ply:GetHull()
+        local f={ply,ply.pk_pill_ent,ply.pk_pill_ent:GetPuppet(),ignore}
+        local at=q+Vector(0,0,2)
+        local tr=util.TraceHull({start=at,endpos=at,mins=mn,maxs=mx,filter=f,mask=MASK_PLAYERSOLID,collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT})
+        if tr.Hit or tr.StartSolid or tr.AllSolid then return false end
+        local floor=util.TraceLine({start=at+Vector(0,0,12),endpos=at-Vector(0,0,36),filter=f,mask=MASK_PLAYERSOLID})
+        return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
+    end
+    function HS2_LocustBotExitPoint(ply,tv)
+        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI or not IsValid(tv) then return end
+        local ent=ply.pk_pill_ent
+        if not IsValid(ent) or ent:GetPillForm()~="PIll_locust_ah" or not table.HasValue(ent.locust_tvtable or {},tv) then return end
+        local ang=tv:GetAngles()+Angle(0,-90,0)
+        local q=tv:GetPos()
+        if BotExitRoom(ply,q,tv) and BotExitRoom(ply,q+ang:Forward()*50,tv) then return q,ang end
+    end
+    LocustBotFinish=function(ply,ent)
+        local tv=ent.HS2_AIBotTV
+        ent.HS2_AIBotTV=nil
+        local q,ang
+        if HS2 and HS2.GetState and HS2.GetState()==HS2.State.ACTIVE and ent.HS2_AIBotTravelRound==HS2.RoundStartTime
+            and not (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then q,ang=HS2_LocustBotExitPoint(ply,tv) end
+        ent.HS2_AIBotTravelRound=nil
+        if q then
+            tv:SetBodygroup(1,2)
+            if tv.LocusTVUse then tv:LocusTVUse() end
+            LocustNativeExit(ply,q,ang)
+        else
+            -- A removed/moved television must not leave the bot in the domain.
+            ent:SetNWBool("locust_indomain_gen",false)
+            ent.teleportcooldown=CurTime()+30
+            ent:SetNWInt("locusOnesDemonTeleportCooldown_gen",ent.teleportcooldown)
+            ply:SetNWInt("Going2Domain",0); ply:SetNWInt("duration2_locust",0)
+            ent.locked=false; ent.playingsound=false
+            ply:RemoveFlags(FL_NOTARGET); ply:SetMoveType(MOVETYPE_WALK)
+            local puppet=ent:GetPuppet()
+            if IsValid(puppet) then puppet:SetColor(Color(255,255,255,255)) end
+        end
+    end
+    function HS2_LocustBotTravel(ply,tv)
+        local q=HS2_LocustBotExitPoint(ply,tv)
+        if not q then return false end
+        local ent=ply.pk_pill_ent
+        if ent.locked or ent:GetNWBool("locust_indomain_gen",false) or (ent.teleportcooldown or 0)>CurTime()
+            or (HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply)) then return false end
+        ent.HS2_AIBotTV=tv; ent.HS2_AIBotTravelRound=HS2.RoundStartTime
+        ent.formTable.locustkeybinds(ply,ent,KEY_2)
+        if not ent:GetNWBool("locust_indomain_gen",false) then ent.HS2_AIBotTV=nil; return false end
+        return true
+    end
 
     hook.Add("EntityTakeDamage", "locust_disable_EntityTakeDamage", function(target, dmginfo)
         if target:IsPlayer() then
@@ -167,35 +226,21 @@ else
 
 
     hook.Add("PreDrawHalos", "Locust_velocityxray", function()
+        local hooks = hook.GetTable().PreDrawHalos or {}
+        if hooks.tewg_pill_xray then return end
         local ply = LocalPlayer()
-
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
         local pillentity = ply.pk_pill_ent
-        if IsValid(pillentity) then
-            if pillentity.formTable._locust_pill_ds == "IT\'S THE AMAZING LOCUST" then
+        if not IsValid(pillentity) or not istable(pillentity.formTable)
+            or pillentity.formTable._locust_pill_ds ~= "IT'S THE AMAZING LOCUST" then return end
 
-                local entities = {}
-
-                for _, ent in ipairs(ents.GetAll()) do
-                    if IsValid(ent) then
-                        if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then
-                            if ent == ply then continue end 
-                            if ent == pillentity then continue end 
-                            if ent:IsPlayer() and ent:Team() == TEAM_SPECTATOR then continue end
-
-                            if ent:GetColor().a <= 30 then continue end
-                            if ent:GetClass() == "pill_puppet" then continue end
-
-                            if ent:GetNWInt("OutlineEntity_locust_gen") >= CurTime() then
-                                table.insert(entities, ent)
-                            end
-                        end
-                    end
-                end
-
-                if HS2_AuraHalo then HS2_AuraHalo(entities, Color(255, 255, 255), 3, 3, 5, true, true) else HS2_LocalOptimizedHalo(entities, Color(255, 255, 255), 2, 2, 6, true, true) end
-
+        local entities, now = {}, CurTime()
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target) and target:GetNWInt("OutlineEntity_locust_gen", 0) > now then
+                HS2_WH_AddPlayer(entities, target, TEAM_HS_SURVIVOR, ply)
             end
         end
+        HS2_WH_Highlight(entities, Color(255, 255, 255), 0.16)
     end)
 
     local preservedmats = {
@@ -642,6 +687,7 @@ local function locusjackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         
         ent.JuumpscareStart = CurTime()
 
@@ -947,14 +993,19 @@ pk_pills.register('PIll_locust_ah', {
                     end)
                 end)
 
-                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
-                    if not IsValid(locusttv) then return end
-
-                    for _, person in ipairs(ents.FindInSphere(locusttv:LocalToWorld(Vector(0, 0, 50)), 350)) do
-                        if IsValid(person) and (person:IsPlayer() or person:IsNextBot() or person:IsNPC()) then
+                local nextWH = 0
+                local function MarkAllLivingSurvivors()
+                    for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+                        if HS2_WH_IsLiveSurvivor(person) then
                             person:SetNWInt("OutlineEntity_locust_gen", CurTime() + 5)
                         end
                     end
+                end
+                MarkAllLivingSurvivors()
+                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
+                    if not IsValid(locusttv) or CurTime() < nextWH then return end
+                    nextWH = CurTime() + 0.5
+                    MarkAllLivingSurvivors()
                 end)
 
 
@@ -990,6 +1041,10 @@ pk_pills.register('PIll_locust_ah', {
 
                 timer.Simple(duration*1,function()
                     if !IsValid(ply) or !IsValid(ent) then return end
+                    if ply:IsBot() and ply.HS2_StandaloneAI and ent.HS2_AIBotTV~=nil then
+                        if ply:Alive() and ply.pk_pill_ent==ent and ent:GetNWBool("locust_indomain_gen",false) then LocustBotFinish(ply,ent) end
+                        return
+                    end
                     net.Start("locustdomainpopup_ui")
                     net.WriteEntity(ent)
                     net.WriteTable(ent.locust_tvtable)

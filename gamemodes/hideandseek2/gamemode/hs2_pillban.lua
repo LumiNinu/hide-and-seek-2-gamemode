@@ -40,7 +40,7 @@ if SERVER then
 	sql.Query("CREATE TABLE IF NOT EXISTS hs2_pill_refunds (steamid TEXT, name TEXT, pill TEXT, amount INTEGER)")
 
 	do
-		local rows = sql.Query("SELECT pill FROM hs2_pill_bans")
+		local rows=HS2.SQLQuery("SELECT pill FROM hs2_pill_bans","load pill bans")
 
 		if istable(rows) then
 			for _, r in ipairs(rows) do
@@ -99,75 +99,114 @@ if SERVER then
 		return got
 	end
 
+	-- Stage cached and offline profiles, ban and notices in one transaction.
+	-- Publish neither coins nor a ban until the database commits.
 	local function RefundAll(pill)
-		local chars = ShopCharsFor(pill)
-		local stats = { players = 0, coins = 0, offline = 0 }
-
-		if not next(chars) then return stats end
-
-		local online = {}
-
-		for _, ply in ipairs(player.GetAll()) do
-			local p = HS2.GetProfile(ply)
-			local got = RefundLoadout(p.owned, p.equipped, chars)
-
-			online[ply:SteamID64() or ""] = true
-
-			if #got > 0 then
-				stats.players = stats.players + 1
-
-				for _, g in ipairs(got) do
-					p.money = p.money + g.amount
-					stats.coins = stats.coins + g.amount
-					ply:ChatPrint("[HS2] " .. HS2_T(ply, "msg_pill_refund", pill, g.amount, g.name))
+		if HS2.RecordBlocked.bot_profiles or next(HS2.PendingLoads) then HS2.SQLError("pill ban","unloaded profiles; retry after recovery"); return nil end
+		local chars=ShopCharsFor(pill)
+		local stats={players=0,coins=0,offline=0}
+		local online,cached,staged={}, {}, {}
+		local bots=table.Copy(HS2.BotProfiles or {})
+		local botChanged=false
+		if next(chars) then
+			for _,ply in ipairs(player.GetAll()) do
+				local key=HS2.ProfileKey(ply)
+				local profile=HS2.GetProfile(ply)
+				if not key or profile.HS2_LoadFailed then
+					HS2.SQLError("pill ban","wait until all online profiles are loaded")
+					return nil
 				end
-
-				HS2.SaveProfile(ply)
-				HS2.SyncNW(ply)
+				online[key]=ply
+			end
+			for sid,profile in pairs(HS2.Profiles or {}) do
+				if profile.HS2_LoadFailed then return nil end
+				cached[profile.HS2_DBKey or sid]=true
+				local copy=table.Copy(profile)
+				local before=copy.equipped.killer
+				local got=RefundLoadout(copy.owned,copy.equipped,chars)
+				if #got>0 or before~=copy.equipped.killer then
+					for _,g in ipairs(got) do copy.money=copy.money+g.amount end
+					staged[#staged+1]={sid=sid,profile=copy,got=got,ply=online[sid]}
+				end
+			end
+			-- Copy bots after GetProfile has initialized all connected bots.
+			bots=table.Copy(HS2.BotProfiles or {})
+			for sid,profile in pairs(bots) do
+				local before=profile.equipped.killer
+				local got=RefundLoadout(profile.owned,profile.equipped,chars)
+				if #got>0 or before~=profile.equipped.killer then
+					for _,g in ipairs(got) do profile.money=profile.money+g.amount end
+					staged[#staged+1]={sid=sid,profile=profile,got=got,ply=online[sid],bot=true}
+					botChanged=true
+				end
 			end
 		end
-
-		-- не в сети: правим сохранение напрямую, одним транзакционным проходом
-		local rows = sql.Query("SELECT steamid, money, loadout FROM hs2_players")
-
-		if not istable(rows) then return stats end
-
-		sql.Begin()
-
-		-- ошибка внутри не должна оставлять базу в открытой транзакции: иначе ВСЕ следующие сохранения
-		-- (уровни, монеты, статистика) копились в ней и пропадали при выключении сервера
-		local okLoop, errLoop = pcall(function()
-		for _, r in ipairs(rows) do
-			local loadout = not online[r.steamid] and util.JSONToTable(r.loadout or "")
-
-			if istable(loadout) and istable(loadout.owned) then
-				local got = RefundLoadout(loadout.owned, istable(loadout.equipped) and loadout.equipped or nil, chars)
-
-				if #got > 0 then
-					local money = math.floor(tonumber(r.money) or 0)
-
-					for _, g in ipairs(got) do
-						money = money + g.amount
-						stats.coins = stats.coins + g.amount
-
-						sql.Query("INSERT INTO hs2_pill_refunds (steamid, name, pill, amount) VALUES ("
-							.. sql.SQLStr(r.steamid) .. ", " .. sql.SQLStr(g.name) .. ", " .. sql.SQLStr(pill) .. ", " .. g.amount .. ")")
+		local function notice(sid,g)
+			return HS2.SQLWrite("INSERT INTO hs2_pill_refunds (steamid,name,pill,amount) VALUES ("..sql.SQLStr(sid)..", "..sql.SQLStr(g.name)..", "..sql.SQLStr(pill)..", "..g.amount..")","refund notice")
+		end
+		local function count(got,offline)
+			if #got==0 then return end
+			stats.players=stats.players+1
+			if offline then stats.offline=stats.offline+1 end
+			for _,g in ipairs(got) do stats.coins=stats.coins+g.amount end
+		end
+		local ok=HS2.SQLAtomic("pill ban refund",function()
+			if not HS2.SQLWrite("INSERT OR REPLACE INTO hs2_pill_bans (pill) VALUES ("..sql.SQLStr(pill)..")","pill ban") then return false end
+			if not next(chars) then return true end
+			for _,entry in ipairs(staged) do
+				if not entry.bot then
+					if not HS2.WriteProfileByKey(entry.sid,entry.profile) then return false end
+					if not IsValid(entry.ply) then
+						for _,g in ipairs(entry.got) do if not notice(entry.sid,g) then return false end end
 					end
-
-					sql.Query("UPDATE hs2_players SET money = " .. money .. ", loadout = " .. sql.SQLStr(util.TableToJSON(loadout))
-						.. " WHERE steamid = " .. sql.SQLStr(r.steamid))
-
-					stats.players = stats.players + 1
-					stats.offline = stats.offline + 1
+				end
+				count(entry.got,not IsValid(entry.ply))
+			end
+			if botChanged then
+				local json=HS2.SQLJSON(bots,"bot refunds")
+				if not json or not HS2.SQLWrite("INSERT OR REPLACE INTO hs2_records (key,value) VALUES ('bot_profiles',"..sql.SQLStr(json)..")","bot refunds") then return false end
+			end
+			local rows=HS2.SQLQuery("SELECT steamid,money,loadout FROM hs2_players","refund scan")
+			if rows==false then return false end
+			for _,r in ipairs(rows or {}) do
+				if not cached[r.steamid] then
+					local raw=r.loadout
+					local loadout=util.JSONToTable(raw or "")
+					if raw and raw~="" and raw~="NULL" and not istable(loadout) then
+						return HS2.SQLError("refund scan","invalid loadout for "..r.steamid)
+					end
+					if istable(loadout) and istable(loadout.owned) then
+						local equipped=istable(loadout.equipped) and loadout.equipped or nil
+						local before=equipped and equipped.killer
+						local got=RefundLoadout(loadout.owned,equipped,chars)
+						if #got>0 or (equipped and before~=equipped.killer) then
+							local money=math.floor(tonumber(r.money) or 0)
+							for _,g in ipairs(got) do
+								money=money+g.amount
+								if not notice(r.steamid,g) then return false end
+							end
+							local json=HS2.SQLJSON(loadout,"offline refund")
+							if not json or not HS2.SQLWrite("UPDATE hs2_players SET money = "..money..", loadout = "..sql.SQLStr(json).." WHERE steamid = "..sql.SQLStr(r.steamid),"offline refund") then return false end
+							count(got,true)
+						end
+					end
 				end
 			end
-		end
+			return true
 		end)
-
-		sql.Commit()
-
-		if not okLoop then ErrorNoHalt("[HS2] Возврат монет за запрещённый пилл (оффлайн): " .. tostring(errLoop) .. "\n") end
-
+		if not ok then return nil end
+		if botChanged then HS2.BotProfiles=bots; HS2.RecordRetry.bot_profiles=nil end
+		for _,entry in ipairs(staged) do
+			if not entry.bot then
+				HS2.Profiles[entry.sid]=entry.profile
+				HS2.ProfileRetry[entry.sid]=nil
+				if not IsValid(entry.ply) then HS2.Profiles[entry.sid]=nil end
+			end
+			if IsValid(entry.ply) then
+				HS2.SyncNW(entry.ply)
+				for _,g in ipairs(entry.got) do entry.ply:ChatPrint("[HS2] "..HS2_T(entry.ply,"msg_pill_refund",pill,g.amount,g.name)) end
+			end
+		end
 		return stats
 	end
 
@@ -266,19 +305,19 @@ if SERVER then
 
 		if on == HS2.IsPillBanned(pill) then return end
 
+		local st
 		if on then
-			HS2_PillBans[pill] = true
-			sql.Query("INSERT OR REPLACE INTO hs2_pill_bans (pill) VALUES (" .. sql.SQLStr(pill) .. ")")
+			st=RefundAll(pill)
+			if not st then HS2.SQLNotify(admin); return end
+			HS2_PillBans[pill]=true
 		else
-			HS2_PillBans[pill] = nil
-			sql.Query("DELETE FROM hs2_pill_bans WHERE pill = " .. sql.SQLStr(pill))
+			if not HS2.SQLAtomic("remove pill ban",function()
+				return HS2.SQLWrite("DELETE FROM hs2_pill_bans WHERE pill = "..sql.SQLStr(pill),"remove pill ban")
+			end) then HS2.SQLNotify(admin); return end
+			HS2_PillBans[pill]=nil
 		end
-
 		SendBans()
-
 		if on then
-			local st = RefundAll(pill)
-
 			EjectBanned()
 			HS2.NotifyAdmin(admin, "msg_pill_ban_on", pill, st.players, st.coins, st.offline)
 		else

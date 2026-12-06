@@ -62,6 +62,11 @@ hook.Add("OnEntityCreated", "herobrine_redimated_pill_initialize", function(ent)
                         ply:SetRenderMode(RENDERMODE_NONE)
                         pk_pills.mapEnt(ply, nil)
 
+                        if SERVER or ply == LocalPlayer() then
+                            local camOffset = self.formTable.camera and self.formTable.camera.offset or Vector(0, 0, 64)
+                            ply:SetViewOffset(camOffset)
+                            ply:SetViewOffsetDucked(camOffset - Vector(0, 0, duckBy))
+                        end
                         if SERVER then
                             if ply:FlashlightIsOn() then
                                 ply:Flashlight(false)
@@ -71,11 +76,7 @@ hook.Add("OnEntityCreated", "herobrine_redimated_pill_initialize", function(ent)
                             ply:SetNotSolid(false)
                             ply:DrawViewModel(false)
 
-                            local camOffset = self.formTable.camera and self.formTable.camera.offset or Vector(0, 0, 64)
-                            --clside this?
                             ply:SetStepSize(hull.z / 4)
-                            ply:SetViewOffset(camOffset)
-                            ply:SetViewOffsetDucked(camOffset - Vector(0, 0, duckBy))
                         end
                         pk_pills.mapEnt(ply, self)
 
@@ -192,7 +193,7 @@ hook.Add("OnEntityCreated", "herobrine_redimated_pill_initialize", function(ent)
                             elseif ply:WaterLevel() > 2 then
                                 anim = anims["swim"] or anims["glide"] or anims["idle"]
                             elseif ply:IsOnGround() then
-                                if ply:Crouching() then
+                                if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                     if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                         anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                     else
@@ -756,37 +757,19 @@ else
 
     hook.Add("PreDrawHalos", "Outline_All_Entities", function()
         local ply = LocalPlayer()
-        if IsValid(ply) then
-            local ent = ply.pk_pill_ent
-            if IsValid(ply.pk_pill_ent) and ply.pk_pill_ent.formTable == pk_pills.getPillTable("rpp_herobrine") then
-                local entsToOutline = {}
-                for _, ent2 in ipairs(ents.GetAll()) do
-                    if !IsValid(ent2) then continue end
-                    if ent2:IsWorld() then continue end
+        if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return end
+        local ent = ply.pk_pill_ent
+        if not IsValid(ent) or ent.formTable ~= pk_pills.getPillTable("rpp_herobrine") then return end
 
-                    if ent2:IsPlayer() or ent2:IsNPC() or ent2.IsNextBot and ent2:IsNextBot() then
-
-
-                        if ent:GetNWFloat("_rpp_SpectralSightcd") > CurTime() then 
-                        else
-                            if ent2:GetNWFloat("_rpp_hallucinationhighlight") < CurTime() then continue end
-                        end
-                        
-                        table.insert(entsToOutline, ent2)
-                    end
-                end
-
-                halo.Add(
-                    entsToOutline,
-                    Color(255, 255, 255, 255),
-                    2,
-                    2,
-                    1,
-                    true,
-                    true
-                )
+        local spectral = ent:GetNWFloat("_rpp_SpectralSightcd", 0) > CurTime()
+        local list = {}
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target)
+                and (spectral or target:GetNWFloat("_rpp_hallucinationhighlight", 0) > CurTime()) then
+                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, ply)
             end
         end
+        HS2_WH_Highlight(list, Color(255, 255, 255), 0.16)
     end)
     
     local FAR_DIST_SQR = 1450 ^ 2
@@ -982,29 +965,19 @@ hook.Add("SetupMove", "DisablePlayerMovement_Redimated_herobine", function(ply, 
 end)
 
 
-local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
+local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff, target)
     if SERVER then
         if not ent.IsInJumpscare then ent.IsInJumpscare = 0 end
         if ent.IsInJumpscare >= CurTime() then return end
         if not ent.IsInJumpscareCooldown then ent.IsInJumpscareCooldown = 0 end
         if ent.IsInJumpscareCooldown >= CurTime() then return end
 
-        local jumpscare_entity = nil
-
-        for _, ent2 in pairs(ents.FindInSphere(ent:LocalToWorld(Vector(0, 0, 50)), 90)) do
-            if (ent2:IsPlayer() or ent2:IsNextBot() or ent2:IsNPC()) and ent2:Health() >= 0.1 then
-                if ent2 == ply then continue end
-                if ent2:IsPlayer() and (ent2:Team() ~= TEAM_HS_SURVIVOR or not ent2:Alive() or ent2:GetObserverMode() ~= OBS_MODE_NONE) then continue end
-                if ent2:IsPlayer() and not HS2_PillVictimOK(ent2, ply) then continue end
-
-                if IsValid(ent2) then
-                    jumpscare_entity = ent2
-                    break
-                end
-            end
-        end
-
+        -- The strike event already picked a target using HS2's frontal
+        -- volume. Do not select a different nearby player for the finisher.
+        local jumpscare_entity = target
+        if not IsValid(jumpscare_entity) or not HS2_PillVictimOK(jumpscare_entity,ply) then return end
         if jumpscare_entity ~= nil then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
             
             ent.JuumpscareStart = CurTime()
 
@@ -1360,7 +1333,7 @@ pk_pills.register('rpp_herobrine', {
     },
 
     attack = {
-        damage = 45,
+        damage = 30,
         mode = 'trigger',
         func = function(ply, ent)
             if ent._rpp_last_hitcd and CurTime() < ent._rpp_last_hitcd then return end
@@ -1403,6 +1376,8 @@ pk_pills.register('rpp_herobrine', {
             end
             ent._rpp_last_hitcd = CurTime()+1.1
             ent.HS2_HeroStakeDone = false
+            ent.HS2_HeroSwingTarget = ent.HS2_MeleeDispatchTarget
+            ent.HS2_HeroStrikeUntil = CurTime() + 1
             if SERVER then
                 timer.Simple(0.12, function()
                     if IsValid(ent) and not ent.HS2_HeroStakeDone and not IsValid(ent.jumpscare_entity) then
@@ -1528,23 +1503,28 @@ pk_pills.register('rpp_herobrine', {
             end
 
             if event == "SpawnStake" then
-                if ent.HS2_HeroStakeDone then return end
+                if ent.HS2_HeroStakeDone or (ent.HS2_HeroStrikeUntil or 0)<CurTime() then return end
                 ent.HS2_HeroStakeDone = true
-                if not HS2_MeleeTargets then return end
+                if not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or not HS2_MeleeTargets then return end
 
                 -- r21: use the same frontal volume and wall check as every other pill.
                 ply:LagCompensation(true)
                 local targets = HS2_MeleeTargets(ply)
                 ply:LagCompensation(false)
-                local ent2 = targets[1]
-                if not IsValid(ent2) or not HS2_PillVictimOK(ent2, ply) then return end
+                local selected=ent.HS2_HeroSwingTarget
+                ent.HS2_HeroSwingTarget=nil
+                local ent2=selected or targets[1]
+                -- The checked target may move out during the wind-up.
+                -- Miss rather than redirecting to a different survivor.
+                if selected~=nil and not table.HasValue(targets,selected) then return end
+                if not IsValid(ent2) or not HS2_PillVictimOK(ent2,ply) then return end
 
                 local now = CurTime()
                 if ent.HS2_HeroM1Target == ent2 and now - (ent.HS2_HeroM1At or 0) < 0.75 then return end
                 ent.HS2_HeroM1Target = ent2
                 ent.HS2_HeroM1At = now
 
-                if ent2:Health() - 45 <= 0.1 then
+                do
                     local dur = ent:GetPuppet():SequenceDuration(ent:GetPuppet():LookupSequence("kill"))
                     racheljackietien_jumpscare(ply, ent, dur, function()
                         ent:PillSound("kill")
@@ -1564,15 +1544,7 @@ pk_pills.register('rpp_herobrine', {
                                 ent.plyFrozen = nil
                             end
                         end)
-                    end)
-                else
-                    local dmg = DamageInfo()
-                    dmg:SetDamage(45)
-                    dmg:SetAttacker(ply)
-                    dmg:SetInflictor(ply)
-                    dmg:SetDamageType(DMG_CLUB)
-                    dmg:SetDamagePosition(ent2:GetPos())
-                    ent2:TakeDamageInfo(dmg)
+                    end, ent2)
                 end
             end
         end

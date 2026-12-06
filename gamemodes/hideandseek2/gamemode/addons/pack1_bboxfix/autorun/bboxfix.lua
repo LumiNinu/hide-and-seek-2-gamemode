@@ -56,7 +56,7 @@ end
 
 if SERVER then
 	util.AddNetworkString(BBoxRealism.NetMessage)
-	BBoxRealism.EnabledConVar = CreateConVar("sv_bboxrealism", "1", FCVAR_REPLICATED + FCVAR_NOTIFY,
+	BBoxRealism.EnabledConVar = CreateConVar("sv_bboxrealism", "1", bit.bor(FCVAR_REPLICATED, FCVAR_NOTIFY, FCVAR_ARCHIVE),
 		"Reduces survivor player hull width while preserving model scale.", 0, 1)
 
 	local function SendCollisionBoundsUpdateToClients()

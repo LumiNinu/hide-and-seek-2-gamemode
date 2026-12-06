@@ -379,7 +379,8 @@ if SERVER then
  timer.Create("HS2_ActiveAttackVolumes",0.05,0,function()
   local now=CurTime()
   for ply,active in pairs(HS2_ACTIVE_VOLUMES) do
-   if not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or now>active.untilTime then
+   if GetGlobalInt("HS2_State",0)~=1 or not IsValid(ply) or not ply:Alive() or ply:Team()~=TEAM_HS_KILLER or now>active.untilTime
+    or (active.pill~=nil and (not IsValid(active.pill) or HS2_PillOf(ply)~=active.pill)) then
     HS2_ACTIVE_VOLUMES[ply]=nil
    elseif now>=active.startsAt then
     local targets=HS2_VolumeTargets(ply,active.volume)
@@ -467,26 +468,33 @@ if SERVER then
 
 	local function HS2_RunMelee(ply, fn)
 		local pill=HS2_PillOf(ply)
-		local attack=IsValid(pill) and pill.formTable and pill.formTable.attack or nil
-		local damage=tonumber(attack and attack.damage) or 45
+		local damage=HS2_PillM1Damage and HS2_PillM1Damage() or 30
 		local function trigger(target)
-			if not IsValid(target) then return false end
+			if not IsValid(ply) or not ply:Alive() or not IsValid(pill) or HS2_PillOf(ply)~=pill
+				or not HS2_PillVictimOK(target,ply) then return false end
 			ply:LagCompensation(true)
 			local rawFIS=ents.FindInSphere
 			ents.FindInSphere=function() return {target} end
+			local previous=pill.HS2_MeleeDispatchTarget
+			pill.HS2_MeleeDispatchTarget=target
 			local ok,result=pcall(fn,target)
+			if IsValid(pill) then pill.HS2_MeleeDispatchTarget=previous end
 			ents.FindInSphere=rawFIS
 			ply:LagCompensation(false)
 			return ok,result
 		end
-		HS2_SendAttackVolume(ply,HS2_MeleeVolume(ply),1,damage,DMG_CLUB,0.05,trigger)
+		-- A normal swing can hit only one survivor. Keep the existing
+		-- checked volume and native pack attack for the selected target.
+		HS2_SendAttackVolume(ply,HS2_MeleeVolume(ply),1,damage,DMG_CLUB,0.05,trigger,true)
 		local active=HS2_ACTIVE_VOLUMES[ply]
-		if active then active.pill=pill end
+		if not active then return false end
+		active.pill=pill
 		ply:LagCompensation(true)
 		local box=HS2_VolumeTargets(ply,ply.HS2_LastAttackVolume)
 		ply:LagCompensation(false)
 		if box[1] then
 			active.claimed[box[1]]=true
+			active.consumed=true
 			return trigger(box[1])
 		end
 		return true
@@ -733,12 +741,11 @@ if SERVER then
 	util.AddNetworkString("HS2_OniPick")
 
 	function HS2_OniOpenPicker(ply, ent)
-		local list, seen = {}, {}
+		local list = {}
 		for _, v in ipairs(player.GetAll()) do
 			if v ~= ply and HS2_PillVictimOK and HS2_PillVictimOK(v, ply) then
 				local m = string.lower(v:GetModel() or "")
-				if m ~= "" and not seen[m] then
-					seen[m] = true
+				if m ~= "" and #list < 127 then
 					list[#list + 1] = v
 				end
 			end
@@ -746,6 +753,7 @@ if SERVER then
 		if #list == 0 then return false end
 		ply.HS2_OniPickOpen = CurTime()
 		ply.HS2_OniPickList = list
+		ply.HS2_OniPickPill = ent
 		net.Start("HS2_OniPick")
 		net.WriteUInt(#list, 7)
 		for _, v in ipairs(list) do
@@ -761,10 +769,11 @@ if SERVER then
 		if not IsValid(ply) or not ply.HS2_OniPickOpen or CurTime() - ply.HS2_OniPickOpen > 30 then return end
 		local allowed = false
 		for _, v in ipairs(ply.HS2_OniPickList or {}) do if v == target then allowed = true break end end
-		ply.HS2_OniPickOpen, ply.HS2_OniPickList = nil, nil
+		local chosenPill = ply.HS2_OniPickPill
+		ply.HS2_OniPickOpen, ply.HS2_OniPickList, ply.HS2_OniPickPill = nil, nil, nil
 		if not allowed or not (HS2_PillVictimOK and HS2_PillVictimOK(target, ply)) then return end
 		local ent = HS2_PillOf(ply)
-		if not IsValid(ent) or ent:GetPillForm() ~= "pill_onimod" or ent:GetNWBool("OniShapeshifted") then return end
+		if not IsValid(ent) or ent ~= chosenPill or ent:GetPillForm() ~= "pill_onimod" or ent:GetNWBool("OniShapeshifted") then return end
 		if ply.OnHold == true or (ent:GetNWInt("ShapeshiftCooldown", 0) + 15 > CurTime()) then return end
 		if isfunction(Shapeshift) then Shapeshift(ply, ent, true, target) end
 	end)
@@ -966,28 +975,19 @@ if CLIENT then
 
 	--[[ ПОДСВЕТКА ДЛЯ ВСЕХ: пойманный ловушкой EXE (красным) и кляксой Бенди (чернилами) ]]
 	rawAdd("PreDrawHalos", "HS2_MarkHalos", function()
-		local trap, ink, revealed = {}, {}, {}
+		local trap, ink = {}, {}
 		local now = CurTime()
-		for _, p in ipairs(player.GetAll()) do
-			if p ~= LocalPlayer() and p:Alive() and p:GetObserverMode() == OBS_MODE_NONE then
-				if p:GetNWBool("EXETrap") then trap[#trap + 1] = p
-				elseif p:GetNWFloat("HS2_MarkUntil", 0) > now then ink[#ink + 1] = p end
-				if p:Team() == TEAM_HS_KILLER and p:GetNWFloat("HS2_NGExposedUntil", 0) > now then
-					revealed[#revealed + 1] = p
-					local pill = HS2_PillOf(p)
-					if IsValid(pill) then
-						revealed[#revealed + 1] = pill
-						if pill.GetPuppet then
-							local puppet = pill:GetPuppet()
-							if IsValid(puppet) and puppet ~= pill then revealed[#revealed + 1] = puppet end
-						end
-					end
+		for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+			if HS2_WH_IsLiveSurvivor(p) and p ~= LocalPlayer() then
+				if p:GetNWBool("EXETrap", false) then
+					HS2_WH_AddPlayer(trap, p, TEAM_HS_SURVIVOR)
+				elseif p:GetNWFloat("HS2_MarkUntil", 0) > now then
+					HS2_WH_AddPlayer(ink, p, TEAM_HS_SURVIVOR)
 				end
 			end
 		end
-		if #trap > 0 then if HS2_AuraHalo then HS2_AuraHalo(trap, Color(255, 24, 24), 4, 4, 4, true, true) else HS2_LocalOptimizedHalo(trap, Color(255, 24, 24), 4, 4, 4, true, true) end end
-		if #ink > 0 then if HS2_AuraHalo then HS2_AuraHalo(ink, Color(160, 70, 255), 4, 4, 4, true, true) else HS2_LocalOptimizedHalo(ink, Color(160, 70, 255), 4, 4, 4, true, true) end end
-		if #revealed > 0 then if HS2_AuraHalo then HS2_AuraHalo(revealed, Color(255, 65, 45), 5, 5, 2, true, true) else halo.Add(revealed, Color(255, 65, 45), 5, 5, 2, true, true) end end
+		HS2_WH_Highlight(trap, Color(255, 24, 24), 0.16)
+		HS2_WH_Highlight(ink, Color(160, 70, 255), 0.16)
 	end)
 
 	--[[ НИК ПРИ НАВОДКЕ: в нашем стиле; выжившие зелёным; Они в облике — живой ник того,
@@ -1171,7 +1171,7 @@ if CLIENT then
 		local cols = math.min(n, 5)
 		local rows = math.ceil(n / 5)
 		local w = math.max(360, cols * (cell + pad) + pad + 40)
-		local h = 96 + rows * (cell + 30 + pad) + 20
+		local h = math.min(96 + rows * (cell + 30 + pad) + 20, math.max(200, ScrH() - 80))
 
 		local frame = vgui.Create("DFrame")
 		HS2_OniPickFrame = frame
@@ -1193,11 +1193,14 @@ if CLIENT then
 		title:SetPos(32, 20)
 		title:SizeToContents()
 
-		local x0 = (w - (cols * (cell + pad) - pad)) / 2
+		local scroll = vgui.Create("DScrollPanel", frame)
+		scroll:SetPos(10, 64)
+		scroll:SetSize(w - 20, h - 74)
+		local x0 = math.max(4, (w - 40 - (cols * (cell + pad) - pad)) / 2)
 		for i, e in ipairs(list) do
 			local col, row = (i - 1) % 5, math.floor((i - 1) / 5)
-			local bx, by = x0 + col * (cell + pad), 74 + row * (cell + 30 + pad)
-			local btn = vgui.Create("DButton", frame)
+			local bx, by = x0 + col * (cell + pad), row * (cell + 30 + pad)
+			local btn = scroll:Add("DButton")
 			btn:SetPos(bx, by)
 			btn:SetSize(cell, cell + 30)
 			btn:SetText("")

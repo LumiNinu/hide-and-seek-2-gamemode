@@ -17,8 +17,8 @@ SWEP.UseHands = true
 SWEP.ViewModel = Model("models/weapons/c_arms_apex.mdl")
 SWEP.WorldModel = ""
 SWEP.ViewModelFOV = 64
-SWEP.BobScale = 1
-SWEP.SwayScale = 1
+SWEP.BobScale = 0.45
+SWEP.SwayScale = 0.65
 
 SWEP.Primary.ClipSize = -1
 SWEP.Primary.DefaultClip = -1
@@ -88,7 +88,18 @@ function SWEP:Deploy()
 end
 
 function SWEP:Holster()
+	self.HS2ViewDrop = nil
 	return true
+end
+
+if CLIENT then
+	function SWEP:GetViewModelPosition(pos, ang)
+		local owner = self:GetOwner()
+		if not IsValid(owner) or owner ~= LocalPlayer() then return pos, ang end
+		local target = (owner:KeyDown(IN_DUCK) or owner:Crouching()) and 0.65 or 0
+		self.HS2ViewDrop = Lerp(math.min(1, FrameTime() * 12), self.HS2ViewDrop or 0, target)
+		return pos + ang:Right() * 0.35 - ang:Up() * (0.6 + self.HS2ViewDrop), ang
+	end
 end
 
 function SWEP:OnDrop()
@@ -123,17 +134,17 @@ function SWEP:Think()
 	local v = o:GetVelocity()
 	local spd = math.sqrt(v.x * v.x + v.y * v.y)
 	local onGround = o:OnGround()
-	local crouch = o:Crouching()
+	local crouch = o:KeyDown(IN_DUCK) or o:Crouching()
 	local cur = self:GetCurrentAnim()
 
-	if o:KeyPressed(IN_JUMP) and self:GetLastGroundState() and not onGround then
+	if self:GetLastGroundState() and not onGround and o:GetVelocity().z > 20 then
 		self:SetAnim(spd > o:GetRunSpeed() * 0.9 and "jumprun" or "jumpstand", true, 1)
 	end
 
-	if Moving(o) and onGround and not crouch and o:WaterLevel() < 2 and spd > o:GetRunSpeed() * 0.9 then
+	if Moving(o) and onGround and not crouch and o:WaterLevel() < 2 and spd > o:GetWalkSpeed() * 1.15 and o:KeyDown(IN_SPEED) then
 		if cur ~= "sprint" then self:SetAnim("sprint", true) end
 	elseif Moving(o) and onGround and o:WaterLevel() < 2
-		and (spd > o:GetWalkSpeed() * 0.9 or (crouch and spd > o:GetWalkSpeed() * o:GetCrouchedWalkSpeed() * 0.9)) then
+		and spd > 15 then
 		if crouch then
 			if cur ~= "crouch_walk" then self:SetAnim("crouch_walk", true) end
 		elseif cur ~= "walk" then

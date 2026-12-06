@@ -136,7 +136,7 @@ hook.Add("OnEntityCreated", "hybridsjwt_initialize_gem_2", function(ent)
                         elseif ply:WaterLevel() > 2 then
                             anim = anims["swim"] or anims["glide"] or anims["idle"]
                         elseif ply:IsOnGround() then
-                            if ply:Crouching() then
+                            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                 else
@@ -3550,7 +3550,7 @@ hook.Add("OnEntityCreated", "indoraptort_initialize_gem_2", function(ent)
                         elseif ply:WaterLevel() > 2 then
                             anim = anims["swim"] or anims["glide"] or anims["idle"]
                         elseif ply:IsOnGround() then
-                            if ply:Crouching() then
+                            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                 else
@@ -4908,6 +4908,7 @@ pk_pills.register("pill_indo",{ -- to give the PILL ITSELF an icon go into the s
         end
 
         if IsValid(entity) then
+            if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, entity, nil) then return end
             local pill = ent:GetPuppet()
 
             -- Handling players

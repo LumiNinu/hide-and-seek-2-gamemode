@@ -5,15 +5,22 @@ function crossingDone(p,d)
     local delta=pos-d.cross
     local along=delta:Dot(d.dir)
     local side=Vector(-d.dir.y,d.dir.x,0)
+    if d.plane and (pos-d.plane):Dot(d.dir)<portalHullHalf(p,d.dir,p:Crouching())+3 then return false end
     return math.abs(delta.z)<24 and (delta:Length2D()<20 or (along>=-8 and along<75 and math.abs(delta:Dot(side))<25))
 end
 function finishDoorCross(p,s,d,now)
     local pos=p:GetPos(); local path=d.route; local idx=d.routeIndex or 1
     if path then
-        -- Skip only near doorway nodes which are already behind us, never a distant turn.
+        -- Consume only the pair actually crossed, not other nearby doors.
+        local pair=d.pair
+        if pair and d.plane and (pos-d.plane):Dot(d.dir)>=portalHullHalf(p,d.dir,p:Crouching())+3 then
+            while path.portalPairs and path.portalPairs[idx]==pair do idx=idx+1 end
+        end
+        -- Skip only near ordinary nodes behind us, never a new strict point.
         for _=1,3 do
             local q,nextQ=path[idx],path[idx+1]
-            if not q then break end
+            if not q or (path.tight and path.tight[idx]) or (path.mustLand and path.mustLand[idx])
+                or (path.stairs and path.stairs[idx]) then break end
             if navReached(p,q,pointRadius(path,idx)) and navShortcut(p,q) then idx=idx+1
             elseif nextQ and (q-pos):Length2D()<110 and (q-pos):Dot(d.dir)<8 and navShortcut(p,nextQ) then idx=idx+1
             else break end
@@ -24,7 +31,7 @@ function finishDoorCross(p,s,d,now)
         s.passedDoors[d.ent]={untilTime=now+2.2,dir=d.dir,point=pos}
     end
     clearDoorPlan(s)
-    s.detour=nil; s.detourUntil=0; s.steer=nil; s.stop=false
+    s.detour=nil; s.detourUntil=0; s.steer=nil; s.stop=false; s.portalSteer=nil; s.portalFailure=nil
     s.roamDoorGoal=nil; s.path=path; s.pathIndex=idx; s.pathGoal=d.routeGoal
     s.way=path and path[idx] or nil
     if not s.way then
@@ -46,6 +53,7 @@ function tryDoorExit(p,s,d,now)
     local pos=p:GetPos()
     local function try(q)
         if not q or (q-pos):Dot(d.dir)<=8 then return false end
+        if d.plane and (q-d.plane):Dot(d.dir)<portalHullHalf(p,d.dir,true)+4 then return false end
         local clear,duck=doorSegmentMode(p,pos,q)
         if not clear then return false end
         d.phase="cross"; d.cross=q; d.crossCommitted=true

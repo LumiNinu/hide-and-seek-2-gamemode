@@ -8,13 +8,14 @@ local glow=CreateMaterial("HKShapeLivingWash","UnlitGeneric",{
  ["$additive"]="1",["$vertexalpha"]="1",["$vertexcolor"]="1",["$nofog"]="1"
 })
 local function strength()
+ local ply = LocalPlayer()
+ if not IsValid(ply) or not ply:Alive() or ply:Team() ~= TEAM_HS_KILLER then return 0 end
  return HalloweenKnifeShapeFade and HalloweenKnifeShapeFade() or 0
 end
 local function eligible(e,p)
  if not IsValid(e) or e==p or e:IsDormant() or e:GetNoDraw() then return false end
  if e:GetNW2Bool("HK.Victim",false) and e:GetNW2Int("HK.Phase",0)>=2 then return false end
- if not (e:IsPlayer() or e:IsNPC() or e:IsNextBot()) then return false end
- if e:IsPlayer() and (not e:Alive() or HalloweenKnifeShapeActive(e)) then return false end
+ if not e:IsPlayer() or not HS2_WH_IsLiveSurvivor(e) or HalloweenKnifeShapeActive(e) then return false end
  return e:Health()>0
 end
 hook.Add("Think","HalloweenKnife.ShapeVisionTargets",function()
@@ -22,7 +23,7 @@ hook.Add("Think","HalloweenKnife.ShapeVisionTargets",function()
  if strength()<=0 or not IsValid(p) then targets={};return end
  if RealTime()<nextScan then return end
  nextScan=RealTime()+.2;targets={}
- for _,e in ipairs(ents.FindInSphere(p:GetPos(),range)) do
+ for _,e in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
   if eligible(e,p) then targets[#targets+1]=e end
  end
  table.sort(targets,function(a,b)return a:GetPos():DistToSqr(p:GetPos())<b:GetPos():DistToSqr(p:GetPos())end)
@@ -75,7 +76,11 @@ hook.Add("PreDrawHalos","HalloweenKnife.ShapeLivingGlow",function()
   end
  end
  for alpha,batch in pairs(batches)do
-  halo.Add(batch,Color(175*alpha,215*alpha,245*alpha),3,3,2,true,false)
+  local visualTargets={}
+  for _,e in ipairs(batch) do
+   HS2_WH_AddPlayer(visualTargets,e,TEAM_HS_SURVIVOR,p)
+  end
+  HS2_WH_Highlight(visualTargets,Color(175,215,245),0,alpha,false)
  end
 end)
 -- Called after the color grade, before HUD, to keep the menu readable.

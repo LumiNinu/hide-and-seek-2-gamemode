@@ -90,7 +90,7 @@ hook.Add("OnEntityCreated", "Nosey_gentoi_iniatlize", function(ent)
                         elseif ply:WaterLevel() > 2 then
                             anim = anims["swim"] or anims["glide"] or anims["idle"]
                         elseif ply:IsOnGround() then
-                            if ply:Crouching() then
+                            if ply:Crouching() or ply:KeyDown(IN_DUCK) then
                                 if vel > ply:GetCrouchedWalkSpeed() / 4 then
                                     anim = anims["crouch_walk"] or anims["crouch"] or anims["walk"] or anims["idle"]
                                 else
@@ -527,115 +527,55 @@ else
         end
     end)
     
+    local noseyScan
     net.Receive("nosey_scanmap", function()
         local ply = LocalPlayer()
-        ply:SetNWVector("nosey_scanmap", ply:GetPos())
-        local pos = ply:GetNWVector("nosey_scanmap")
-        local enti = net.ReadEntity()
-            
-        local duration = 7
-        local startTime = CurTime()
-        local fadeduration = 1.4
-        
+        local pill = net.ReadEntity()
+        if not IsValid(ply) or not IsValid(pill) then return end
+        if ply:Team() ~= TEAM_HS_KILLER or not ply:Alive()
+            or ply:GetObserverMode() ~= OBS_MODE_NONE or GetGlobalInt("HS2_State", 0) ~= 1 then return end
+        if HS2 and isfunction(HS2.GetPillEnt) then
+            local active = HS2.GetPillEnt(ply)
+            if not IsValid(active) or active ~= pill then return end
+        end
+        noseyScan = { owner = ply, pill = pill, endTime = CurTime() + 7 }
         ply:EmitSound("nosey/Echolocation.wav", 75, 100, 1, CHAN_AUTO)
+    end)
 
-
-
-        hook.Add("PostDrawTranslucentRenderables", "NoseyScanRing".. ply:Nick(), function()
-            local elapsed = CurTime() - startTime
-            if elapsed > duration or !IsValid(ply) or !IsValid(enti) then
-                hook.Remove("PostDrawTranslucentRenderables", "NoseyScanRing".. ply:Nick())
+    hook.Add("PreDrawHalos", "HS2_NoseyWH", function()
+        local scan = noseyScan
+        if not scan then return end
+        local owner, pill = scan.owner, scan.pill
+        if CurTime() >= scan.endTime or not IsValid(owner) or not owner:Alive()
+            or owner:Team() ~= TEAM_HS_KILLER or owner:GetObserverMode() ~= OBS_MODE_NONE
+            or not IsValid(pill) or GetGlobalInt("HS2_State", 0) ~= 1 then
+            noseyScan = nil
+            return
+        end
+        if HS2 and isfunction(HS2.GetPillEnt) then
+            local active = HS2.GetPillEnt(owner)
+            if not IsValid(active) or active ~= pill then
+                noseyScan = nil
                 return
             end
+        end
 
-            local detail = math.min(math.floor(60), 100)
-            local radiusno = Lerp(elapsed / duration, 0, 8000)
-            local radius = math.floor(radiusno)
-
-            render.SetStencilEnable(true)
-            render.SetStencilReferenceValue(0x55)
-            render.SetStencilTestMask(0x1C)
-            render.SetStencilWriteMask(0x1C)
-            render.ClearStencil()
-            render.SetColorMaterial()
-
-            local detailWithDs = detail + 1
-            local radiusMinusThickness = radius - math.floor(28)
-
-            render.SetStencilReferenceValue(1)
-            render.SetStencilCompareFunction(STENCILCOMPARISONFUNCTION_ALWAYS)
-            render.SetStencilZFailOperation(STENCILOPERATION_INVERT)
-
-            render.DrawSphere(pos, -radius, detail, detail, Color(0, 0, 0, 0))
-            render.DrawSphere(pos, radius, detail, detail, Color(0, 0, 0, 0))
-            render.DrawSphere(pos, -radiusMinusThickness, detailWithDs, detailWithDs, Color(0, 0, 0, 0))
-            render.DrawSphere(pos, radiusMinusThickness, detailWithDs, detailWithDs, Color(0, 0, 0, 0))
-
-            render.SetStencilZFailOperation(STENCILOPERATION_REPLACE)
-            render.DrawSphere(pos, radius + 0.25, detailWithDs, detailWithDs, Color(0, 0, 0, 0))
-
-            render.SetStencilCompareFunction(STENCILCOMPARISONFUNCTION_NOTEQUAL)
-            cam.IgnoreZ(true)
-            render.SetStencilReferenceValue(1)
-
-            local alpha = 255
-            local cur = CurTime()
-            if cur < startTime + fadeduration then
-                alpha = math.Clamp(Lerp((cur - startTime) / fadeduration, 0, 255), 0, 255)
-            elseif cur > startTime + duration - fadeduration then
-                alpha = math.Clamp(Lerp((cur - (startTime + duration - fadeduration)) / fadeduration, 255, 0), 0, 255)
+        local list = {}
+        for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+            if HS2_WH_IsLiveSurvivor(target) and not target:IsBot() then
+                HS2_WH_AddPlayer(list, target, TEAM_HS_SURVIVOR, owner, false, true)
             end
-
-            render.DrawQuadEasy(
-                ply:EyePos() + ply:GetAimVector():Angle():Forward() * 10,
-                -ply:GetAimVector():Angle():Forward(),
-                10000,
-                10000,
-                Color(255, 0, 0, alpha),
-                ply:GetAimVector():Angle().roll
-            )
-            cam.IgnoreZ(false)
-            render.SetStencilEnable(false)
-
-            local function InRange(eb, pos, dis)
-                if not IsValid(eb) then return false end
-                return eb:GetPos():DistToSqr(pos) <= dis * dis
-            end
-
-            for i, v in ipairs(ents.GetAll()) do 
-                if InRange(v,pos,radiusno) then
-                    if (v:IsPlayer() or v:IsNextBot() or v:IsNPC()) then
-                        if IsValid(v) and v ~= ply then
-                            render.SetBlend(1)
-                            render.SetColorModulation(1, 1, 1)
-                            
-                            render.SetStencilEnable(true)
-                            render.SetStencilReferenceValue(0)
-                            render.SetStencilPassOperation(STENCIL_KEEP)
-                            render.SetStencilZFailOperation(STENCIL_KEEP)
-                            render.ClearStencil()
-
-                            render.SetStencilCompareFunction(STENCIL_NEVER)
-                            render.SetStencilFailOperation(STENCIL_REPLACE)
-                            render.SetStencilReferenceValue(0x1C)
-                            render.SetStencilWriteMask(0x55)
-
-                            v:DrawModel()
-
-                            render.SetStencilTestMask(0xF3)
-                            render.SetStencilReferenceValue(0x10)
-                            render.SetStencilCompareFunction(STENCIL_EQUAL)
-
-                            local markColor = Color(255, 0, 0, alpha)
-                            render.ClearBuffersObeyStencil(255, 0, 0, alpha, false)
-
-                            render.SetStencilEnable(false)
-                        end
-                    end
-                end
-            end
-        end)
+        end
+        HS2_WH_Highlight(list, Color(255, 24, 24), 0.2)
     end)
+
+    local function ClearNoseyScan(ply)
+        if noseyScan and (not IsValid(ply) or noseyScan.owner == ply) then noseyScan = nil end
+    end
+    hook.Add("PlayerDeath", "HS2_NoseyWHClear", ClearNoseyScan)
+    hook.Add("PlayerSpawn", "HS2_NoseyWHClear", ClearNoseyScan)
+    hook.Add("PlayerChangedTeam", "HS2_NoseyWHClear", ClearNoseyScan)
+    hook.Add("HS2_RoundEnd", "HS2_NoseyWHRoundEnd", function() noseyScan = nil end)
 
     local preservedmats = {
         [0] = Material("icons/noseyscan.png")
@@ -782,6 +722,7 @@ local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 
     if jumpscare_entity ~= nil then
+        if HS2_PillFinisherGate and not HS2_PillFinisherGate(ply, ent, jumpscare_entity, duration) then return end
         timer.Simple(duration, function()
             if !IsValid(ent) then return end
             if !IsValid(jumpscare_entity) then return end

@@ -11,6 +11,44 @@ TEAM_HS_KILLER = 102
 HS2 = HS2 or {}
 HS2.State = HS2.State or { WAITING = 0, ACTIVE = 1, ENDED = 2 }
 
+-- Track configs historically used content/sound/hs2/... or music/...
+-- GMod mounts an addon's sound directory at sound/, not under its name.
+-- Both realms use the same search order for playback and downloads.
+function HS2.MusicPaths(value)
+	if not isstring(value) or value=="" then return {} end
+	local name=value:gsub("\\","/"):gsub("^/+","")
+	local relative=name:gsub("^content/sound/hs2/",""):gsub("^sound/hs2/",""):gsub("^hs2/","")
+	local stem,ext=relative:match("^(.*)%.([%w]+)$")
+	local names={relative}
+	if not ext or ext:lower()=="mp3" or ext:lower()=="ogg" or ext:lower()=="wav" then
+		stem=stem or relative
+		for _,suffix in ipairs({".mp3",".ogg",".wav"}) do
+			if stem..suffix~=relative then names[#names+1]=stem..suffix end
+		end
+	end
+	local paths,seen={},{}
+	local gm="gamemodes/"..engine.ActiveGamemode().."/"
+	local function add(path)
+		if not seen[path] then seen[path]=true; paths[#paths+1]=path end
+	end
+	for _,n in ipairs(names) do
+		add("sound/hs2/"..n)
+		add(gm.."content/sound/hs2/"..n)
+		add(gm..n)
+	end
+	-- Compatibility for nonstandard legacy paths without inventing a
+	-- second sound/hs2 prefix for a fully qualified sound path.
+	if name:StartWith("sound/") then add(name)
+	elseif name:StartWith("content/") then add(gm..name) end
+	return paths
+end
+function HS2.ResolveMusicPath(value)
+	for _,path in ipairs(HS2.MusicPaths(value)) do
+		if file.Exists(path,"GAME") then return path end
+	end
+	return nil
+end
+
 function HS2_KillerAbilityBlocked(ply, key)
 	if key ~= nil and key == IN_ATTACK then return false end
 	if not IsValid(ply) or not ply:IsPlayer() or ply:Team() ~= TEAM_HS_KILLER then return false end
@@ -48,6 +86,10 @@ HS2_TASK_ROUNDS = {
 }
 
 HS2_DEFAULTS = {
+	hs2_intermission_enabled = "0",
+	hs2_intermission_time = "60",
+	hs2_intermission_min_players = "2",
+	hs2_intermission_count_bots = "1",
 	-- Хэллоуин «Тыквенная ночь» (hs2_halloween.lua)
 	hs2_halloween = "1", -- r25: главный выключатель ивента (0 — ни тыкв, ни конфет; купленное остаётся)
 	hs2_halloween_max = "12", -- тыкв на карте одновременно
@@ -206,6 +248,7 @@ HS2_DEFAULTS_GEAR = {
 	hs2_bendy_pull_height = "120",    -- Bendy: высота фронтального объёма притягивания, юниты
 	hs2_bendy_portal_range = "1500",  -- Bendy Redrawn: дальность установки чернильного порта, юниты (0 = без лимита)
 	hs2_eyx_leap_radius = "80",       -- EYX: радиус урона во время прыжка, юниты
+	hs2_pill_m1_damage = "30",         -- обычный удар пилла; добивание при HP <= урону
 	hs2_pill_m1_cd = "1.5",             -- пиллы: перезарядка ЛКМ, сек
 	hs2_pill_melee_range = "60",      -- пиллы: глубина зоны удара перед киллером, юниты
 	hs2_pill_melee_width = "70",      -- пиллы: ширина зоны удара, юниты
@@ -259,6 +302,10 @@ do
 	end
 
 	CreateConVar("hs2_round_time", "605", flags, "Round time in seconds")
+	CreateConVar("hs2_intermission_enabled", D.hs2_intermission_enabled, flags, "Automatically start rounds after lobby countdown", 0, 1)
+	CreateConVar("hs2_intermission_time", D.hs2_intermission_time, flags, "Lobby countdown seconds", 0, 600)
+	CreateConVar("hs2_intermission_min_players", D.hs2_intermission_min_players, flags, "Minimum eligible players for automatic start", 2, 128)
+	CreateConVar("hs2_intermission_count_bots", D.hs2_intermission_count_bots, flags, "Include bots in automatic start threshold", 0, 1)
 	CreateConVar("hs2_stamina_survivor", D.hs2_stamina_survivor, flags, "Survivor max stamina")
 	CreateConVar("hs2_stamina_killer", D.hs2_stamina_killer, flags, "Killer max stamina")
 	CreateConVar("hs2_sprint_drain", D.hs2_sprint_drain, flags, "Survivor stamina drain per second while sprinting (0.25-75)", 0.25, 75)
@@ -306,6 +353,7 @@ do
 	CreateConVar("hs2_flash_fov", G.hs2_flash_fov, flags, "Flashlight beam width (degrees)")
 	CreateConVar("hs2_flash_brightness", G.hs2_flash_brightness, flags, "Flashlight brightness")
 	CreateConVar("hs2_flash_others_max", G.hs2_flash_others_max, flags, "Max other players' flashlights rendered as shadowed lights (nearest / in view)", 0, 7)
+	CreateConVar("hs2_pill_m1_damage",G.hs2_pill_m1_damage,flags,"Pill M1 damage and lethal finisher threshold",1,200)
 	-- остальные настройки HS2_DEFAULTS_GEAR без особого описания: одной строкой
 	for _, n in ipairs({ "hs2_flash_fallback", "hs2_nv_range", "hs2_door_bust_kmh", "hs2_exe_boost_chase_kmh",
 		"hs2_bendy_cards_max", "hs2_bendy_slow_time", "hs2_bendy_card_immune", "hs2_bendy_pull_range", "hs2_bendy_pull_width", "hs2_bendy_pull_height", "hs2_bendy_portal_range", "hs2_eyx_leap_radius",
@@ -319,7 +367,7 @@ do
 	CreateConVar("hs2_task_spawn_dist", G.hs2_task_spawn_dist, flags, "Tasks: min distance (units) from survivor/killer spawns (0 = off)", 0, 5000)
 	CreateConVar("hs2_exe_wh_interval", G.hs2_exe_wh_interval, flags, "Sonic.EXE highlights living survivors every N seconds")
 	CreateConVar("hs2_exe_wh_time", G.hs2_exe_wh_time, flags, "Sonic.EXE highlight duration (seconds)")
-	CreateConVar("hs2_exe_wh_radius", G.hs2_exe_wh_radius, flags, "Sonic.EXE highlight radius (units)")
+	CreateConVar("hs2_exe_wh_radius", G.hs2_exe_wh_radius, flags, "Legacy Sonic.EXE radius (retained for saved configs; global WH no longer uses a radius)")
 	CreateConVar("hs2_lms_intro_dim", G.hs2_lms_intro_dim, flags, "Screen darkening under the LMS start plate (0-1)")
 	CreateConVar("hs2_lms_intro_dim_time", G.hs2_lms_intro_dim_time, flags, "Seconds the LMS start darkening lasts")
 	CreateConVar("hs2_lms_intro_time", "3.2", flags, "LMS start plate duration, s", 1.2, 8)
@@ -1605,26 +1653,15 @@ HS2_ChaseState = { phase = 0, charID = "", channels = {}, vols = { 0, 0, 0, 0 },
 HS2_AmbientChannel = nil
 HS2_AmbientVol = 0
 
-local function HS2_ResolveMusicPath(f)
-	local gm = "gamemodes/" .. engine.ActiveGamemode() .. "/"
-	local base = f
-
-	if string.sub(f, -4) == ".mp3" or string.sub(f, -4) == ".ogg" then
-		base = string.sub(f, 1, -5)
-	end
-
-	local roots = { "sound/hs2/", gm }
-	local names = { f, base .. ".mp3", base .. ".ogg" }
-
-	for _, r in ipairs(roots) do
-		for _, n in ipairs(names) do
-			if file.Exists(r .. n, "GAME") then
-				return r .. n
-			end
-		end
-	end
-
-	return "sound/hs2/" .. f
+-- Report each missing/broken asset at most once per minute, even when
+-- chase targets switch repeatedly. Include BASS's actual error if present.
+local musicWarnings={}
+function HS2.WarnMusic(path,detail)
+	local key=tostring(path)
+	local now=RealTime()
+	if (musicWarnings[key] or -1)>now then return end
+	musicWarnings[key]=now+60
+	print("[HS2] Music missing or broken: "..key.." ("..tostring(detail or "not mounted")..")")
 end
 
 -- глобальная: её же зовёт старт LMS
@@ -1643,33 +1680,33 @@ function HS2_ChaseStopLayers()
 	st.vols = { 0, 0, 0, 0 }
 	st.on = {}
 	st.wanted = {}
+	st.loading = {}
+	st.chaseWait = nil
 	st.charLoaded = ""
 	st.chaseWarned = false
 end
 
 -- слой грузится на паузе; Think запускает его С НАЧАЛА в момент, когда он становится нужен
-local function HS2_ChaseLoadFile(i, f)
-	local path = HS2_ResolveMusicPath(f)
-	local token = HS2_ChaseState.token or 0
-
-	sound.PlayFile(path, "noplay", function(ch, err, errName)
-		if not ch then
-			print("[HS2] Chase file missing or broken: " .. path)
+local function HS2_ChaseLoadFile(i,f)
+	local st=HS2_ChaseState
+	st.loading=st.loading or {}
+	if st.loading[i] or IsValid(st.channels[i]) then return end
+	local path=HS2.ResolveMusicPath(f)
+	if not path then HS2.WarnMusic(f,"not mounted; expected "..tostring(HS2.MusicPaths(f)[1])); return end
+	local token=st.token or 0
+	st.loading[i]=true
+	sound.PlayFile(path,"noplay",function(ch,err,errName)
+		if (HS2_ChaseState.token or 0)~=token then
+			if IsValid(ch) then ch:Stop() end
 			return
 		end
-
-		-- за время загрузки сменился персонаж/погоня — этот канал уже не нужен
-		if (HS2_ChaseState.token or 0) ~= token then
-			ch:Stop()
-			return
-		end
-
+		st.loading[i]=nil
+		if not IsValid(ch) then HS2.WarnMusic(path,errName or err); return end
 		ch:EnableLooping(true)
 		ch:SetVolume(0)
-
-		HS2_ChaseState.channels[i] = ch
-		HS2_ChaseState.on[i] = false
-		HS2_ChaseState.wanted[i] = false
+		st.channels[i]=ch
+		st.on[i]=false
+		st.wanted[i]=false
 	end)
 end
 
@@ -1785,14 +1822,10 @@ hook.Add("Think", "HS2_ChaseAudio", function()
 				HS2_ChaseLoadFile(4, cfg.chase)
 			end
 
-			timer.Simple(1.5, function()
-				if st.phase == 4 and not st.channels[4] then
-					print("[HS2] Погоня: трек не загрузился — проверь поле 'chase' и файл в chase_tracks.lua")
-				end
-			end)
 		end
 	else
-		st.chaseWait = 0
+		st.chaseWait = nil
+		st.chaseWarned = false
 	end
 end)
 
@@ -1829,7 +1862,8 @@ local function HS2_AmbientStart(f)
 	HS2_AmbientFile = f
 
 	local token = HS2_AmbientToken
-	local path = HS2_ResolveMusicPath(f)
+	local path=HS2.ResolveMusicPath(f)
+	if not path then HS2.WarnMusic(f,"not mounted"); return end
 
 	sound.PlayFile(path, "noplay", function(ch, err, errName)
 		if token ~= HS2_AmbientToken then
@@ -1837,10 +1871,7 @@ local function HS2_AmbientStart(f)
 			return
 		end
 
-		if not ch then
-			print("[HS2] Ambient broken/missing: " .. tostring(f))
-			return
-		end
+		if not IsValid(ch) then HS2.WarnMusic(path,errName or err); return end
 
 		ch:EnableLooping(true)
 		ch:SetVolume(0)
