@@ -598,6 +598,7 @@ do
 		AddCSLuaFile("hs2_movement.lua")
 		AddCSLuaFile("hs2_preview.lua")
 		AddCSLuaFile("hs2_addons.lua")
+		AddCSLuaFile("hs2_pillpacks.lua")
 		AddCSLuaFile("hs2_tasks_ui.lua")
 		AddCSLuaFile("hs2_changelog.lua")
 		AddCSLuaFile("hs2_killerhud.lua")
@@ -828,7 +829,9 @@ team.SetUp(TEAM_HS_KILLER, "Killer", Color(220, 60, 60), false)
 include("hs2_pillban.lua")
 -- аддоны коллекции Workshop, встроенные в режим (пиллы и т.д.): до pillfix/pillban
 include("addons/hs2_gcal/hs2_gcal_init.lua")
+local installedPillBase = pk_pills
 include("hs2_addons.lua")
+include("hs2_pillpacks.lua")(installedPillBase)
 -- фонарик выживших (F) + руки hs2_hands: после team.SetUp и конваров
 include("hs2_gear.lua")
 -- личные громкость/мут игроков + серверная модерация чата и голоса (супер-админ)

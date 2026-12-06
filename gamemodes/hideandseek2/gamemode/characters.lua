@@ -21,7 +21,8 @@
   нет climb / false       -> не лазает (общий выключатель: hs2_pill_climb в P-меню)
   icon = путь картинки в materials (например "hs2/icons/bon"), "" = заглушка-буква.
 
-КАК ДОБАВИТЬ ПЕРСОНАЖА (скопируй и поменяй):
+СТОРОННИЕ PILL PACK — регистрируй через lua/hs2_pillpacks, см. PILL_PACKS_RU.md.
+ПРИМЕР ПОЛЕЙ ВСТРОЕННОГО ПЕРСОНАЖА:
     killer_bon = {
         id = "killer_bon",
         role = "killer",

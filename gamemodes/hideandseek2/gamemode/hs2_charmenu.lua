@@ -20,9 +20,15 @@ do
 		CreateConVar(name, HS2_DEFAULTS[name], flags, "Shop price: " .. id, 0, 1000000)
 		HS2_PRICE_CVARS[name] = id
 	end
-	for id, c in pairs(HS2_CHARACTERS or {}) do
-		if (tonumber(c.price) or 0) > 0 and not c.candyCost then Make(id, c.price) end
+	local function MakeCharacterPrices()
+		for id, c in pairs(HS2_CHARACTERS or {}) do
+			if (tonumber(c.price) or 0) > 0 and not c.candyCost and not HS2_PRICE_CVARS[HS2_PriceCV(id)] then
+				Make(id, c.price)
+			end
+		end
 	end
+	MakeCharacterPrices()
+	if CLIENT then hook.Add("HS2_PillPacksLoaded", "HS2_CharacterPrices", MakeCharacterPrices) end
 	for _, e in ipairs(HS2_EMOTES or {}) do Make(e.id, e.price or 0) end
 end
 

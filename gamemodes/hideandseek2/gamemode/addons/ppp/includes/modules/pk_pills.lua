@@ -94,8 +94,13 @@ end
 
 -- Pill Registration
 local forms = {}
+local managedForms = {}
 
 function register(name, t)
+    if isstring(name) and managedForms[string.lower(name)] then
+        ErrorNoHalt("[HS2] Pill form already owned by a registered pack: " .. name .. "\n")
+        return false
+    end
     t.name = name
 
     if t.printName then
@@ -123,6 +128,35 @@ function register(name, t)
     end
 
     forms[name] = t
+end
+
+-- HS2 stages every definition before committing it to the native menu and registry.
+function registerManagedPack(id, title, definitions)
+    local taken = {}
+    for name in pairs(forms) do
+        if isstring(name) then taken[string.lower(name)] = true end
+    end
+    for _, entry in ipairs(definitions) do
+        local key = string.lower(entry.name)
+        if taken[key] then return false, "pill form already registered: " .. entry.name end
+        taken[key] = true
+    end
+    if #definitions == 0 then return true end
+
+    local previous, previousString = currentPack, packString
+    local ok, err = pcall(function()
+        packStart(title, id)
+        for _, entry in ipairs(definitions) do register(entry.name, entry.form) end
+    end)
+    currentPack = previous
+    if not ok then
+        for _, entry in ipairs(definitions) do forms[entry.name] = nil end
+        packs[#packs] = nil
+        packString = previousString
+        return false, err
+    end
+    for _, entry in ipairs(definitions) do managedForms[string.lower(entry.name)] = true end
+    return true
 end
 
 local function fixParent(name)

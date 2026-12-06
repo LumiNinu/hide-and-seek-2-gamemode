@@ -16,8 +16,13 @@ function ENT:Initialize()
     local ply = self:GetPillUser()
 
     if not self.formTable or not IsValid(ply) then
-        self:Remove()
-
+        if CLIENT then
+            -- A player joining mid-round may receive the costume before the pack catalog.
+            self.formTable = nil
+            self.HS2_WaitForPill = RealTime() + 10
+        else
+            self:Remove()
+        end
         return
     end
 
@@ -262,6 +267,7 @@ end
 
 function ENT:OnRemove()
     local ply = self:GetPillUser()
+    if CLIENT and not self.formTable then return end
 
     if SERVER then
         self:PillLoopStopAll()
@@ -321,12 +327,33 @@ end
 
 function ENT:Think()
     local ply = self:GetPillUser()
+    if CLIENT and self.HS2_WaitForPill then
+        if IsValid(ply) and pk_pills.getPillTable(self:GetPillForm()) then
+            self.HS2_WaitForPill = nil
+            self:Initialize()
+        elseif RealTime() >= self.HS2_WaitForPill then
+            self.HS2_WaitForPill = nil
+        end
+    end
+    if not self.formTable then return end
     local puppet = self:GetPuppet()
     if not IsValid(puppet) or not IsValid(ply) then return end
     local vel = ply:GetVelocity():Length()
 
     
     if SERVER then
+        local registry = HS2 and HS2.PillPacks
+        if self.formTable.hs2Think and not self.HS2_PackThinkFailed and registry
+            and registry.forms[self:GetPillForm():lower()] and ply:Alive() and ply:Team() == TEAM_HS_KILLER
+            and HS2.GetState() == HS2.State.ACTIVE and CurTime() >= (self.HS2_NextPackThink or 0) then
+            self.HS2_NextPackThink = CurTime() + 0.2
+            local ok, err = pcall(self.formTable.hs2Think, ply, self)
+            if not ok then
+                self.HS2_PackThinkFailed = true
+                ErrorNoHalt("[HS2 Pill Packs] passive callback " .. self:GetPillForm() .. ": " .. tostring(err) .. "\n")
+            end
+            if not IsValid(self) or not IsValid(puppet) or not IsValid(ply) then return end
+        end
         --Anims
         local anims = table.Copy(self.formTable.anims.default or {})
         table.Merge(anims, (IsValid(ply:GetActiveWeapon()) and self.formTable.anims[ply:GetActiveWeapon():GetHoldType()]) or (self.forceAnimSet and self.formTable.anims[self.forceAnimSet]) or {})
@@ -371,7 +398,7 @@ function ENT:Think()
             local cycle = puppet:GetCycle()
 
             if not self.animStart then
-                if cycle == 1 or (self.animCycle and self.animCycle > cycle) or (string.lower(anim) ~= string.lower(puppet:GetSequenceName(puppet:GetSequence()))) then
+                if cycle == 1 or (self.animCycle and self.animCycle > cycle) or (string.lower(tostring(anim)) ~= string.lower(puppet:GetSequenceName(puppet:GetSequence()) or "")) then
                     self.anim = nil
                     self.animCycle = nil
 
@@ -416,10 +443,15 @@ function ENT:Think()
         end
 
         if not self.forceSequence then
-            if (anim and puppet:GetSequence() ~= puppet:LookupSequence(anim)) 
-            or self.animStart 
-            or (self.formTable.autoRestartAnims and puppet:GetCycle() == 1) then
-                puppet:ResetSequence(puppet:LookupSequence(anim))
+            local sequence
+            if self.formTable.hs2ManagedAnimations and registry then
+                sequence = registry.AnimationSequence(puppet, self:GetPillForm(), anim, self.formTable.anims.default.idle)
+            elseif anim then
+                sequence = puppet:LookupSequence(anim)
+            end
+            if sequence and sequence >= 0 and (puppet:GetSequence() ~= sequence or self.animStart
+                or (self.formTable.autoRestartAnims and puppet:GetCycle() == 1)) then
+                puppet:ResetSequence(sequence)
                 puppet:SetCycle(0)
                 self.animCycle = 0
             end
