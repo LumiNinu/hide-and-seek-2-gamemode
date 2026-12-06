@@ -9,7 +9,45 @@
      (1 = эта заставка, 0 = простая надпись). Игрок может выключить у себя (O-меню → настройки)
      или пропустить пробелом / ЛКМ. ]]
 
-if SERVER then return end
+if SERVER then
+	util.AddNetworkString("HS2_RoundIntro")
+	local pending
+	local function SendRoundIntro(snapshot, recipient)
+		net.Start("HS2_RoundIntro")
+		net.WriteUInt(snapshot.serial, 32)
+		net.WriteFloat(snapshot.started)
+		net.WriteFloat(snapshot.ends)
+		net.WriteUInt(snapshot.survivors, 8)
+		net.WriteUInt(#snapshot.killers, 4)
+		for _, entry in ipairs(snapshot.killers) do
+			net.WriteEntity(IsValid(entry.ply) and entry.ply or NULL)
+			net.WriteString(entry.id)
+			net.WriteString(entry.nick)
+		end
+		if recipient then net.Send(recipient) else net.Broadcast() end
+	end
+
+	function HS2.PublishRoundIntro(killers, started, ends, survivors)
+		HS2.RoundIntroSerial = (HS2.RoundIntroSerial or 0) + 1
+		local snapshot = {serial = HS2.RoundIntroSerial, started = started, ends = ends,
+			survivors = math.Clamp(survivors, 0, 255), killers = {}}
+		for _, ply in ipairs(killers) do
+			if IsValid(ply) and #snapshot.killers < 15 then
+				snapshot.killers[#snapshot.killers + 1] = {ply = ply, id = ply.HS2_CharID or "", nick = ply:Nick()}
+			end
+		end
+		pending = snapshot
+		SendRoundIntro(snapshot)
+	end
+
+	HS2.NetReceive("HS2_RoundIntroRequest", 1, 2, function(_, ply)
+		if pending and CurTime() < pending.ends and HS2.GetState() == HS2.State.ACTIVE then SendRoundIntro(pending, ply) end
+	end)
+	hook.Add("HS2_RoundEnd", "HS2_RoundIntro", function() pending = nil end)
+	return
+end
+
+local Profiles, DrawScenes = include("hs2_intro_scenes.lua")
 
 -- оформление под каждого киллера (ключ = id из characters.lua): tag — фраза, bg/accent — цвета,
 -- side — сторона модели, voice — фирменный звук киллера из его пака (r16: играет поверх стингера,
@@ -26,13 +64,16 @@ HS2_INTRO_VARIANTS = {
 	killer_Sonic_EXE = { tag = "Хочешь поиграть?", tag_en = "Wanna play?", tag_pt = "Quer brincar?", bg = Color(26, 4, 6), accent = Color(232, 32, 42), side = 1, voice = "dark/exe/tooslow.wav" },
 	killer_EYX = { tag = "Конец уже написан", tag_en = "The ending is already written", tag_pt = "O final já está escrito", bg = Color(8, 8, 12), accent = Color(236, 236, 240), side = -1, voice = "dark/eyxnew/eyx_laugh.mp3" },
 	killer_ignited_bonnie = { tag = "Глаза мигают — он рядом", tag_en = "The eyes flicker — he's close", tag_pt = "Os olhos piscam — ele está perto", bg = Color(30, 12, 6), accent = Color(255, 120, 40), side = 1, voice = "gentoi/anologhorror/ignitedones/glitchout.wav" },
-	killer_bon = { tag = "Он уже за дверью", tag_en = "He's already behind the door", tag_pt = "Ele já está atrás da porta", bg = Color(12, 14, 34), accent = Color(120, 160, 245), side = 1, voice = "dark/bon/bonsound1.mp3" },
-	killer_default = { tag = "Прятки начинаются", tag_en = "Hide and seek begins", tag_pt = "Esconde-esconde começa", bg = Color(20, 10, 34), accent = Color(240, 200, 70), side = 1 },
+	killer_herobrine = { tag = "Белые глаза в тумане", tag_en = "White eyes in the fog", tag_pt = "Olhos brancos na névoa", bg = Color(12, 22, 23), accent = Color(181, 222, 216), side = -1, voice = "redimated/herobrine/cave1.wav" },
+	killer_indoraptor = { tag = "Следы ведут прямо к тебе", tag_en = "The tracks lead straight to you", tag_pt = "Os rastros levam até você", bg = Color(27, 21, 14), accent = Color(237, 177, 69), side = 1, voice = "nexus/indoraptor/indosniff.mp3" },
+	killer_default = { tag = "Он уже за дверью", tag_en = "He's already behind the door", tag_pt = "Ele já está atrás da porta", bg = Color(12, 14, 34), accent = Color(120, 160, 245), side = 1, voice = "dark/bon/bonsound1.mp3" },
+	killer_michael_myers = { tag = "Тень ждёт за окном", tag_en = "The Shape waits outside", tag_pt = "A Forma espera lá fora", bg = Color(24, 19, 13), accent = Color(224, 196, 159), side = 1, voice = "halloween/breath_in1.wav" },
 }
+HS2_INTRO_VARIANTS.killer_bon = HS2_INTRO_VARIANTS.killer_default
 
 local FALLBACK = HS2_INTRO_VARIANTS.killer_default
 local PAPER, SHADOW = Color(236, 226, 204), Color(40, 90, 210)
-local MINT, SKY = Color(150, 222, 190), Color(140, 190, 240)
+local MINT = Color(150, 222, 190)
 local HEART = "player/heartbeat1.wav"
 
 local function Fonts()
@@ -47,7 +88,6 @@ end
 Fonts()
 hook.Add("OnScreenSizeChanged", "HS2_IntroFonts", Fonts)
 
--- текущая заставка: k (вариант), mode ("killer"/"surv"/"watch"), title, nick, extra, abil, surv, sparks, mp
 local IN = {}
 HS2_IntroState = IN
 
@@ -56,14 +96,17 @@ local function Mix(c, d, k) return Color(Lerp(k, c.r, d.r), Lerp(k, c.g, d.g), L
 
 local function Clear()
 	IN.token = nil
-	if IsValid(IN.mp) then IN.mp:Remove() end
-	if IsValid(IN.mp2) then IN.mp2:Remove() end
+	for _, stage in ipairs(IN.stages or {}) do
+		if IsValid(stage.panel) then stage.panel:Remove() end
+	end
 	-- сердцебиение — через CreateSound, чтобы гасло в конце заставки и при пропуске
 	if IN.hb then IN.hb:Stop() end
-	if IsValid(IN.st) then IN.st:Stop() end
-	if IsValid(IN.vc) then IN.vc:Stop() end
-	timer.Remove("HS2_IntroVoice")
-	IN.mp, IN.mp2, IN.k, IN.hb, IN.st, IN.vc = nil, nil, nil, nil, nil, nil
+	for _, track in ipairs(IN.audio or {}) do
+		if IsValid(track) then track:Stop() end
+	end
+	timer.Remove("HS2_IntroVoice1")
+	timer.Remove("HS2_IntroVoice2")
+	IN.stages, IN.audio, IN.k, IN.hb = nil, nil, nil, nil
 end
 
 -- сервер шлёт char.id ("Sonic_EXE"), а таблицы заставки/персонажей — по ключу ("killer_Sonic_EXE"):
@@ -88,7 +131,7 @@ end
 
 local function Snd(path, fallback)
 	if path and file.Exists("sound/" .. path, "GAME") then return path end
-	return fallback
+	if fallback and file.Exists("sound/" .. fallback, "GAME") then return fallback end
 end
 
 -- r22: модель персонажа для заставки. Порядок: модель пилла из его таблицы (с учётом «родителя» пилла
@@ -152,7 +195,7 @@ local function IntroBox(ent)
 	for i = 0, cnt - 1 do
 		local bone = ent:GetHitBoxBone(i, set)
 		local bmn, bmx = ent:GetHitBoxBounds(i, set)
-		local m = bone and ent:GetBoneMatrix(bone)
+		local m = bone and bone >= 0 and ent:GetBoneMatrix(bone)
 		if m and bmn and bmx then
 			local pos, ang = m:GetTranslation(), m:GetAngles()
 			for c = 0, 7 do
@@ -178,17 +221,20 @@ local function IntroBox(ent)
 	return mn, mx
 end
 
-local function MakeModel(mdl, v, side, wide, surv)
+local function MakeModel(mdl, v, profile, side, wide, surv)
 	local mp = vgui.Create("DModelPanel")
+	if not IsValid(mp) then return end
 	mp:SetPaintedManually(true)
 	mp:SetMouseInputEnabled(false)
 	mp:SetSize(math.floor(ScrW() * wide), ScrH())
 	mp:SetPos(side > 0 and ScrW() - mp:GetWide() or 0, 0)
 	mp:SetModel(mdl)
 	local ent = mp.Entity
-	if IsValid(ent) then
+	if not IsValid(ent) then mp:Remove() return end
+	do
 		ent:SetModelScale(1, 0)
-		if HS2_PreviewIdle then HS2_PreviewIdle(ent) end
+		mp.hs2Seq = HS2_PreviewIdle and HS2_PreviewIdle(ent, profile.sequence) or -1
+		ent:SetPlaybackRate(0)
 		-- r22: габариты по хитбоксам в позе ожидания; вписываем по высоте и ширине кадра (глубина почти
 		-- не важна — камера смотрит спереди), чтобы и мелкие, и огромные модели были одного роста
 		local mn, mx = IntroBox(ent)
@@ -208,24 +254,29 @@ local function MakeModel(mdl, v, side, wide, surv)
 	end
 	mp:SetFOV(30)
 	mp.LayoutEntity = function(s, e)
-		local t = CurTime() - (HS2_Intro and HS2_Intro.start or CurTime())
+		if not IsValid(e) or not HS2_Intro then return end
+		local progress = math.Clamp((CurTime() - HS2_Intro.start) / HS2_Intro.dur, 0, 1)
+		local beat = Ease((progress - profile.reveal) / 0.48)
 		local d = s.hs2Size or 72
 		local ctr = s.hs2Ctr or Vector(0, 0, 40)
-		local push = surv and 0.3 or 0.55
+		local angle = math.rad((profile.yaw + profile.orbit * beat) * side)
+		local distance = d * (2.24 - profile.push * beat)
 		s:SetLookAt(ctr)
-		s:SetCamPos(ctr + Vector(d * (2.3 - push * Ease(t / 3.5)), d * 0.25 * -side, d * (surv and -0.02 or 0.06)))
-		e:SetAngles(Angle(0, 8 * side, 0))
-		s:RunAnimation()
+		s:SetCamPos(ctr + Vector(math.cos(angle) * distance, math.sin(angle) * distance, d * (0.12 + profile.lift * (1 - beat))))
+		e:SetAngles(Angle(0, 8 * side * (1 - beat), 0))
+		if s.hs2Seq >= 0 then e:SetCycle(math.min(0.999, math.max(0, progress - profile.reveal * 0.45) * profile.rate)) end
 	end
 	mp.PreDrawModel = function()
-		local t = CurTime() - (HS2_Intro and HS2_Intro.start or CurTime())
+		if not HS2_Intro then return end
+		local p = (CurTime() - HS2_Intro.start) / HS2_Intro.dur
+		local reveal = Ease((p - profile.reveal) / 0.22)
 		if surv then
 			-- r22: силуэт для выживших светлее — почти чёрная модель терялась на тёмном фоне («модели нет»)
-			local k = 0.2 + 0.08 * math.max(0, math.sin(t * 7.5))
+			local k = 0.07 + 0.22 * reveal
 			local ac = v.accent
 			render.SetColorModulation(k + ac.r / 255 * 0.18, k + ac.g / 255 * 0.18, k + ac.b / 255 * 0.18)
 		else
-			local k = Ease((t - 0.95) / 0.6)
+			local k = 0.08 + 0.92 * reveal
 			render.SetColorModulation(k, k, k)
 		end
 	end
@@ -233,96 +284,90 @@ local function MakeModel(mdl, v, side, wide, surv)
 	return mp
 end
 
--- killers: { { ply = Entity, id = "killer_Sonic_EXE" }, ... }
+local function PlayCue(path, volume, at)
+	if not path then return end
+	local token = IN.token
+	sound.PlayFile("sound/" .. path, "noplay noblock", function(channel)
+		if not IsValid(channel) then return end
+		if IN.token ~= token or not HS2_Intro or CurTime() >= HS2_Intro.ends then channel:Stop() return end
+		local offset = math.max(0, CurTime() - at)
+		local length = channel:GetLength()
+		if length > 0 and offset >= length then channel:Stop() return end
+		if offset > 0 then channel:SetTime(offset) end
+		local mixer = HS2_Vol and HS2_Vol("fx") or 1
+		channel:SetVolume(math.Clamp(volume * mixer, 0, 1))
+		channel:Play()
+		IN.audio[#IN.audio + 1] = channel
+	end)
+end
+
 function HS2_IntroStart(killers, dur)
 	Clear()
-	if not HS2_IntroFancyEnabled() or dur < 1.5 then return end
+	if not HS2_Intro or not HS2_IntroFancyEnabled() or #killers == 0 then return end
 	local token = {}
-	IN.token = token
+	IN.token, IN.stages, IN.audio = token, {}, {}
 	local me = LocalPlayer()
-	local first = killers[1] or {}
-	local char, key = FindChar(first.id)
-	local v = HS2_INTRO_VARIANTS[key] or FALLBACK
-	local mine = first
+	local mine = killers[1]
 	IN.mode = "surv"
-	for _, kk in ipairs(killers) do
-		if kk.ply == me then IN.mode, mine = "killer", kk break end
+	for _, entry in ipairs(killers) do
+		if IsValid(me) and entry.ply == me then IN.mode, mine = "killer", entry break end
 	end
 	if IN.mode ~= "killer" and IsValid(me) and me:Team() == TEAM_SPECTATOR then IN.mode = "watch" end
-	-- киллер видит своего персонажа (если киллеров несколько)
-	if mine ~= first then
-		local c2, k2 = FindChar(mine.id)
-		char = c2 or char
-		v = HS2_INTRO_VARIANTS[k2] or v
-	end
-	IN.k = v
+
+	local char, key = FindChar(mine.id)
+	local v = HS2_INTRO_VARIANTS[key] or FALLBACK
+	IN.k, IN.key = v, key
 	IN.title = HS2_Upper(char and HS2_CharName(char) or T("Киллер", "Killer"))
-	IN.nick = IsValid(mine.ply) and mine.ply:Nick() or ""
-	IN.surv = team.NumPlayers(TEAM_HS_SURVIVOR)
-	IN.abil = {}
-	for _, ab in ipairs((char and char.abilities) or {}) do
-		if (isstring(ab) or ab.name) and #IN.abil < 3 then IN.abil[#IN.abil + 1] = (HS2_AbilityText(ab)) end
-	end
-	IN.extra = {}
-	for _, kk in ipairs(killers) do
-		if kk ~= mine then
-			local c = FindChar(kk.id)
-			IN.extra[#IN.extra + 1] = (c and HS2_CharName(c) or "?") .. (IsValid(kk.ply) and (" · " .. kk.ply:Nick()) or "")
+	IN.nick = mine.nick or ""
+	IN.surv = HS2_Intro.survivors or 0
+	IN.abil, IN.extra = {}, {}
+	for _, ability in ipairs((char and char.abilities) or {}) do
+		if (isstring(ability) or (istable(ability) and ability.name)) and #IN.abil < 3 then
+			IN.abil[#IN.abil + 1] = (HS2_AbilityText(ability))
 		end
 	end
-	-- искры: у киллера в его цвете, у выживших — холодная пыль
-	IN.sparks = {}
-	for i = 1, 44 do
-		IN.sparks[i] = { x = math.Rand(0, 1), y = math.Rand(0, 1), s = math.Rand(2, 5), sp = math.Rand(0.04, 0.14), ph = math.Rand(0, 6.28) }
-	end
-
-	-- общий стингер заставки (CC0, см. README_RU): киллеру — «тёмный», выжившим — «бездна»; голос киллера идёт поверх
-	local sting = v.sting or (IN.mode == "killer" and "hs2/intro/sting_dark.ogg" or "hs2/intro/sting_abyss.ogg")
-	if Snd(sting) then
-		sound.PlayFile("sound/" .. sting, "noplay", function(ch)
-			if not IsValid(ch) then return end
-			if IN.token ~= token then ch:Stop() return end
-			ch:SetVolume(0.6)
-			ch:Play()
-			IN.st = ch
-		end)
-	end
-	-- фирменный звук киллера (r16): через ~0.9 с, когда модель проявляется
-	local voice = v.voice
-	if voice and Snd(voice) then
-		local vol = IN.mode == "surv" and 0.55 or 0.85
-		timer.Create("HS2_IntroVoice", 0.9, 1, function()
-			if IN.token ~= token then return end
-			sound.PlayFile("sound/" .. voice, "noplay", function(ch)
-				if not IsValid(ch) then return end
-				if IN.token ~= token then ch:Stop() return end
-				ch:SetVolume(vol)
-				ch:Play()
-				IN.vc = ch
-			end)
-		end)
-	end
-	if IN.mode == "surv" then
-		local hb = Snd(HEART)
-		if hb and IsValid(me) then
-			IN.hb = CreateSound(me, hb)
-			IN.hb:SetSoundLevel(0)
-			IN.hb:PlayEx(1, 100)
+	for _, entry in ipairs(killers) do
+		if entry ~= mine then
+			local other = FindChar(entry.id)
+			IN.extra[#IN.extra + 1] = (other and HS2_CharName(other) or T("Киллер", "Killer"))
 		end
 	end
 
-	-- модель киллера: у киллера и зрителя силуэт -> проявляется, у выживших остаётся тёмным силуэтом.
-	-- Двойная угроза: второй киллер стоит с другой стороны экрана
 	local surv = IN.mode == "surv"
-	local mdl = CharModel(char, mine.ply)
-	IN.double = #killers >= 2
-	local wide = IN.double and 0.42 or 0.55
-	if mdl then IN.mp = MakeModel(mdl, v, v.side, wide, surv) end
-	if IN.double then
-		local other = killers[1] == mine and killers[2] or killers[1]
-		local c2, k2 = FindChar(other.id)
-		local m2 = CharModel(c2, other.ply)
-		if m2 then IN.mp2 = MakeModel(m2, HS2_INTRO_VARIANTS[k2] or FALLBACK, -v.side, wide, surv) end
+	local started = HS2_Intro.start
+	local sting = IN.mode == "killer" and "hs2/intro/sting_dark.ogg" or "hs2/intro/sting_abyss.ogg"
+	PlayCue(Snd(sting), 0.53, started)
+	if dur >= 1.5 and surv and IsValid(me) and Snd(HEART) then
+		IN.hb = CreateSound(me, HEART)
+		if IN.hb then
+			IN.hb:SetSoundLevel(0)
+			IN.hb:PlayEx(0.38 * (HS2_Vol and HS2_Vol("fx") or 1), 100)
+		end
+	end
+
+	IN.double = #killers > 1
+	local wide = IN.double and 0.38 or 0.55
+	for i = 1, math.min(2, #killers) do
+		local entry = killers[i]
+		local stageChar, stageKey = FindChar(entry.id)
+		local palette = HS2_INTRO_VARIANTS[stageKey] or FALLBACK
+		local profile = Profiles[stageKey] or Profiles.killer_default
+		local side = IN.double and (i == 1 and -1 or 1) or palette.side
+		local stage = {profile = profile, palette = palette, side = side}
+		IN.stages[i] = stage
+		local mdl = CharModel(stageChar, entry.ply)
+		if mdl and dur >= 0.35 then stage.panel = MakeModel(mdl, palette, profile, side, wide, surv) end
+
+		local cue = Snd(palette.voice, profile.fallback)
+		local at = started + dur * math.min(0.78, profile.reveal + (i - 1) * 0.32)
+		if cue then
+			local function Cue()
+				if IN.token ~= token then return end
+				PlayCue(cue, surv and 0.48 or 0.72, at)
+			end
+			local delay = at - CurTime()
+			if delay > 0 then timer.Create("HS2_IntroVoice" .. i, delay, 1, Cue) else Cue() end
+		end
 	end
 end
 
@@ -336,6 +381,49 @@ function HS2_IntroSkip()
 	HS2_HUDAnimStart = CurTime()
 	HS2_IntroStop()
 end
+
+local introSerial = 0
+net.Receive("HS2_RoundIntro", function()
+	local serial, started, ends = net.ReadUInt(32), net.ReadFloat(), net.ReadFloat()
+	local survivors = net.ReadUInt(8)
+	local killers, names = {}, {}
+	for i = 1, net.ReadUInt(4) do
+		local entry = {ply = net.ReadEntity(), id = net.ReadString(), nick = net.ReadString()}
+		killers[i], names[i] = entry, entry.nick
+	end
+	if serial <= introSerial then return end
+	introSerial = serial
+	HS2_IntroSkip()
+
+	local cv = GetConVar("hs2_cl_chatclear")
+	if cv and cv:GetBool() and CustomChat and IsValid(CustomChat.frame) and isfunction(CustomChat.frame.ClearEverything) then
+		CustomChat.frame:ClearEverything()
+	end
+	local now = CurTime()
+	local enabled = GetConVar("hs2_cl_intro")
+	if ends <= now or ends <= started or (enabled and not enabled:GetBool()) then return end
+	HS2_Intro = {start = started, ends = ends, names = names, dur = ends - started, survivors = survivors}
+	HS2_HUDAnimStart = ends
+	HS2_IntroStart(killers, HS2_Intro.dur)
+end)
+
+hook.Add("InitPostEntity", "HS2_RoundIntroRequest", function()
+	net.Start("HS2_RoundIntroRequest")
+	net.SendToServer()
+end)
+
+hook.Add("Think", "HS2_RoundIntroLifetime", function()
+	local intro = HS2_Intro
+	if not intro then return end
+	if CurTime() >= intro.ends then HS2_Intro = nil Clear() return end
+	local active = GetGlobalInt("HS2_State", 0) == HS2.State.ACTIVE
+	local me = LocalPlayer()
+	if (intro.active and not active) or (intro.alive and IsValid(me) and not me:Alive()) then HS2_IntroSkip() return end
+	intro.active = intro.active or active
+	intro.alive = intro.alive or (IsValid(me) and me:Alive())
+end)
+
+hook.Add("ShutDown", "HS2_RoundIntroLifetime", Clear)
 
 -- затемнение по краям ступенями (без текстур)
 local function Vignette(W, H, a, col)
@@ -376,6 +464,9 @@ end
 function HS2_IntroFancy(t, dur)
 	local v = IN.k
 	if not v then return false end
+	if dur <= 0 or t < 0 then return false end
+	t = math.Clamp(t / dur, 0, 1) * 4.5
+	dur = 4.5
 	local W, H = ScrW(), ScrH()
 	local surv = IN.mode == "surv"
 	local isK = IN.mode == "killer"
@@ -408,31 +499,24 @@ function HS2_IntroFancy(t, dur)
 		surface.DrawPoly(HS2_HandPoly(v.side > 0 and -off or off, yy, W, hh, 900 + i, 6))
 	end
 
-	-- свечение за моделью (у киллера разгорается после удара)
-	local glow = isK and Ease((t - 0.85) / 0.5) or 0.45
-	local cxs = dbl and { W * 0.21, W * 0.79 } or { v.side > 0 and W * 0.72 or W * 0.28 }
-	for _, mcx in ipairs(cxs) do
-		for i = 1, 6 do
-			surface.SetDrawColor(ac.r, ac.g, ac.b, (surv and 7 or 11) * glow * a)
-			surface.DrawPoly(Oval(mcx, H * 0.5, H * (0.07 + i * 0.035), H * (0.12 + i * 0.055)))
+	local progress = math.Clamp(t / dur, 0, 1)
+	for _, stage in ipairs(IN.stages) do
+		local x = dbl and (stage.side < 0 and W * 0.19 or W * 0.81) or (stage.side < 0 and W * 0.28 or W * 0.72)
+		local colour = stage.palette.accent
+		local sceneAlpha = a * (0.50 + 0.50 * Ease(progress / 0.25))
+		local size = math.min(H * (dbl and 0.5 or 0.67), W * (dbl and 0.27 or 0.41))
+		for i = 1, 4 do
+			surface.SetDrawColor(colour.r, colour.g, colour.b, 8 * sceneAlpha)
+			surface.DrawPoly(Oval(x, H * 0.50, size * (0.22 + i * 0.08), size * (0.26 + i * 0.095)))
 		end
+		DrawScenes[stage.profile.cue](x, H * 0.46, size, progress, colour, sceneAlpha)
 	end
 
-	for _, mp in pairs({ IN.mp, IN.mp2 }) do
-		if IsValid(mp) then
-			mp:SetAlpha(255 * a)
-			mp:PaintManual()
+	for _, stage in ipairs(IN.stages) do
+		if IsValid(stage.panel) then
+			stage.panel:SetAlpha(255 * a)
+			stage.panel:PaintManual()
 		end
-	end
-
-	-- искры / пыль
-	for _, p in ipairs(IN.sparks or {}) do
-		local px = p.x * W + math.sin(t * 1.4 + p.ph) * 14
-		local py = ((p.y - t * p.sp * (isK and 1.6 or 0.7)) % 1) * H
-		local fl = 0.5 + 0.5 * math.sin(t * 9 + p.ph * 3)
-		local c = surv and SKY or ac
-		surface.SetDrawColor(c.r, c.g, c.b, (surv and 70 or 150) * fl * a)
-		surface.DrawRect(px, py, p.s, p.s * (isK and 1.6 or 1))
 	end
 
 	-- Виньетка оставляет характер заставки без мельтешения строчек поверх модели.
@@ -445,9 +529,10 @@ function HS2_IntroFancy(t, dur)
 	surface.DrawRect(0, 0, W, bar)
 	surface.DrawRect(0, H - bar, W, bar)
 
-	-- вспышка в момент удара
-	if t > 0.85 and t < 1.2 then
-		local f = 1 - (t - 0.85) / 0.35
+	-- The local profile dictates when the reveal can light the frame.
+	local reveal = (Profiles[IN.key] or Profiles.killer_default).reveal * dur
+	if t > reveal and t < reveal + 0.32 then
+		local f = 1 - (t - reveal) / 0.32
 		local c = surv and Color(200, 230, 255) or Color(255, 250, 240)
 		surface.SetDrawColor(c.r, c.g, c.b, (isK and 150 or 80) * f * f * fadeOut)
 		surface.DrawRect(0, 0, W, H)
@@ -559,7 +644,7 @@ end
 -- пропуск: пробел / ЛКМ (только у себя; движение сервер всё равно держит до конца заставки)
 hook.Add("PlayerBindPress", "HS2_IntroSkip", function(_, bind, pressed)
 	if not pressed or not HS2_Intro then return end
-	if bind == "+jump" or bind == "+attack" then HS2_IntroSkip() end
+	if bind == "+jump" or bind == "+attack" then HS2_IntroSkip() return true end
 end)
 
 --[[ ЭКРАН ИТОГА РАУНДА (как в Forsaken): победа киллера / победа выживших / частичная победа,

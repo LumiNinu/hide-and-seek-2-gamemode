@@ -1,3 +1,4 @@
+--[==[
 -- TFA Base custom hooks reference
 -- To be used with https://wiki.facepunch.com/gmod/hook.Add in your own code
 -- All returns are optional, you can use hooks just to listen for events happening
@@ -940,3 +941,5 @@ number GM:TFA_GetDoFMuzzleAttachmentID(Weapon weapon, Player player, Entity view
 --     1. number - Return viewmodel's attachment point index to override
 
 
+
+]==]

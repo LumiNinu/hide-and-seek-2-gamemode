@@ -542,9 +542,10 @@ if SERVER then
 	end
 
 	function HS2_RunPillInput(ply, pill, key, fn, event)
-		if not IsValid(ply) or not IsValid(pill) or not isfunction(fn) then return fn() end
+		if not isfunction(fn) then return end
+		if not IsValid(ply) or not IsValid(pill) then return end
 		if event ~= "PlayerButtonDown" and event ~= "KeyPress" then return fn() end
-		if HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply, key) then return true end
+		if HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply, event == "KeyPress" and key or nil) then return true end
 
 		local form = pill:GetPillForm()
 		local mode, volume, hold, once

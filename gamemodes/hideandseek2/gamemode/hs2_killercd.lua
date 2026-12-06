@@ -56,7 +56,7 @@ HS2_KILLER_CD_NW = {
 		[2] = { key = "ShapeshiftCooldown", total = 15, from = "start" },
 	},
 	Sonic_EXE = {
-		[1] = { key = "exeDashCD", total = 17, from = "end" },
+		[1] = { key = "exeDashCD", total = 17, from = "end", kind = "f" },
 	},
 	Sonic_EYX = {
 		[1] = { key = "invisibleCD", total = 20, from = "end" },

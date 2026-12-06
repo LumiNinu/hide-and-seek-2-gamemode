@@ -421,7 +421,7 @@ end)
 hook.Add("StartCommand", "HS2_RoundLock", function(ply, cmd)
 	if GetGlobalFloat("HS2_LockUntil", 0) <= CurTime() then return end
 	if not ply:Alive() or ply:GetMoveType() == MOVETYPE_NOCLIP then return end
-	cmd:SetButtons(bit.band(cmd:GetButtons(), bit.bnot(bit.bor(IN_JUMP, IN_ATTACK2, IN_SPEED))))
+	cmd:SetButtons(bit.band(cmd:GetButtons(), bit.bnot(bit.bor(IN_JUMP, IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_USE, IN_SPEED))))
 	cmd:SetForwardMove(0)
 	cmd:SetSideMove(0)
 end)

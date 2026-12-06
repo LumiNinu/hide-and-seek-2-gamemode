@@ -132,7 +132,6 @@ HS2_PILL_KEYMAP = HS2_PILL_KEYMAP or {
 
 -- физическая клавиша -> логическая для кода пака; 0 = съесть (логическую клавишу перенесли)
 function HS2_PillKey(ply, btn)
-	if btn == IN_ATTACK or btn == IN_ATTACK2 then return btn end
 	for _, b in ipairs(PILL) do
 		if HS2_KeyFor(ply, b.cv) == btn then return b.def end
 	end
@@ -157,7 +156,7 @@ local WRAP_ALL_SKIP = {
 	PlayerButtonDown = { ["HalloweenKnife.FGrab"] = true },
 }
 local function SkipDynamicName(ev, n)
-	if string.sub(n, 1, 4) == "HS2_" then return true end
+	if not isstring(n) or string.sub(n, 1, 4) == "HS2_" then return true end
 	if HS2_BindCapturing and ev == "PlayerButtonDown" then return true end
 	local s = WRAP_ALL_SKIP[ev]
 	return s ~= nil and s[n] == true
@@ -186,19 +185,19 @@ local function WrapPillHooks()
 						end
 						local pill = HS2_PillOf and HS2_PillOf(ply) or nil
 						if not IsValid(pill) then return orig(ply, btn) end
-						-- r18: оглушённый (Luck) киллер не жмёт способности пилла; M1 остаётся доступен
-						if ev == "PlayerButtonDown" and HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply, btn) then return end
-						if ev == "KeyPress" and HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply, btn) then return end
+						-- KeyPress carries IN_* flags. PlayerButtonDown carries BUTTON_CODE values.
+						local command = ev == "KeyPress"
+						if ev ~= "PlayerButtonUp" and HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply, command and btn or nil) then return end
 						-- «липкие руки» из тыквы; release нельзя проглатывать
 						if ev == "PlayerButtonDown" and ply.HS2_NoAbilityUntil and CurTime() < ply.HS2_NoAbilityUntil then return end
 						if ev == "PlayerButtonDown" and pill.animFreeze then return end
 						if ev == "KeyPress" and n == "pk_pill_keypress" and pill:GetPillForm() == "pill_indo" and btn == IN_RELOAD then return end
 						if SERVER and ev == "PlayerButtonDown" and n == "pk_pill_keypressed" and pill:GetPillForm() == "pill_indo"
-							and btn == HS2_KeyFor(ply, "hs2_key_pill_r") and isfunction(pill.formTable.reload) then
+							and btn == HS2_KeyFor(ply, "hs2_key_pill_r") and pill.formTable and isfunction(pill.formTable.reload) then
 							pill.formTable.reload(ply, pill)
 							return true
 						end
-						local k = HS2_PillKey(ply, btn)
+						local k = command and btn or HS2_PillKey(ply, btn)
 						if n == "Indoraptor_PillHotkeys" then
 							if btn == HS2_KeyFor(ply, "hs2_key_pill_3") then
 								k = KEY_N
@@ -207,12 +206,12 @@ local function WrapPillHooks()
 							end
 						end
 						if k == 0 then return end
-						if HS2_PILL_KEYMAP then
+						if not command and HS2_PILL_KEYMAP then
 							local cm = HS2_PILL_KEYMAP[ply:GetNWString("HS2_CharID", "")]
 							if cm and cm[k] then k = cm[k] end
 						end
 						-- запоминаем нажатие слота: HUD считает перезарядку от него
-						if HS2_KillerCdPress then
+						if ev == "PlayerButtonDown" and HS2_KillerCdPress then
 							local slot = (k == KEY_1 and 1) or (k == KEY_2 and 2) or (k == KEY_3 and 3)
 							if slot then HS2_KillerCdPress(ply, slot) end
 						end

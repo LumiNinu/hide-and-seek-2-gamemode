@@ -815,7 +815,7 @@ local direction = (ent:GetPos() - v:GetPos()):GetNormalized()
         local cooldownTimerKey = ply:SteamID().."dashcooldown"
         
     
-        if ply:GetNWInt("EXE_DASHCOOLDOWN2") == true then
+        if ply:GetNWBool("EXE_DASHCOOLDOWN2", false) then
             local timeLeft = timer.TimeLeft(cooldownTimerKey)
             if timeLeft and timeLeft > 0 then
                 ply:custommessage(

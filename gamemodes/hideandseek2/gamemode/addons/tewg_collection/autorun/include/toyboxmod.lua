@@ -948,7 +948,7 @@ hook.Add("Think", "circleThink", function()
                     person:HangEffect({
                         name = "Highlighted",
                         time = .1,
-                        color = SlashUI.Theme.Red
+                        color = SlashUI and SlashUI.Theme and SlashUI.Theme.Red or Color(232, 60, 67)
                     })
                 end
             end
@@ -1426,9 +1426,9 @@ end)
                 surface.DrawTexturedRect(xaxis + iconsize * 0.1, yaxis + iconsize * 0.16, iconsize * 0.8, iconsize * 0.8) -- HS2: иконка крупнее, отступ сверху под клавишу
             
 
-                if pillentity:GetNWInt("exeDashCD") > CurTime() then
+                if pillentity:GetNWFloat("exeDashCD") > CurTime() then
                     local yaxis_bar = yaxis + iconsize
-                    local iconsize_bar = math.Clamp((pillentity:GetNWInt("exeDashCD") - CurTime() ) / 17, 0, 1)
+                    local iconsize_bar = math.Clamp((pillentity:GetNWFloat("exeDashCD") - CurTime() ) / 17, 0, 1)
 
                     local lerpfactoriconsize_bar = Lerp(iconsize_bar, screenW / 12, 0)
                     local lerpfactoriyaxis_bar = Lerp(iconsize_bar, yaxis, yaxis_bar)
@@ -3230,123 +3230,79 @@ pk_pills.register("pill_exemod",{
     -- hs2_exe_wh_interval сек делает режим на сервере (hs2_pillfix.lua): здесь она шла только
     -- на клиенте, со сдвинутыми аргументами и общими таймерами "YouCantRun"/"Wait"
     exe_initialize = function() end,
-    --Right Click Attack Function
     attack2 = {
         mode = "trigger",
         func = function(ply, ent)
-        local cooldownKey = ply:SteamID().."EXE_DASHCOOLDOWN"
-        local cooldownTimerKey = ply:SteamID().."dashcooldown"
-        
-    --[[
-     local timeLeft = timer.TimeLeft(cooldownTimerKey)
-            if timeLeft and timeLeft > 0 then
-                ply:custommessage(
-                    Color(137, 222, 255), "You must wait", 
-                    Color(255, 34, 39), " " .. math.Round(timeLeft, 1) .. " seconds ", 
-                    Color(137, 222, 255), "before you can use ", 
-                    Color(139, 0, 0), "Rush ", 
-                    Color(137, 222, 255), "again."
-                )
-            end
-    ]]
-        if ply:GetNWInt("EXE_DASHCOOLDOWN2") == true then
-           
-            return
-        end
-        ply:SetNWBool("EXE_DASHCOOLDOWN2", true)
-        ent:SetNWInt("exeDashCD", CurTime() + 17)
-            timer.Create(cooldownTimerKey, 17.0, 1, function()
-                if IsValid(ply) then
-                    ply:SetNWBool("EXE_DASHCOOLDOWN2", false)
-                end
-            end)
+            if not IsValid(ply) or not ply:Alive() or not IsValid(ent) then return end
+            if ent:GetNWFloat("exeDashCD", 0) > CurTime() then return end
+            local puppet = ent:GetPuppet()
+            if not IsValid(puppet) then return end
 
+            ent:SetNWFloat("exeDashCD", CurTime() + 17)
             ent:PillSound("charge")
             ply:SetRunSpeed(550)
             ply:SetWalkSpeed(100)
             ent:SetNWFloat("HS2_ExeChargeAnimUntil", CurTime() + 0.7)
 
-            local damageDealt = false -- Flag to track if damage has been dealt
-            local chargeDuration = 1.7 -- Duration of the charge
-            local coneDistance = 90 -- Maximum range of the cone
-            local coneAngleCos = math.cos(math.rad(50)) -- Cosine of the cone angle (30 degrees)
-    
-      
-            -- Function to damage entities within a sphere
-            local function damageEntities()
-                if not IsValid(ply) or not IsValid(ent) or damageDealt then
-                    return
-                end
-    
-                ent.damaged = false -- Track if damage has been dealt
-                local origin = ply:GetPos()
-                local forward = ent:GetPuppet():GetForward()
-                for _, v in pairs(ents.FindInCone(origin, forward, coneDistance, coneAngleCos)) do
-                    if HS2_PillSkipTarget and HS2_PillSkipTarget(v, ply) then continue end -- r22: только живые выжившие (в Double Trouble не задевает второго киллера)
-    
-                    if v ~= ply and v:Health() > 0 and (v:IsPlayer() or v:IsNPC()) then
-                    if v:IsPlayer() and v:Team() == TEAM_SPECTATOR then return end
-                    if v:IsPlayer() and v:Team() == 1002 then return end
-                    if v:GetNWBool("InPill") == true then return end
-                    if v:GetNWInt("badguy") == true then return end
-                    if v:IsPlayer() then
-                        ent.damaged = true
-                        ply:Freeze(true)
-                        timer.Simple(4.7, function()
-                            if not IsValid(ply) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
-                            ply:Freeze(false)
-                        end)
-    
-                        v:Freeze(true)
-    
-                        timer.Simple(0.7, function()
-                            if IsValid(v) then
-                                v:TakeDamage(10, ply)
-                            end
-                        end)
-    
-                        timer.Simple(1.6, function()
-                            if IsValid(v) then
-                                v:TakeDamage(40, ply)
-                            end
-                        end)
-    
-                        -- Unfreeze the player after 2 seconds
-                        timer.Simple(2.4, function()
-                            if IsValid(v) then
-                                v:Freeze(false)
-                            end
-                        end)
-                    end
-                    end
-                end
-    
-                -- If damage has been dealt, play animation
-                if ent.damaged then
-                    damageDealt = true -- Set the flag to prevent further damage
-                    ent:PillAnim("chargehit")
-                    ent:PillSound("chargehit")
-                end
+            local chargeDuration = 1.7
+            local timerName = "HS2_EXE_Dash_" .. ent:EntIndex()
+            local round = HS2.RoundStartTime
+            local function IsCurrentDash()
+                return IsValid(ent) and IsValid(ply) and ply:Alive() and HS2.GetPillEnt(ply) == ent
+                    and HS2.RoundStartTime == round and HS2.GetState() == HS2.State.ACTIVE
             end
-    
-     
-            -- Create a timer to call damageEntities every 0.1 seconds
-            timer.Create("damage_heartbeat_" .. ply:EntIndex(), 0.1, chargeDuration / 0.1, function()
-                damageEntities()
-            end)
-    
-            -- Reset speed and stop charge after 2 seconds
-            timer.Simple(chargeDuration, function()
-                if IsValid(ply) then
-                    ply:SetRunSpeed(HS2_KRunU())
-                    ply:SetWalkSpeed(HS2_KWalkU())
+
+            local function Hold(target, duration)
+                if target:IsFlagSet(FL_FROZEN) then return function() end end
+                local token = {}
+                target.HS2_ExeDashHold = token
+                target:Freeze(true)
+                local function Release()
+                    if not IsValid(target) or target.HS2_ExeDashHold ~= token then return end
+                    target.HS2_ExeDashHold = nil
+                    target:Freeze(false)
                 end
-    
-                timer.Remove("damage_heartbeat_" .. ply:EntIndex())
+                timer.Simple(duration, Release)
+                return Release
+            end
+
+            ent:CallOnRemove(timerName, function() timer.Remove(timerName) end)
+            timer.Create(timerName, 0.1, 17, function()
+                if not IsCurrentDash() or not IsValid(puppet) then timer.Remove(timerName) return end
+                local origin, forward = ply:GetPos(), puppet:GetForward()
+                for _, target in ipairs(ents.FindInCone(origin, forward, 90, math.cos(math.rad(50)))) do
+                    if not (HS2_PillSkipTarget and HS2_PillSkipTarget(target, ply))
+                        and target ~= ply and target:IsPlayer() and HS2_IsLivingParticipant(target, TEAM_HS_SURVIVOR) then
+                        timer.Remove(timerName)
+                        local deaths = target:Deaths()
+                        local releaseKiller, releaseVictim = Hold(ply, 4.7), Hold(target, 2.4)
+                        ent:CallOnRemove(timerName, function()
+                            timer.Remove(timerName)
+                            releaseKiller()
+                            releaseVictim()
+                        end)
+                        local function Hit(damage)
+                            if IsCurrentDash() and HS2_IsLivingParticipant(target, TEAM_HS_SURVIVOR) and target:Deaths() == deaths then
+                                target:TakeDamage(damage, ply, ent)
+                            end
+                        end
+                        timer.Simple(0.7, function() Hit(10) end)
+                        timer.Simple(1.6, function() Hit(40) end)
+                        ent:PillAnim("chargehit")
+                        ent:PillSound("chargehit")
+                        break
+                    end
+                end
             end)
-        end
+            timer.Simple(chargeDuration, function()
+                if not IsCurrentDash() then return end
+                ply:SetRunSpeed(HS2_KRunU())
+                ply:SetWalkSpeed(HS2_KWalkU())
+                timer.Remove(timerName)
+            end)
+        end,
     },
-    
+
     noragdoll=true,
 	
     reload = function(ply, ent)

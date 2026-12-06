@@ -61,44 +61,45 @@ hook.Add("Think", "TrackPillCostumes_locust", function()
     end
 end)
 
-local LocustBotFinish
+local LocustBotFinish, LocustCancelExit
 if SERVER then
     AddCSLuaFile()
     util.AddNetworkString('locust_jumpscare_gen')
 
     util.AddNetworkString("locustdomainpopup_ui")
-    util.AddNetworkString("Locust_setbodygrop4tv")
-
-    net.Receive("Locust_setbodygrop4tv", function()
-
-        local INT = net.ReadInt(32)
-        local TV = net.ReadEntity()
-        local boolen = net.ReadBool()
-        if boolen then
-            TV:LocusTVUse()
+    HS2.NetReceive("Locust_setbodygrop4tv", 6, 8, function(_, ply)
+        local target = net.ReadEntity()
+        local pill = HS2.GetPillEnt(ply)
+        if not IsValid(target) or not IsValid(pill) or pill:GetPillForm() ~= "PIll_locust_ah"
+            or not pill.HS2_TravelMenuReady or not table.HasValue(pill.locust_tvtable or {}, target) then return end
+        for _, tv in ipairs(pill.locust_tvtable) do
+            if IsValid(tv) and tv:GetBodygroupCount(1) > 1 then tv:SetBodygroup(1, tv == target and 1 or 0) end
         end
-
-        TV:SetBodygroup(1,INT)
-    end)    
-
-    util.AddNetworkString("Locust_teleport")
+    end)
 
     local function LocustNativeExit(Player, vector2go2, AngleSet2)
+        local costume = HS2.GetPillEnt(Player)
+        if not IsValid(costume) then return end
+        local puppet = costume:GetPuppet()
+        if not IsValid(puppet) then return end
+        local function SameCostume()
+            return IsValid(Player) and Player:Alive() and IsValid(costume) and IsValid(puppet) and HS2.GetPillEnt(Player) == costume
+        end
 
-        pk_pills.getMappedEnt(Player):SetNWInt("locusOnesDemonTeleportCooldown_gen", CurTime() + 1e9)
+        costume:SetNWInt("locusOnesDemonTeleportCooldown_gen", CurTime() + 1e9)
         Player:SetNWInt("FadingOut_locus_gen", CurTime() +1)
         Player:SetNWInt("duration2_locust", CurTime()-5)
         Player:SetNWInt("Going2Domain", CurTime()-5)
-        pk_pills.getMappedEnt(Player):SetNWBool('locust_indomain_gen', false)
+        costume:SetNWBool('locust_indomain_gen', false)
 
-        local currentcolor = Player.pk_pill_ent:GetPuppet():GetColor()
-        Player.pk_pill_ent:GetPuppet():SetColor(Color(currentcolor.r,currentcolor.g,currentcolor.b, 255))
+        local currentcolor = puppet:GetColor()
+        puppet:SetColor(Color(currentcolor.r,currentcolor.g,currentcolor.b, 255))
 
-        local dur = Player.pk_pill_ent:GetPuppet():SequenceDuration(Player.pk_pill_ent:GetPuppet():LookupSequence("Tvability"))
-        Player.pk_pill_ent:PillAnim('Tvability')
+        local dur = puppet:SequenceDuration(puppet:LookupSequence("Tvability"))
+        costume:PillAnim('Tvability')
 
-        pk_pills.getMappedEnt(Player):GetPuppet():SetPos(vector2go2)
-        pk_pills.getMappedEnt(Player):GetPuppet():SetAngles(AngleSet2)
+        puppet:SetPos(vector2go2)
+        puppet:SetAngles(AngleSet2)
 
         Player:SetVelocity(Player:GetForward()*60)
 
@@ -108,17 +109,17 @@ if SERVER then
         Player:SetMoveType(MOVETYPE_NONE)
         
         timer.Simple(0.01,function()
-            if !IsValid(Player) or !IsValid(pk_pills.getMappedEnt(Player)) then return end
+            if not SameCostume() then return end
             Player:SetMoveType(MOVETYPE_WALK)
 
             Player:SetEyeAngles(AngleSet2)
             timer.Simple(0.01,function()
-                if !IsValid(Player) or !IsValid(pk_pills.getMappedEnt(Player)) then return end
+                if not SameCostume() then return end
                 Player:SetVelocity(-Player:GetVelocity())
                 Player:SetEyeAngles(AngleSet2)
                 Player:SetPos(vector2go2)
                 timer.Simple(0.01,function()
-                    if !IsValid(Player) or !IsValid(pk_pills.getMappedEnt(Player)) then return end
+                    if not SameCostume() then return end
                     Player:SetMoveType(MOVETYPE_NONE)
                     Player:SetEyeAngles(AngleSet2)
 
@@ -127,29 +128,22 @@ if SERVER then
         end)
 
         timer.Simple(dur,function()
-            if !IsValid(Player) or !IsValid(pk_pills.getMappedEnt(Player)) then return end
-            pk_pills.getMappedEnt(Player).teleportcooldown = CurTime() + 30
-            pk_pills.getMappedEnt(Player):SetNWInt("locusOnesDemonTeleportCooldown_gen", CurTime() + 30)
+            if not SameCostume() then return end
+            costume.teleportcooldown = CurTime() + 30
+            costume:SetNWInt("locusOnesDemonTeleportCooldown_gen", CurTime() + 30)
 
-            Player.pk_pill_ent.locked = false
-            Player.pk_pill_ent.playingsound = false
+            costume.locked = false
+            costume.playingsound = false
 
             Player:RemoveFlags(FL_NOTARGET)
             Player:SetMoveType(MOVETYPE_WALK)
-            Player:SetPos(Player:GetPos()+pk_pills.getMappedEnt(Player):GetPuppet():GetForward()*50)
+            Player:SetPos(Player:GetPos()+puppet:GetForward()*50)
         end)
     end
 
-    net.Receive("Locust_teleport", function(_, sender)
-        local Player = net.ReadEntity()
-        local vector2go2 = net.ReadVector()
-        local AngleSet2 = net.ReadAngle()
-        if Player ~= sender or not IsValid(Player) or not IsValid(Player.pk_pill_ent) then return end
-        LocustNativeExit(Player, vector2go2, AngleSet2)
-    end)
 
 
-    local function BotExitRoom(ply, q, ignore)
+    local function ExitRoom(ply, q, ignore)
         if not util.IsInWorld(q) then return false end
         local mn,mx=ply:GetHull()
         local f={ply,ply.pk_pill_ent,ply.pk_pill_ent:GetPuppet(),ignore}
@@ -159,14 +153,49 @@ if SERVER then
         local floor=util.TraceLine({start=at+Vector(0,0,12),endpos=at-Vector(0,0,36),filter=f,mask=MASK_PLAYERSOLID})
         return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
     end
-    function HS2_LocustBotExitPoint(ply,tv)
-        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI or not IsValid(tv) then return end
+    local function ExitPoint(ply, tv)
+        if not IsValid(ply) or not IsValid(tv) then return end
         local ent=ply.pk_pill_ent
         if not IsValid(ent) or ent:GetPillForm()~="PIll_locust_ah" or not table.HasValue(ent.locust_tvtable or {},tv) then return end
         local ang=tv:GetAngles()+Angle(0,-90,0)
         local q=tv:GetPos()
-        if BotExitRoom(ply,q,tv) and BotExitRoom(ply,q+ang:Forward()*50,tv) then return q,ang end
+        if ExitRoom(ply,q,tv) and ExitRoom(ply,q+ang:Forward()*50,tv) then return q,ang end
     end
+    function HS2_LocustBotExitPoint(ply, target)
+        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI then return end
+        return ExitPoint(ply, target)
+    end
+
+    LocustCancelExit = function(ply, pill)
+        if not IsValid(ply) or not IsValid(pill) or HS2.GetPillEnt(ply) ~= pill then return end
+        pill.HS2_TravelMenuReady = nil
+        pill:SetNWBool("locust_indomain_gen", false)
+        pill.locked = false
+        pill.teleportcooldown = CurTime() + 30
+        pill:SetNWInt("locusOnesDemonTeleportCooldown_gen", pill.teleportcooldown)
+        ply:SetNWInt("Going2Domain", 0)
+        ply:SetNWInt("duration2_locust", 0)
+        pill.playingsound = false
+        ply:RemoveFlags(FL_NOTARGET)
+        ply:SetMoveType(MOVETYPE_WALK)
+        local puppet = pill:GetPuppet()
+        if IsValid(puppet) then puppet:SetColor(color_white) end
+    end
+
+    HS2.NetReceive("Locust_teleport", 3, 5, function(_, ply)
+        local target = net.ReadEntity()
+        local pill = HS2.GetPillEnt(ply)
+        if HS2.GetState() ~= HS2.State.ACTIVE or not HS2_IsLivingParticipant(ply, TEAM_HS_KILLER)
+            or not IsValid(pill) or pill:GetPillForm() ~= "PIll_locust_ah" or not pill:GetNWBool("locust_indomain_gen", false)
+            or not pill.HS2_TravelMenuReady or not IsValid(pill:GetPuppet()) then return end
+        local q, ang = ExitPoint(ply, target)
+        if not q then LocustCancelExit(ply, pill) return end
+        pill.HS2_TravelMenuReady = nil
+        if target:GetBodygroupCount(1) > 2 then target:SetBodygroup(1, 2) end
+        if isfunction(target.LocusTVUse) then target:LocusTVUse() end
+        LocustNativeExit(ply, q, ang)
+    end)
+
     LocustBotFinish=function(ply,ent)
         local tv=ent.HS2_AIBotTV
         ent.HS2_AIBotTV=nil
@@ -360,24 +389,6 @@ else
         tvstable = screens
         if IsValid(currentPanel) then currentPanel:Remove() end
 
-        local function resetthepowerbreak(chosen, numb, bool)
-            for i,v in ipairs(tvstable) do
-                net.Start("Locust_setbodygrop4tv")
-                    
-                if chosen == v then net.WriteInt(numb,32) else net.WriteInt(0,32) end
-                net.WriteEntity(v)
-                if chosen == v then
-
-                    net.WriteBool(bool)
-                else
-                    net.WriteBool(false)
-                end
-                    
-                net.SendToServer()
-            end
-            
-        end
-
         local locustframe = vgui.Create("DFrame")
         currentPanel = locustframe
         locustframe:SetTitle("")
@@ -392,8 +403,8 @@ else
 
         local currentTV = tvstable[1]
         resetthepowerbreak(tvstable[1],1, false)
-        local selectedIndex = 1 
-        pk_pills.getMappedEnt(LocalPlayer()):SetNWInt("CurrentSpectatingCamera",selectedIndex)
+        local selectedIndex = 1
+        entity:SetNWInt("CurrentSpectatingCamera", selectedIndex)
 
 
         local hookID = "HS2_LocustTVView"
@@ -406,10 +417,13 @@ else
             if HS2_PillCamState.lease == lease then HS2_PillCamReleaseLater(entity) end
             if currentPanel == locustframe then currentPanel = nil end
         end
+        local opened = CurTime()
         locustframe.Think = function(panel)
             if HS2_PillCamState.lease ~= lease or not HS2_WH_RoundActive()
                 or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER) or player:GetNWInt("HS2_WHLife", 0) ~= life
-                or HS2.GetPillEnt(player) ~= entity or not IsValid(currentTV) then panel:Remove() end
+                or not IsValid(entity) or HS2.GetPillEnt(player) ~= entity
+                or not IsValid(currentTV) or CurTime() >= opened + 15
+                or (CurTime() > opened + 0.25 and not entity:GetNWBool("locust_indomain_gen", false)) then panel:Remove() end
         end
 
         hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
@@ -453,23 +467,22 @@ else
             end
 
             button.DoClick = function()
-                if HS2_PillCamState.lease ~= lease or not IsValid(tv) then return end
+                if HS2_PillCamState.lease ~= lease or not IsValid(entity) or not IsValid(tv) then return end
                 surface.PlaySound("gentoi/anologhorror/locust/camerachance.wav")
                 if currentTV ~= tv then
                     currentTV = tv
                     selectedIndex = i
-                    pk_pills.getMappedEnt(LocalPlayer()):SetNWInt("CurrentSpectatingCamera",selectedIndex)
-                    resetthepowerbreak(tv,1, false)
+                    entity:SetNWInt("CurrentSpectatingCamera", selectedIndex)
+                    net.Start("Locust_setbodygrop4tv")
+                    net.WriteEntity(tv)
+                    net.SendToServer()
                 else
 
                     hook.Remove('CalcView', hookID)
 
-                    resetthepowerbreak(tv,2 , true)
                     
                     net.Start("Locust_teleport")
-                    net.WriteEntity(LocalPlayer())
-                    net.WriteVector(tv:GetPos())
-                    net.WriteAngle(tv:GetAngles() + Angle(0,-90,0))
+                    net.WriteEntity(tv)
                     net.SendToServer()
                     locustframe:Close()
 
@@ -679,11 +692,18 @@ pk_pills.register('PIll_locust_ah', {
     canAim=function(ply,ent) return ent.active end,    
 
     HandleAnimEvent_gen = function(ply, ent, event)
+        if not IsValid(ent) then return end
+        local puppet = ent:GetPuppet()
+        if not IsValid(puppet) then return end
+        local function ShowBone(name)
+            local bone = puppet:LookupBone(name)
+            if bone and bone >= 0 then puppet:ManipulateBoneScale(bone, Vector(1, 1, 1)) end
+        end
         if event == "Step" then
             if not ent.stealthDuration then ent.stealthDuration = 0 end
             if IsValid(ent) then
                 if ent.stealthDuration >= CurTime() then return end--
-                if ent:GetPuppet():GetSequenceName(ent:GetPuppet():GetSequence()) == "walk" or ent:GetPuppet():GetSequenceName(ent:GetPuppet():GetSequence()) == "run" or ent:GetPuppet():GetSequenceName(ent:GetPuppet():GetSequence()) == "CrocuhWalk" or ent:GetPuppet():GetSequenceName(ent:GetPuppet():GetSequence()) == "Tvability" then
+                if puppet:GetSequenceName(puppet:GetSequence()) == "walk" or puppet:GetSequenceName(puppet:GetSequence()) == "run" or puppet:GetSequenceName(puppet:GetSequence()) == "CrocuhWalk" or puppet:GetSequenceName(puppet:GetSequence()) == "Tvability" then
                     AdvancedPillSound({
                         stringe = {"gentoi/anologhorror/locust/locust_body_step1.wav", "gentoi/anologhorror/locust/locust_body_step2.wav", "gentoi/anologhorror/locust/locust_body_step3.wav", "gentoi/anologhorror/locust/locust_body_step4.wav"},
                         soundLevel = 67
@@ -693,51 +713,51 @@ pk_pills.register('PIll_locust_ah', {
         end
 
         if event == "SetAllManipulation0" then
-            for i = 0, ent:GetPuppet():GetBoneCount() - 1 do
-                ent:GetPuppet():ManipulateBoneScale(i, Vector(0,0,0))
+            for i = 0, puppet:GetBoneCount() - 1 do
+                puppet:ManipulateBoneScale(i, Vector(0,0,0))
             end
         end
         if event == "UpperTorsoManipulate_appear" then
 
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("MiddleTorso"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("UpperTorso"), Vector(1, 1, 1))
+            ShowBone("MiddleTorso")
+            ShowBone("UpperTorso")
         end
         if event == "HeadManipulate_appear" then
 
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("NeckHead"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("NeckTail"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("Head"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("Mouth"), Vector(1, 1, 1))
+            ShowBone("NeckHead")
+            ShowBone("NeckTail")
+            ShowBone("Head")
+            ShowBone("Mouth")
         end
         if event == "LeftArmManipulate_appear" then
 
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("UpperArm.L"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("LowerArm.L"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("Needle.L"), Vector(1, 1, 1))
+            ShowBone("UpperArm.L")
+            ShowBone("LowerArm.L")
+            ShowBone("Needle.L")
         end
         if event == "RightArmManipulate_appear" then
 
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("UpperArm.R"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("LowerArm.R"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("Needle.R"), Vector(1, 1, 1))
+            ShowBone("UpperArm.R")
+            ShowBone("LowerArm.R")
+            ShowBone("Needle.R")
         end
         if event == "LowerTorsoManipulate_appear" then
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("LowerTorso"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("Waist"), Vector(1, 1, 1))
+            ShowBone("LowerTorso")
+            ShowBone("Waist")
         end
         if event == "BothUpperLegAppear" then
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("UpperLeg.L"), Vector(1, 1, 1))
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("UpperLeg.R"), Vector(1, 1, 1))
+            ShowBone("UpperLeg.L")
+            ShowBone("UpperLeg.R")
         end
         if event == "RightLowerLegAppear" then
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("LowerLeg.R"), Vector(1, 1, 1))
+            ShowBone("LowerLeg.R")
         end
         if event == "LeftLowerLegAppear" then
-            ent:GetPuppet():ManipulateBoneScale(ent:GetPuppet():LookupBone("LowerLeg.L"), Vector(1, 1, 1))
+            ShowBone("LowerLeg.L")
         end
         if event == "SetAllManipulation1" then
-            for i = 0, ent:GetPuppet():GetBoneCount() - 1 do
-                ent:GetPuppet():ManipulateBoneScale(i, Vector(1,1,1))
+            for i = 0, puppet:GetBoneCount() - 1 do
+                puppet:ManipulateBoneScale(i, Vector(1,1,1))
             end
         end
     end,
@@ -897,6 +917,12 @@ pk_pills.register('PIll_locust_ah', {
                         if ply:Alive() and ply.pk_pill_ent==ent and ent:GetNWBool("locust_indomain_gen",false) then LocustBotFinish(ply,ent) end
                         return
                     end
+                    if not IsValid(ply) or not ply:Alive() or HS2.GetPillEnt(ply) ~= ent or not ent:GetNWBool("locust_indomain_gen", false) then return end
+                    local ticket = {}
+                    ent.HS2_TravelMenuReady = ticket
+                    timer.Simple(15, function()
+                        if IsValid(ent) and ent.HS2_TravelMenuReady == ticket then LocustCancelExit(ply, ent) end
+                    end)
                     net.Start("locustdomainpopup_ui")
                     net.WriteEntity(ent)
                     net.WriteTable(ent.locust_tvtable)

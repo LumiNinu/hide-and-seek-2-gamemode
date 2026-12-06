@@ -65,7 +65,6 @@ util.AddNetworkString("HS2_RoundOutcome")
 util.AddNetworkString("HS2_TaskGame2")
 util.AddNetworkString("HS2_TaskGame2Answer")
 util.AddNetworkString("HS2_LMS_Aura")
-util.AddNetworkString("HS2_RoundIntro")
 util.AddNetworkString("HS2_RestrictedRequest")
 util.AddNetworkString("HS2_RestrictedList")
 util.AddNetworkString("HS2_SettingsReq")
@@ -255,7 +254,7 @@ end)
 -- Залипший DisablePillMovement/Freeze держал игрока на месте до следующего раунда, а
 -- OnHold/isInvisible блокировали ЛКМ нового пилла. Снимаем всё: перед apply, при снятии
 -- пилла (RestorePill и удаление костюма), при смерти и в конце раунда.
-local PACK_PLY_FLAGS = { "OnHold", "isInvisible", "InvisEYX", "isOnCooldown", "wallsdelay", "_isSilent", "_postKillCooldown", "_akaKillBusy", "grab", "HS2_OniKillLock", "_rpp_standstilldur" }
+local PACK_PLY_FLAGS = { "OnHold", "isInvisible", "InvisEYX", "isOnCooldown", "wallsdelay", "_isSilent", "_postKillCooldown", "_akaKillBusy", "grab", "HS2_OniKillLock", "HS2_ExeDashHold", "_rpp_standstilldur" }
 local PACK_PLY_NWBOOLS = { "DisablePillMovement", "CinematicCamera", "PRwallhaks", "AkaManto_SilentMode", "AkaManto_PostKillCooldown", "DisableChaseMusic", "isPlayingDeathAnim" }
 local PACK_PLY_NWINTS = { -- блоки движения Gentoi-паков «до момента времени»
 	"DisableMovement_jumpscare_pill_bon", "DisableMovement_jumpscare_pill_bon_withered",
@@ -2311,12 +2310,6 @@ function HS2.StartRound(forcedKiller)
 		table.RemoveByValue(pool, chosen)
 	end
 
-	local names = {}
-
-	for _, k in ipairs(killers) do
-		table.insert(names, k:Nick())
-	end
-
 	HS2.ResetIntermission()
 	HS2.SetState(HS2.State.ACTIVE)
 	SetGlobalBool("HS2_LMS", false)
@@ -2380,23 +2373,14 @@ function HS2.StartRound(forcedKiller)
 
 	local introTime = math.Clamp(HS2_CVNum("hs2_round_intro_time", 4.5), 0, 15)
 
-	HS2.RoundLockUntil = CurTime() + introTime
+	local introStart = CurTime()
+	HS2.RoundLockUntil = introStart + introTime
 	SetGlobalFloat("HS2_LockUntil", HS2.RoundLockUntil)
 
-	net.Start("HS2_RoundIntro")
-	net.WriteTable(names)
-	net.WriteFloat(introTime)
-	-- персонажи киллеров -> заставка под каждого (hs2_intro.lua)
-	net.WriteUInt(math.min(#killers, 15), 4)
-	for i = 1, math.min(#killers, 15) do
-		net.WriteEntity(killers[i])
-		net.WriteString(killers[i].HS2_CharID or "")
-	end
-	net.Broadcast()
-
-	-- для итога раунда: сколько выживших и киллеров было на старте (частичная победа, «двойная угроза»)
+	-- Результаты раунда и заставка используют один снимок состава после выдачи ролей.
 	HS2.RoundSurvStart = #HS2.GetAlivePlayersByTeam(TEAM_HS_SURVIVOR)
 	HS2.RoundKillerCount = #killers
+	HS2.PublishRoundIntro(killers, introStart, HS2.RoundLockUntil, HS2.RoundSurvStart)
 
 	return true
 end

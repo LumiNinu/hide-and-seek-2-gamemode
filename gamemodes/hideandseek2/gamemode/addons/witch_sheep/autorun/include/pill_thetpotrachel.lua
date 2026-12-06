@@ -293,7 +293,7 @@ hook.Add("OnEntityCreated", "rachelt_initialize_gem_2", function(ent)
                             else
                                 local cloakamt = self:GetCloakLeft()
 
-                                if cloakmt ~= -1 and cloakamt < cloak.max then
+                                if cloakamt ~= -1 and cloakamt < cloak.max then
                                     cloakamt = cloakamt + FrameTime() * cloak.rechargeRate
 
                                     if cloakamt > cloak.max then

@@ -4623,29 +4623,6 @@ end, "HS2_LangAuto")
 
 HS2_HUDAnimStart = 0
 
-net.Receive("HS2_RoundIntro", function()
-	local names = net.ReadTable() or {}
-	local dur = net.ReadFloat()
-
-	if not dur or dur <= 0 then
-		dur = 4.5
-	end
-
-	local killers = {}
-	for i = 1, net.ReadUInt(4) do
-		killers[i] = { ply = net.ReadEntity(), id = net.ReadString() }
-	end
-
-	-- новый раунд — чистый чат (Custom Chat); у стандартного чата очистки нет — он скрыт на время заставки
-	if GetConVarNumber("hs2_cl_chatclear") ~= 0 and CustomChat and IsValid(CustomChat.frame) and CustomChat.frame.ClearEverything then
-		CustomChat.frame:ClearEverything()
-	end
-
-	HS2_Intro = { start = CurTime(), names = names, dur = dur }
-	HS2_HUDAnimStart = CurTime() + dur
-	HS2_IntroStart(killers, dur)
-end)
-
 -- Стабильный выезд HUD при каждом старте раунда (не зависит от интро-нета)
 do
 	local lastState = GetGlobalInt("HS2_State", 0)
@@ -4695,11 +4672,7 @@ hook.Add("HUDPaint", "HS2_RoundIntro", function()
 	local t = CurTime() - HS2_Intro.start
 	local dur = HS2_Intro.dur or 4.5
 
-	if t > dur then
-		HS2_Intro = nil
-		HS2_IntroStop()
-		return
-	end
+	if t >= dur then return end
 
 	if HS2_IntroFancy(t, dur) then return end
 
@@ -4721,7 +4694,7 @@ hook.Add("HUDPaint", "HS2_RoundIntro", function()
 
 	draw.SimpleTextOutlined(HS2_T("intro_title"), HS2_UI.fontLarge, cx, cy - 60, Color(255, 255, 255, 235 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 2, Color(0, 0, 0, 255))
 	draw.SimpleTextOutlined(HS2_T("intro_killers", table.concat(HS2_Intro.names or {}, ", ")), HS2_UI.fontSmall, cx, cy - 20, Color(255, 90, 90, 235 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 2, Color(0, 0, 0, 255))
-	draw.SimpleTextOutlined(HS2_T("intro_survivors", #player.GetAll() - #(HS2_Intro.names or {})), HS2_UI.fontSmall, cx, cy + 10, Color(120, 255, 120, 220 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 2, Color(0, 0, 0, 255))
+	draw.SimpleTextOutlined(HS2_T("intro_survivors", HS2_Intro.survivors or 0), HS2_UI.fontSmall, cx, cy + 10, Color(120, 255, 120, 220 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 2, Color(0, 0, 0, 255))
 
 	surface.SetDrawColor(255, 60, 60, 180 * alpha)
 	surface.DrawRect(cx - 200, cy + 50, 400 * math.Clamp(t / dur, 0, 1), 4)

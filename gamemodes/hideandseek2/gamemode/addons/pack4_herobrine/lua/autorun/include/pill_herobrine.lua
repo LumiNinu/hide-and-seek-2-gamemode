@@ -1,5 +1,7 @@
 AddCSLuaFile()
 
+local HerobrineSetCloaked
+
 
 hook.Add("OnEntityCreated", "herobrine_redimated_pill_initialize", function(ent)
     timer.Simple(0.00, function()
@@ -1002,7 +1004,7 @@ local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff, t
     end
 end
 
-local function HerobrineSetCloaked(ply, ent, on)
+function HerobrineSetCloaked(ply, ent, on)
     if not IsValid(ent) then return end
     if on and HS2_KillerAbilityBlocked and HS2_KillerAbilityBlocked(ply) then on = false end
     ent.iscloaked = on
@@ -1019,6 +1021,7 @@ local function HerobrineSetCloaked(ply, ent, on)
         col.a = on and 0 or 255
         ent.wepmdl:SetColor(col)
     end
+    if not on then ent:StopSound("redimated/herobrine/spectural_ambiance.wav") end
     if IsValid(ply) and ent.formTable and ent.formTable.togglefly then ent.formTable.togglefly(on, ply) end
 end
 
@@ -1380,7 +1383,7 @@ pk_pills.register('rpp_herobrine', {
 
                 HerobrineSetCloaked(ply, ent, true)
                 timer.Simple(1,function()
-                    if !IsValid(ent) then return end
+                    if not IsValid(ent) or not ent:GetNWBool("HerobrineCloaked", false) then return end
 
                     ent:CallOnRemove("RemoveSound"..ent:EntIndex(), function()
                         ent:StopSound("redimated/herobrine/spectural_ambiance.wav")

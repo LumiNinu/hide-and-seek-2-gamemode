@@ -370,7 +370,7 @@ hook.Add("OnEntityCreated", "Redrawn_gentoi_noodles_pill_initialize", function(e
                                 else
                                     local cloakamt = self:GetCloakLeft()
 
-                                    if cloakmt ~= -1 and cloakamt < cloak.max then
+                                    if cloakamt ~= -1 and cloakamt < cloak.max then
                                         cloakamt = cloakamt + FrameTime() * cloak.rechargeRate
 
                                         if cloakamt > cloak.max then
@@ -693,64 +693,62 @@ hook.Add("SetupMove", "DisablePlayerMovement_gentoi_redrawn", function(ply, mv, 
 end)
 
 
-local BendyBotFinish
+local BendyBotFinish, BendyCancelExit
 if SERVER then
     AddCSLuaFile()
     util.AddNetworkString('gentoi_Redrawn_cam')
     util.AddNetworkString('redrawndomainpopup_ui')
 
 
-    util.AddNetworkString("redrawnbendy_teleport")
-
     local function BendyNativeExit(Player, vector2go2, AngleSet2)
+        local costume = HS2.GetPillEnt(Player)
+        if not IsValid(costume) then return end
+        local puppet = costume:GetPuppet()
+        if not IsValid(puppet) then return end
+        local function SameCostume()
+            return IsValid(Player) and Player:Alive() and IsValid(costume) and IsValid(puppet) and HS2.GetPillEnt(Player) == costume
+        end
 
-        pk_pills.getMappedEnt(Player):SetNWBool('EnterPortal_redrawn', false)
+        costume:SetNWBool('EnterPortal_redrawn', false)
 
-        Player.pk_pill_ent:GetPuppet():SetColor(Color(255,255,255, 255))
+        puppet:SetColor(Color(255,255,255, 255))
 
-        local dur = Player.pk_pill_ent:GetPuppet():SequenceDuration(Player.pk_pill_ent:GetPuppet():LookupSequence("inkportalexit"))
+        local dur = puppet:SequenceDuration(puppet:LookupSequence("inkportalexit"))
 
-        pk_pills.getMappedEnt(Player):SetNWInt("exitportal_redrawn", 1+CurTime())
+        costume:SetNWInt("exitportal_redrawn", 1+CurTime())
         Player:SetNWInt("DisablePlayerMovement_gentoi_redrawn_stun", dur+CurTime())
-        Player.pk_pill_ent:PillAnim('inkportalexit')
+        costume:PillAnim('inkportalexit')
 
         Player:SetAngles(AngleSet2)
         Player:SetPos(vector2go2+Vector(0,0,2))
         
-        pk_pills.getMappedEnt(Player):SetNWVector("exitportalvector_redrawn", vector2go2 )
-        pk_pills.getMappedEnt(Player):SetNWInt("move_redrawn", dur+CurTime())
-        pk_pills.getMappedEnt(Player):SetNWAngle("Angle_redrawn", AngleSet2)
-        pk_pills.getMappedEnt(Player):SetNWAngle("pill_assignedangle", AngleSet2 + Angle(0,180,0))
+        costume:SetNWVector("exitportalvector_redrawn", vector2go2 )
+        costume:SetNWInt("move_redrawn", dur+CurTime())
+        costume:SetNWAngle("Angle_redrawn", AngleSet2)
+        costume:SetNWAngle("pill_assignedangle", AngleSet2 + Angle(0,180,0))
         
-        Player.pk_pill_ent.locked = false
+        costume.locked = false
 
         Player:RemoveFlags(FL_NOTARGET)
         Player:SetMoveType(MOVETYPE_WALK)
 
         timer.Simple(0.1,function()
-        if !IsValid(pk_pills.getMappedEnt(Player)) then return end
+        if not SameCostume() then return end
             AdvancedPillSound({
                 stringe = "redrawn/bendy/Redrawn_inkportalexit.wav",
                 soundLevel = 79
-            }, pk_pills.getMappedEnt(Player))
+            }, costume)
             AdvancedPillSound({
                 stringe = "redrawn/bendy/Redrawn_idleloop.wav",
                 soundLevel = 67
-            }, pk_pills.getMappedEnt(Player))
+            }, costume)
         end)
 
     end
 
-    net.Receive("redrawnbendy_teleport", function(_, sender)
-        local Player = net.ReadEntity()
-        local vector2go2 = net.ReadVector()
-        local AngleSet2 = net.ReadAngle()
-        if Player ~= sender or not IsValid(Player) or not IsValid(Player.pk_pill_ent) then return end
-        BendyNativeExit(Player, vector2go2, AngleSet2)
-    end)
 
 
-    local function BotExitRoom(ply, q, ignore)
+    local function ExitRoom(ply, q, ignore)
         if not util.IsInWorld(q) then return false end
         local mn,mx=ply:GetHull()
         local f={ply,ply.pk_pill_ent,ply.pk_pill_ent:GetPuppet(),ignore}
@@ -760,16 +758,45 @@ if SERVER then
         local floor=util.TraceLine({start=at+Vector(0,0,12),endpos=at-Vector(0,0,36),filter=f,mask=MASK_PLAYERSOLID})
         return floor.Hit and not floor.StartSolid and floor.HitNormal.z>=0.65
     end
-    function HS2_BendyBotExitPoint(ply,portal)
-        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI or not IsValid(portal) then return end
+    local function ExitPoint(ply, portal)
+        if not IsValid(ply) or not IsValid(portal) then return end
         local ent=ply.pk_pill_ent
         if not IsValid(ent) or ent:GetPillForm()~="PIll_redrawnBendy_ah" or not table.HasValue(ent.InkTable_portal or {},portal) then return end
         local ang=portal:GetAngles()
         local q=portal:GetPos()-portal:GetForward()*8
         -- Native animation emerges away from the wall by up to 120 units.
         local exit=q-ang:Forward()*120
-        if BotExitRoom(ply,exit,portal) and BotExitRoom(ply,portal:GetPos()-portal:GetForward()*80,portal) then return q,ang,exit end
+        if ExitRoom(ply,exit,portal) and ExitRoom(ply,portal:GetPos()-portal:GetForward()*80,portal) then return q,ang,exit end
     end
+    function HS2_BendyBotExitPoint(ply, target)
+        if not IsValid(ply) or not ply:IsBot() or not ply.HS2_StandaloneAI then return end
+        return ExitPoint(ply, target)
+    end
+
+    BendyCancelExit = function(ply, pill)
+        if not IsValid(ply) or not IsValid(pill) or HS2.GetPillEnt(ply) ~= pill then return end
+        pill.HS2_TravelMenuReady = nil
+        pill:SetNWBool("EnterPortal_redrawn", false)
+        pill.locked = false
+        ply:SetNWInt("DisablePlayerMovement_gentoi_redrawn_stun", 0)
+        ply:RemoveFlags(FL_NOTARGET)
+        ply:SetMoveType(MOVETYPE_WALK)
+        local puppet = pill:GetPuppet()
+        if IsValid(puppet) then puppet:SetColor(color_white) end
+    end
+
+    HS2.NetReceive("redrawnbendy_teleport", 3, 5, function(_, ply)
+        local target = net.ReadEntity()
+        local pill = HS2.GetPillEnt(ply)
+        if HS2.GetState() ~= HS2.State.ACTIVE or not HS2_IsLivingParticipant(ply, TEAM_HS_KILLER)
+            or not IsValid(pill) or pill:GetPillForm() ~= "PIll_redrawnBendy_ah" or not pill:GetNWBool("EnterPortal_redrawn", false)
+            or not pill.HS2_TravelMenuReady or not IsValid(pill:GetPuppet()) then return end
+        local q, ang = ExitPoint(ply, target)
+        if not q then BendyCancelExit(ply, pill) return end
+        pill.HS2_TravelMenuReady = nil
+        BendyNativeExit(ply, q, ang)
+    end)
+
     BendyBotFinish=function(ply,ent)
         local portal=ent.HS2_AIBotPortal
         ent.HS2_AIBotPortal=nil
@@ -1024,10 +1051,12 @@ else
             if HS2_PillCamState.lease == lease then HS2_PillCamReleaseLater(entity) end
             if currentPanel == locustframe then currentPanel = nil end
         end
+        local opened = CurTime()
         locustframe.Think = function(panel)
             if HS2_PillCamState.lease ~= lease or not HS2_WH_RoundActive()
                 or not HS2_WH_IsRoundPlayer(player, TEAM_HS_KILLER) or player:GetNWInt("HS2_WHLife", 0) ~= life
-                or HS2.GetPillEnt(player) ~= entity or not IsValid(currentTV) then panel:Remove() end
+                or HS2.GetPillEnt(player) ~= entity or not IsValid(currentTV) or CurTime() >= opened + 15
+                or (CurTime() > opened + 0.25 and not entity:GetNWBool("EnterPortal_redrawn", false)) then panel:Remove() end
         end
 
         hook.Add('CalcView', hookID, function(ply, pos, angles, fov)
@@ -1089,9 +1118,7 @@ else
                     hook.Remove('CalcView', hookID)
                     
                     net.Start("redrawnbendy_teleport")
-                    net.WriteEntity(LocalPlayer())
-                    net.WriteVector(tv:GetPos() + tv:GetForward()*-8)
-                    net.WriteAngle(tv:GetAngles() + Angle(0,0,0))
+                    net.WriteEntity(tv)
                     net.SendToServer()
                     locustframe:Close()
 
@@ -2346,6 +2373,12 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                             end
                             ply:SetNWInt("CurrentSpectatingCamera",i)
 
+                            if not IsValid(ply) or not ply:Alive() or HS2.GetPillEnt(ply) ~= ent or not ent:GetNWBool("EnterPortal_redrawn", false) then return end
+                            local ticket = {}
+                            ent.HS2_TravelMenuReady = ticket
+                            timer.Simple(15, function()
+                                if IsValid(ent) and ent.HS2_TravelMenuReady == ticket then BendyCancelExit(ply, ent) end
+                            end)
                             net.Start("redrawndomainpopup_ui")
                             net.WriteEntity(ent)
                             net.WriteTable(ent.InkTable_portal)

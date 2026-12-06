@@ -50,10 +50,10 @@ function HS2.ResolveMusicPath(value)
 end
 
 function HS2_KillerAbilityBlocked(ply, key)
-	if key ~= nil and key == IN_ATTACK then return false end
 	if not IsValid(ply) or not ply:IsPlayer() or ply:Team() ~= TEAM_HS_KILLER then return false end
 	local now = CurTime()
 	if math.max(HS2.RoundLockUntil or 0, GetGlobalFloat("HS2_LockUntil", 0)) > now then return true end
+	if key == IN_ATTACK then return false end
 	if ply:GetNWFloat("HS2_IntroStunAbilityUntil", 0) > now then return true end
 	if ply:GetNWFloat("HS2_NGTetherAbilityUntil", 0) > now then return true end
 	if HS2_IsStunned and HS2_IsStunned(ply) then return true end
@@ -591,6 +591,7 @@ do
 		AddCSLuaFile("hs2_emote_sndlen.lua")
 		AddCSLuaFile("hs2_charmenu.lua")
 		AddCSLuaFile("hs2_intro.lua")
+		AddCSLuaFile("hs2_intro_scenes.lua")
 	AddCSLuaFile("hs2_welcome_config.lua")
 	AddCSLuaFile("hs2_welcome.lua")
 		AddCSLuaFile("hs2_abilityhud.lua")

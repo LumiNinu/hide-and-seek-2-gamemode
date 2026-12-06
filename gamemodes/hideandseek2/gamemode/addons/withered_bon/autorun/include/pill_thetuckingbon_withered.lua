@@ -1700,7 +1700,7 @@ pk_pills.register('PIll_bon_ds_withered', {
 
             local puppet = ent:GetPuppet()
 
-            if ent.storedanim then puppet:SetLayerWeight(ent.storedanim, ent.storedanimprog) end
+            if ent.storedanim then puppet:SetLayerWeight(ent.storedanim, ent.storedanimprog or 0) end
             -- HS2 r19: слой «holding» на сервере у куклы (тип anim) клиентам не передаётся — анимации не было.
             -- Отдаём клиенту флаг переноски, он сам накладывает ту же анимацию пака «holding» на руки (hs2_pillfix.lua)
             local carrying = IsValid(ent.Ragdollentity)
@@ -1826,7 +1826,7 @@ pk_pills.register('PIll_bon_ds_withered', {
                                     ragdoll:SetAngles(finalAng)
                                 end
 
-                                ent.storedanimprog = Lerp(FrameTime()*8, ent.storedanimprog, 1)
+                                ent.storedanimprog = Lerp(FrameTime()*8, ent.storedanimprog or 0, 1)
 
                                 ragdoll:SetCollisionGroup(COLLISION_GROUP_NONE)
 
@@ -1839,7 +1839,7 @@ pk_pills.register('PIll_bon_ds_withered', {
                 if IsValid(ent.Ragdollentity) or ply:GetNWBool("HS2_BonShield", false) then
                     HS2_BonStopCarry(ply, ent, true)
                 else
-                    ent.storedanimprog = Lerp(FrameTime()*8, ent.storedanimprog, 0)
+                    ent.storedanimprog = Lerp(FrameTime()*8, ent.storedanimprog or 0, 0)
                 end
             end
 
@@ -1849,28 +1849,21 @@ pk_pills.register('PIll_bon_ds_withered', {
     end,
 
     onRemove = function(ent)
-        if SERVER then
-            --print("[BON PILL DEBUG] Pill entity is being removed, cleaning up...")
-            
-            -- Remove CCTV camera
-            RemoveCCTVCamera(ent)
-            
-            -- Cleanup any jumpscares
-            for _, ply in pairs(player.GetAll()) do
-                if IsValid(ply) then
-                    -- Remove movement restrictions
-                    ply:SetNWInt("DisableMovement_jumpscare_pill_bon", 0)
-                    
-                    -- Cleanup client effects
-                    net.Start("bon_emergency_cleanup_withered")
-                    net.WriteEntity(ent:GetPuppet() or ent)
-                    net.Send(ply)
-                    
-                    --print("[BON PILL DEBUG] Cleaned up jumpscare state for " .. ply:Nick())
-                end
+        if not SERVER then return end
+        RemoveCCTVCamera(ent)
+        local owner, victim = ent:GetPillUser(), ent.jumpscare_entity
+        local recipients = {}
+        for _, ply in pairs({owner = owner, victim = victim}) do
+            if IsValid(ply) and ply:IsPlayer() then
+                ply:SetNWInt("DisableMovement_jumpscare_pill_bon_withered", 0)
+                recipients[#recipients + 1] = ply
             end
-            
-            --print("[BON PILL DEBUG] Pill cleanup completed")
+        end
+        local puppet = ent:GetPuppet()
+        if #recipients > 0 and IsValid(puppet) then
+            net.Start("bon_emergency_cleanup_withered")
+            net.WriteEntity(puppet)
+            net.Send(recipients)
         end
     end
 })
