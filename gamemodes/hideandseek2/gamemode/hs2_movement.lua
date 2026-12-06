@@ -169,6 +169,12 @@ hook.Add("SetupMove", "HS2_MoveSpeed", function(ply, mv, cmd)
 
 	if emoting then
 		if HS2_EmoteMoveBlocked and HS2_EmoteMoveBlocked(ply) then StopBlockedEmote(ply) return end
+		if HS2_IsPairEmoting and HS2_IsPairEmoting(ply)
+			and (math.abs(mv:GetForwardSpeed()) > 1 or math.abs(mv:GetSideSpeed()) > 1) then
+			EMOTE_MOVE[ply] = nil
+			StopBlockedEmote(ply)
+			return
+		end
 		mv:SetMaxClientSpeed(EMOTE_SPEED)
 		mv:SetMaxSpeed(EMOTE_SPEED)
 		EMOTE_MOVE[ply] = EmoteWish(mv)

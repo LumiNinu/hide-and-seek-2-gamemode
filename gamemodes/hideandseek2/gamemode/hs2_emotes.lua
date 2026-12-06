@@ -2,84 +2,93 @@
      Эмоции из ActMod и базы анимаций «Base Anim-AM4» — теперь встроены в режим (Pack 3).
      Старые встроенные жесты удалены из каталога. Интерфейс эмоций гейммода остаётся своим;
      колесо ActMod в режим не интегрируется. Оставлен лишь функционал анимаций (последовательности
-     amod_fortnite_* из Base Anim-AM4). Анимации загружаются из встроенных аддонов pack3_actmod_*,
-     клиентам не нужно ничего качать из Workshop.
+     amod_fortnite_* из Base Anim-AM4). Ресурсы анимаций относятся к Pack 3 content.
      Поля: am4 = эмоция из AM4, seq = имя анимации, dur = длина цикла (сек), loop = повторять до отмены/лимита,
      loopStart = секунда начала повтора (по умолчанию 0), loopEnd = конец повтора (по умолчанию конец seq).
      snd0 = музыка-вступление, snd = музыка (повторяется вместе с анимацией).
-     WASD не отменяет эмоцию: можно идти, продолжая анимацию. Прыжок, приседание, урон и конец раунда
-     по-прежнему завершают её. Лимит — hs2_emote_max_time.
+     WASD отменяет парные эмоции. Одиночные можно проигрывать на ходу.
      Покупка — O-меню → «Эмоции», до 8 штук в колесе. В раунде эмоции доступны живым игрокам вне формы пилла;
      сервер проверяет ограничения и запрещает эмоции в погоне.
      r19: звук был, а анимации нет. Причина: последовательности amod_* появляются у модели игрока только если
      у клиента подменён m_anm.mdl (база AM4 смонтирована ДО загрузки моделей). Если база не подключена у клиента
      (или смонтирована позже) — LookupSequence = -1, и CalcMainActivity молча ничего не делал. Теперь клиент
-     сам проигрывает эмоцию на скрытом «аниматоре» (models/player/ani_am4/add_fortnite/anim_m|f_04|05.mdl —
+     сам проигрывает эмоцию на скрытом «аниматоре» (models/player/ani_am4/add_fortnite/anim_m|f_01–05.mdl —
      там эти анимации лежат напрямую) и рисует поверх него копию модели игрока через bonemerge.
      Модели-аниматоры и музыка входят в Pack 3 content и раздаются загрузчиком режима. ]]
 
 HS2_EMOTE_SLOTS = 8
+local PAIR_RANGE, PAIR_HEIGHT = 108, 24
 
 -- id -> имя (ru/en), жест ACT или поза seq, цена по умолчанию (цены меняются в P-меню)
 HS2_EMOTES = {
-	{ am4 = true, id = "hello", ru = "Привет, друг", en = "Hello Friend", es = "Hola amigo", seq = "amod_fortnite_happywave", dur = 3.0, price = 350, snd = "actmod/i_act/am4/fortnite/emote_happywave_l.mp3" },
-	{ am4 = true, id = "bowdeep", ru = "Глубокий поклон", en = "Standing Bow", es = "Reverencia", seq = "amod_fortnite_ebony", dur = 4.0, price = 350, snd = "actmod/i_act/am4/fortnite/emot_ebony_start.mp3" },
-	{ am4 = true, id = "regal", ru = "Королевский взмах", en = "Regal Wave", es = "Saludo real", seq = "amod_fortnite_regalwave", dur = 6.33, price = 638, snd = "actmod/i_act/am4/fortnite/emote_regalwave.mp3" },
-	{ am4 = true, id = "clues", ru = "Ищу улики", en = "Search for Clues", es = "Buscar pistas", seq = "amod_fortnite_baskisle", dur = 8.67, price = 733, loop = true, loopCycle = 0.115384615384615, loopRepeatTime = 7.7, snd0 = "actmod/i_act/am4/fortnite/emote_baskisle_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_baskisle_2.mp3" , actSoundFirst = 16.36667, actSoundRepeat = 15.40, actSoundStartDelay = 0.015, actSoundExtraDelay = 0.96667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "statue", ru = "Статуя", en = "Statuesque", es = "Estatua", seq = "amod_fortnite_statuepose", dur = 10.0, price = 829, loop = true, loopCycle = 0.206666666666666, loopRepeatTime = 7.93333, snd0 = "actmod/i_act/am4/fortnite/emote_statuepose_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_statuepose_2.mp3" , actSoundFirst = 39.05, actSoundRepeat = 37.05, actSoundStartDelay = 0.001, actSoundExtraDelay = 2, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "takel", ru = "Забирай L", en = "Take the L", es = "Toma la L", seq = "amod_fortnite_danceloser", dur = 0.8, price = 829, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_takethel01.mp3" , actSoundFirst = 12.625, actSoundRepeat = 12.625, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "dab", ru = "Бесконечный дэб", en = "Infinite Dab", es = "Dab infinito", seq = "amod_fortnite_infinidab", dur = 1.83, price = 829, loop = true, loopCycle = 0.418181818181818, loopRepeatTime = 1.06667, snd0 = "actmod/i_act/am4/fortnite/emote_infinidab_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_infinidab_2.mp3" , actSoundFirst = 16.22667, actSoundRepeat = 15.46, actSoundStartDelay = 0.3, actSoundExtraDelay = 0.76667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "liar", ru = "Лжец", en = "Liar", es = "Mentiroso", seq = "amod_fortnite_flamingpants", dur = 9.47, price = 925, loop = true, loopCycle = 0.112676056338028, loopRepeatTime = 8.4, snd0 = "actmod/i_act/am4/fortnite/emote_flamingpants_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_flamingpants_2.mp3" , actSoundFirst = 34.66667, actSoundRepeat = 33.6, actSoundStartDelay = 0.05, actSoundExtraDelay = 1.06667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "sorry", ru = "Прости, я соврал", en = "I Lied, I'm Sorry", es = "Mentí, lo siento", seq = "amod_fortnite_walkupapology", dur = 8.2, price = 925, loop = true, loopCycle = 0.085365853658536, loopRepeatTime = 7.5, snd0 = "actmod/i_act/am4/fortnite/emote_walkupapology_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_walkupapology_2.mp3" , actSoundFirst = 30.7, actSoundRepeat = 30, actSoundStartDelay = 0.15, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "violin", ru = "Скрипочка", en = "Tiniest Violin", es = "Violín diminuto", seq = "amod_fortnite_tinytremors", dur = 13.37, price = 925, loop = true, loopCycle = 0.13715710723192, loopRepeatTime = 11.53333, snd0 = "actmod/i_act/am4/fortnite/emote_tinytremor_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_tinytremor_2.mp3" , actSoundFirst = 24.90, actSoundRepeat = 23.27, actSoundStartDelay = 0, actSoundExtraDelay = 1.63, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "look", ru = "Тот самый взгляд", en = "The Look", es = "La mirada", seq = "amod_fortnite_textile", dur = 8.0, price = 925, loop = true, snd = "actmod/i_act/am4/fortnite/emote_textile.mp3" , actSoundFirst = 24, actSoundRepeat = 24, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "sneeze", ru = "Не чихай", en = "Smeeze", es = "No estornudes", seq = "amod_fortnite_dontsneeze", dur = 6.87, price = 1021, loop = true, loopCycle = 0.3398058252427184, loopRepeatTime = 4.53333, snd0 = "actmod/i_act/am4/fortnite/emote_dontsneeze_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_dontsneeze_2.mp3" , actSoundFirst = 11.28999, actSoundRepeat = 9.06666, actSoundStartDelay = 0, actSoundExtraDelay = 2.22333, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "paws", ru = "Лапки", en = "Paws & Claws", es = "Garras", seq = "amod_fortnite_paws", dur = 4.43, price = 1021, loop = true, snd = "actmod/i_act/am4/fortnite/emote_paws.mp3" , actSoundFirst = 60.5, actSoundRepeat = 60.5, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "crab", ru = "Краб", en = "Crabby", es = "Cangrejo", seq = "amod_fortnite_crabdance", dur = 7.6, price = 1021, loop = true, snd = "actmod/i_act/am4/fortnite/emote_crabdance_01.mp3" , actSoundFirst = 30.4, actSoundRepeat = 30.4, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "rawr", ru = "Р-р-р!", en = "Rawr", es = "¡Rawr!", seq = "amod_fortnite_trex", dur = 12.73, price = 1200, loop = true, snd = "actmod/i_act/am4/fortnite/emote_dino_complete.mp3" },
-	{ am4 = true, id = "roar", ru = "Рык", en = "Roar", es = "Rugido", seq = "amod_fortnite_fatcats", dur = 11.33, price = 1500, loop = true, loopCycle = 0.0617647058823529, loopRepeatTime = 10.63333, snd0 = "actmod/i_act/am4/fortnite/emote_fatcats_1.ogg", snd = "actmod/i_act/am4/fortnite/emote_fatcats_2.ogg" , actSoundFirst = 21.96666, actSoundRepeat = 21.26666, actSoundStartDelay = 0.06, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "reanimated", ru = "Восставший", en = "Reanimated", es = "Reanimado", seq = "amod_fortnite_technozombie", dur = 4.8, price = 1700, loop = true, snd = "actmod/i_act/am4/fortnite/emote_tzfounders_01.mp3" , actSoundFirst = 9.6, actSoundRepeat = 9.6, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "skeleton", ru = "Скелет-фанк", en = "Fright Funk", es = "Funk espectral", seq = "amod_fortnite_skeletondance", dur = 7.97, price = 1800, loop = true, loopCycle = 0.0627615062761506, loopRepeatTime = 7.46667, snd0 = "actmod/i_act/am4/fortnite/emote_skeleton_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_skeleton_2.mp3" , actSoundFirst = 30.36667, actSoundRepeat = 29.86667, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.5, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "wednesday", ru = "Танец Уэнсдей", en = "Wednesday's Dance", es = "Baile de Wednesday", seq = "amod_fortnite_polkaskate", dur = 7.4, price = 1900, loop = true, loopCycle = 0.090090090090090, loopRepeatTime = 6.73333, snd0 = "actmod/i_act/am4/fortnite/emote_polkaskate_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_polkaskate_2.mp3" , actSoundFirst = 20.86669, actSoundRepeat = 20.19999, actSoundStartDelay = 0.31, actSoundExtraDelay = 0.66667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "nocure", ru = "Нет лекарства", en = "No Cure", es = "Sin cura", seq = "amod_fortnite_medicinal", dur = 8.67, price = 1600, loop = true, loopCycle = 0.0498084291187739, loopRepeatTime = 8.26667, snd0 = "actmod/i_act/am4/fortnite/emote_medicinal_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_medicinal_2.mp3" , actSoundFirst = 8.7, actSoundRepeat = 8.19, actSoundStartDelay = 0.05, actSoundExtraDelay = 0.43333, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "mask", ru = "Маска прочь", en = "Mask Off", es = "Fuera máscara", seq = "amod_fortnite_reveal", dur = 13.57, price = 2200, loop = true, loopCycle = 0.0565110565110565, loopRepeatTime = 12.8, snd0 = "actmod/i_act/am4/fortnite/emote_reveal_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_reveal_2.mp3" , actSoundFirst = 7.1, actSoundRepeat = 6.4, actSoundStartDelay = 0, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "overdrive", ru = "Перегрузка", en = "Overdrive", es = "Sobrecarga", seq = "amod_fortnite_coolrobot", dur = 15.0, price = 2500, loop = true, loopRepeatTime = 15, snd = "actmod/i_act/am4/fortnite/emote_coolrobot01.mp3" , actSoundFirst = 60, actSoundRepeat = 60, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "slide", ru = "Плавный скольз", en = "Smooth Slide", es = "Deslizamiento", seq = "amod_fortnite_stumble", dur = 5.43, price = 1212, loop = true, loopRepeatTime = 5.43333, snd = "actmod/i_act/am4/fortnite/emote_stumble01.ogg" , actSoundFirst = 10.86666, actSoundRepeat = 10.86666, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "potato", ru = "Пюрешка", en = "Mashed Potato", es = "Puré de papa", seq = "amod_fortnite_mashedpotato", dur = 7.5, price = 1212, loop = true, snd = "actmod/i_act/am4/fortnite/mashed_potato.mp3" , actSoundFirst = 60, actSoundRepeat = 60, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "hype", ru = "Хайп", en = "Hype", es = "Hype", seq = "amod_fortnite_shoot", dur = 3.53, price = 1117, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_shoot_v7.mp3" , actSoundFirst = 13.43, actSoundRepeat = 13.43, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "oldschool", ru = "Олдскул", en = "Old School", es = "Old school", seq = "amod_fortnite_ogrunningman", dur = 3.87, price = 1117, loop = true, snd = "actmod/i_act/am4/fortnite/emote_ogrunningman_01.mp3" , actSoundFirst = 31.19, actSoundRepeat = 31.19, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "swing", ru = "Электросвинг", en = "Electro Swing", es = "Electro swing", seq = "amod_fortnite_electroswing", dur = 8.0, price = 1308, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_electroswing.mp3" , actSoundFirst = 16, actSoundRepeat = 16, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "macarena", ru = "Макарена", en = "The Macarena", es = "La Macarena", seq = "amod_fortnite_macaroons", dur = 9.3, price = 1500, loop = true, snd = "actmod/i_act/am4/fortnite/emote_macaroon.mp3" , actSoundFirst = 18.6, actSoundRepeat = 18.6, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "artgiant", ru = "Тузи Слайд", en = "Toosie Slide", es = "Toosie Slide", seq = "amod_fortnite_artgiant", dur = 8.0, price = 1500, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Art_Giant01.mp3" , actSoundFirst = 35.2, actSoundRepeat = 35.2, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "coronation", ru = "Фейерверк", en = "Firework", es = "Fuegos artificiales", seq = "amod_fortnite_coronation", dur = 8.0, price = 1800, loop = true, loopCycle = 0.114503816793893, loopRepeatTime = 7.73333, snd0 = "actmod/i_act/am4/fortnite/Emote_Coronation_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Coronation_2.mp3" , actSoundFirst = 16.45, actSoundRepeat = 15.45, actSoundStartDelay = 0.02, actSoundExtraDelay = 1.0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "gracious", ru = "Хамбл", en = "Humble", es = "Humilde", seq = "amod_fortnite_gracious", dur = 8.0, price = 1600, loop = true, loopCycle = 0.067961165048543, loopRepeatTime = 6.4, snd0 = "actmod/i_act/am4/fortnite/Emote_Gracious_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Gracious_2.mp3" , actSoundFirst = 13.26667, actSoundRepeat = 12.8, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.46667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "deflated", ru = "Накачай джем", en = "Pump Up the Jam", es = "Pump Up the Jam", seq = "amod_fortnite_deflated", dur = 8.0, price = 1400, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Deflated_01.mp3" , actSoundFirst = 15.26667, actSoundRepeat = 15.26667, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "lowrider", ru = "Лоурайдер", en = "Lowrider", es = "Lowrider", seq = "amod_fortnite_lowrider", dur = 8.0, price = 1300, loop = true, loopCycle = 0.0617283950617284, loopRepeatTime = 10.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_LowRider_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_LowRider_2.mp3" , actSoundFirst = 20.93333, actSoundRepeat = 20.26666, actSoundStartDelay = 0, actSoundExtraDelay = 0.66667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "bygone", ru = "Возьми меня", en = "Take On Me", es = "Tómame", seq = "amod_fortnite_bygone", dur = 8.0, price = 1200, loop = true, loopCycle = 0.044692737430167, loopRepeatTime = 11.4, snd0 = "actmod/i_act/am4/fortnite/Emote_Bygone_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Bygone_2.mp3" , actSoundFirst = 11.93333, actSoundRepeat = 11.4, actSoundStartDelay = 0, actSoundExtraDelay = 0.53333, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "telenovela", ru = "Хавана", en = "Havana", es = "La Habana", seq = "amod_fortnite_telenovela", dur = 8.0, price = 1100, loop = true, loopCycle = 0.06164383561643, loopRepeatTime = 9.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_Telenovela_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Telenovela_2.mp3" , actSoundFirst = 19.26, actSoundRepeat = 18.66, actSoundStartDelay = 0, actSoundExtraDelay = 0.6, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "hello", ru = "Привет, друг!", en = "Hello Friend", es = "Hola, colega", pt = "Olá, Amigo", seq = "amod_fortnite_happywave", dur = 3.0, price = 350, snd = "actmod/i_act/am4/fortnite/emote_happywave_l.mp3" },
+	{ am4 = true, id = "bowdeep", ru = "Низкий поклон", en = "Standing Bow", es = "Reverencia respetuosa", pt = "Saudação de Pé", seq = "amod_fortnite_ebony", dur = 4.0, price = 350, snd = "actmod/i_act/am4/fortnite/emot_ebony_start.mp3" },
+	{ am4 = true, id = "regal", ru = "Королевское приветствие", en = "Regal Wave", es = "Saludo real", pt = "Aceno Royale", seq = "amod_fortnite_regalwave", dur = 6.33, price = 638, snd = "actmod/i_act/am4/fortnite/emote_regalwave.mp3" },
+	{ am4 = true, id = "clues", ru = "Поиск улик", en = "Search for Clues", es = "Busca pistas", pt = "Procurar Pistas", seq = "amod_fortnite_baskisle", dur = 8.67, price = 733, loop = true, loopCycle = 0.115384615384615, loopRepeatTime = 7.7, snd0 = "actmod/i_act/am4/fortnite/emote_baskisle_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_baskisle_2.mp3" , actSoundFirst = 16.36667, actSoundRepeat = 15.40, actSoundStartDelay = 0.015, actSoundExtraDelay = 0.96667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "statue", ru = "Статуя", en = "Statuesque", es = "Escultural", pt = "Estátua!", seq = "amod_fortnite_statuepose", dur = 10.0, price = 829, loop = true, loopCycle = 0.206666666666666, loopRepeatTime = 7.93333, snd0 = "actmod/i_act/am4/fortnite/emote_statuepose_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_statuepose_2.mp3" , actSoundFirst = 39.05, actSoundRepeat = 37.05, actSoundStartDelay = 0.001, actSoundExtraDelay = 2, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "takel", ru = "Признание поражения", en = "Take The L", es = "Acepta la derrota", pt = "Aceite a Derrota", seq = "amod_fortnite_danceloser", dur = 0.8, price = 829, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_takethel01.mp3" , actSoundFirst = 12.625, actSoundRepeat = 12.625, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "dab", ru = "Бесконечный дэб", en = "Infinite Dab", es = "Dab infinito", pt = "Dab Infinito", seq = "amod_fortnite_infinidab", dur = 1.83, price = 829, loop = true, loopCycle = 0.418181818181818, loopRepeatTime = 1.06667, snd0 = "actmod/i_act/am4/fortnite/emote_infinidab_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_infinidab_2.mp3" , actSoundFirst = 16.22667, actSoundRepeat = 15.46, actSoundStartDelay = 0.3, actSoundExtraDelay = 0.76667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "liar", ru = "Liar", en = "Liar", es = "Liar", pt = "Mentiroso", seq = "amod_fortnite_flamingpants", dur = 9.47, price = 925, loop = true, loopCycle = 0.112676056338028, loopRepeatTime = 8.4, snd0 = "actmod/i_act/am4/fortnite/emote_flamingpants_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_flamingpants_2.mp3" , actSoundFirst = 34.66667, actSoundRepeat = 33.6, actSoundStartDelay = 0.05, actSoundExtraDelay = 1.06667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "sorry", ru = "I Lied, I'm Sorry", en = "I Lied, I'm Sorry", es = "I Lied, I'm Sorry", pt = "I Lied, I'm Sorry", seq = "amod_fortnite_walkupapology", dur = 8.2, price = 925, loop = true, loopCycle = 0.085365853658536, loopRepeatTime = 7.5, snd0 = "actmod/i_act/am4/fortnite/emote_walkupapology_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_walkupapology_2.mp3" , actSoundFirst = 30.7, actSoundRepeat = 30, actSoundStartDelay = 0.15, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "violin", ru = "Скрипка", en = "Tiniest Violin", es = "El violín más pequeño del mundo", pt = "Chola Mais", seq = "amod_fortnite_tinytremors", dur = 13.37, price = 925, loop = true, loopCycle = 0.13715710723192, loopRepeatTime = 11.53333, snd0 = "actmod/i_act/am4/fortnite/emote_tinytremor_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_tinytremor_2.mp3" , actSoundFirst = 24.90, actSoundRepeat = 23.27, actSoundStartDelay = 0, actSoundExtraDelay = 1.63, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "look", ru = "Стильные движения", en = "The Look", es = "Estilazo", pt = "No Balanço", seq = "amod_fortnite_textile", dur = 8.0, price = 925, loop = true, snd = "actmod/i_act/am4/fortnite/emote_textile.mp3" , actSoundFirst = 24, actSoundRepeat = 24, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "sneeze", ru = "Smeeze", en = "Smeeze", es = "Smeeze", pt = "Ritmo do Ombrinho", seq = "amod_fortnite_dontsneeze", dur = 6.87, price = 1021, loop = true, loopCycle = 0.3398058252427184, loopRepeatTime = 4.53333, snd0 = "actmod/i_act/am4/fortnite/emote_dontsneeze_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_dontsneeze_2.mp3" , actSoundFirst = 11.28999, actSoundRepeat = 9.06666, actSoundStartDelay = 0, actSoundExtraDelay = 2.22333, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "paws", ru = "Цап-царап", en = "Paws & Claws", es = "Patas y garras", pt = "Patas e Garras", seq = "amod_fortnite_paws", dur = 4.43, price = 1021, loop = true, snd = "actmod/i_act/am4/fortnite/emote_paws.mp3" , actSoundFirst = 60.5, actSoundRepeat = 60.5, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "crab", ru = "Танец краба", en = "Crabby", es = "Cangrejo", pt = "Caranguejito", seq = "amod_fortnite_crabdance", dur = 7.6, price = 1021, loop = true, snd = "actmod/i_act/am4/fortnite/emote_crabdance_01.mp3" , actSoundFirst = 30.4, actSoundRepeat = 30.4, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "rawr", ru = "Ар-р-р!", en = "Rawr", es = "Rawr", pt = "Grr", seq = "amod_fortnite_trex", dur = 12.73, price = 1200, loop = true, snd = "actmod/i_act/am4/fortnite/emote_dino_complete.mp3" },
+	{ am4 = true, id = "roar", ru = "Roar", en = "Roar", es = "Roar", pt = "Rugido", seq = "amod_fortnite_fatcats", dur = 11.33, price = 1500, loop = true, loopCycle = 0.0617647058823529, loopRepeatTime = 10.63333, snd0 = "actmod/i_act/am4/fortnite/emote_fatcats_1.ogg", snd = "actmod/i_act/am4/fortnite/emote_fatcats_2.ogg" , actSoundFirst = 21.96666, actSoundRepeat = 21.26666, actSoundStartDelay = 0.06, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "reanimated", ru = "Некротанец", en = "Reanimated", es = "Reanimado", pt = "Reanimado", seq = "amod_fortnite_technozombie", dur = 4.8, price = 1700, loop = true, snd = "actmod/i_act/am4/fortnite/emote_tzfounders_01.mp3" , actSoundFirst = 9.6, actSoundRepeat = 9.6, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "skeleton", ru = "Весёлый скелет", en = "Fright Funk", es = "Tembleque terrorífico", pt = "Balançando o Esqueleto", seq = "amod_fortnite_skeletondance", dur = 7.97, price = 1800, loop = true, loopCycle = 0.0627615062761506, loopRepeatTime = 7.46667, snd0 = "actmod/i_act/am4/fortnite/emote_skeleton_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_skeleton_2.mp3" , actSoundFirst = 30.36667, actSoundRepeat = 29.86667, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.5, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "wednesday", ru = "Танец Уэнздей", en = "Wednesday's Dance", es = "Baile de Miércoles", pt = "Dança da Wandinha", seq = "amod_fortnite_polkaskate", dur = 7.4, price = 1900, loop = true, loopCycle = 0.090090090090090, loopRepeatTime = 6.73333, snd0 = "actmod/i_act/am4/fortnite/emote_polkaskate_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_polkaskate_2.mp3" , actSoundFirst = 20.86669, actSoundRepeat = 20.19999, actSoundStartDelay = 0.31, actSoundExtraDelay = 0.66667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "nocure", ru = "No Cure", en = "No Cure", es = "No hay cura", pt = "Sem Cura", seq = "amod_fortnite_medicinal", dur = 8.67, price = 1600, loop = true, loopCycle = 0.0498084291187739, loopRepeatTime = 8.26667, snd0 = "actmod/i_act/am4/fortnite/emote_medicinal_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_medicinal_2.mp3" , actSoundFirst = 8.7, actSoundRepeat = 8.19, actSoundStartDelay = 0.05, actSoundExtraDelay = 0.43333, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "mask", ru = "Снимаем маски", en = "Mask Off", es = "Mask Off", pt = "Sem Máscara", seq = "amod_fortnite_reveal", dur = 13.57, price = 2200, loop = true, loopCycle = 0.0565110565110565, loopRepeatTime = 12.8, snd0 = "actmod/i_act/am4/fortnite/emote_reveal_1.mp3", snd = "actmod/i_act/am4/fortnite/emote_reveal_2.mp3" , actSoundFirst = 7.1, actSoundRepeat = 6.4, actSoundStartDelay = 0, actSoundExtraDelay = 0.7, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "overdrive", ru = "Перезагрузка", en = "Overdrive", es = "Sobrecarga", pt = "Sobrecarregado", seq = "amod_fortnite_coolrobot", dur = 15.0, price = 2500, loop = true, loopRepeatTime = 15, snd = "actmod/i_act/am4/fortnite/emote_coolrobot01.mp3" , actSoundFirst = 60, actSoundRepeat = 60, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "slide", ru = "Само изящество", en = "Smooth Slide", es = "Deslizamiento delicado", pt = "Gingado Suave", seq = "amod_fortnite_stumble", dur = 5.43, price = 1212, loop = true, loopRepeatTime = 5.43333, snd = "actmod/i_act/am4/fortnite/emote_stumble01.ogg" , actSoundFirst = 10.86666, actSoundRepeat = 10.86666, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "potato", ru = "Mashed Potato", en = "Mashed Potato", es = "Puré de patata", pt = "Direto dos Anos 60", seq = "amod_fortnite_mashedpotato", dur = 7.5, price = 1212, loop = true, snd = "actmod/i_act/am4/fortnite/mashed_potato.mp3" , actSoundFirst = 60, actSoundRepeat = 60, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "hype", ru = "Хайп", en = "Hype", es = "Subidón", pt = "Hip-hop", seq = "amod_fortnite_shoot", dur = 3.53, price = 1117, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_shoot_v7.mp3" , actSoundFirst = 13.43, actSoundRepeat = 13.43, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "oldschool", ru = "Классика", en = "Old School", es = "Vieja escuela", pt = "Velha Guarda", seq = "amod_fortnite_ogrunningman", dur = 3.87, price = 1117, loop = true, snd = "actmod/i_act/am4/fortnite/emote_ogrunningman_01.mp3" , actSoundFirst = 31.19, actSoundRepeat = 31.19, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "swing", ru = "Электро-свинг", en = "Electro Swing", es = "Electro swing", pt = "Gingado Eletrizante", seq = "amod_fortnite_electroswing", dur = 8.0, price = 1308, loop = true, snd = "actmod/i_act/am4/fortnite/emotes_electroswing.mp3" , actSoundFirst = 16, actSoundRepeat = 16, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "macarena", ru = "Макарена", en = "The Macarena", es = "La Macarena", pt = "Macarena", seq = "amod_fortnite_macaroons", dur = 9.3, price = 1500, loop = true, snd = "actmod/i_act/am4/fortnite/emote_macaroon.mp3" , actSoundFirst = 18.6, actSoundRepeat = 18.6, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "artgiant", ru = "Toosie Slide", en = "Toosie Slide", es = "Toosie Slide", pt = "Toosie Slide", seq = "amod_fortnite_artgiant", dur = 8.0, price = 1500, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Art_Giant01.mp3" , actSoundFirst = 35.2, actSoundRepeat = 35.2, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "coronation", ru = "Firework", en = "Firework", es = "Firework", pt = "Fogos de Artifício", seq = "amod_fortnite_coronation", dur = 8.0, price = 1800, loop = true, loopCycle = 0.114503816793893, loopRepeatTime = 7.73333, snd0 = "actmod/i_act/am4/fortnite/Emote_Coronation_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Coronation_2.mp3" , actSoundFirst = 16.45, actSoundRepeat = 15.45, actSoundStartDelay = 0.02, actSoundExtraDelay = 1.0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "gracious", ru = "Humble", en = "HUMBLE", es = "Humble", pt = "Humildade", seq = "amod_fortnite_gracious", dur = 8.0, price = 1600, loop = true, loopCycle = 0.067961165048543, loopRepeatTime = 6.4, snd0 = "actmod/i_act/am4/fortnite/Emote_Gracious_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Gracious_2.mp3" , actSoundFirst = 13.26667, actSoundRepeat = 12.8, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.46667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "deflated", ru = "Pump up the Jam", en = "Pump up the Jam", es = "Pump up the Jam", pt = "Eletrohit", seq = "amod_fortnite_deflated", dur = 8.0, price = 1400, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Deflated_01.mp3" , actSoundFirst = 15.26667, actSoundRepeat = 15.26667, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "lowrider", ru = "Гангста-стиль", en = "Nuthin But A G Thang", es = "Nuthin' But A \"G\" Thang", pt = "Nuthin' But A \"G\" Thang", seq = "amod_fortnite_lowrider", dur = 8.0, price = 1300, loop = true, loopCycle = 0.0617283950617284, loopRepeatTime = 10.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_LowRider_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_LowRider_2.mp3" , actSoundFirst = 20.93333, actSoundRepeat = 20.26666, actSoundStartDelay = 0, actSoundExtraDelay = 0.66667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "bygone", ru = "Take On Me", en = "Take On Me", es = "Take On Me", pt = "Take On Me", seq = "amod_fortnite_bygone", dur = 8.0, price = 1200, loop = true, loopCycle = 0.044692737430167, loopRepeatTime = 11.4, snd0 = "actmod/i_act/am4/fortnite/Emote_Bygone_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Bygone_2.mp3" , actSoundFirst = 11.93333, actSoundRepeat = 11.4, actSoundStartDelay = 0, actSoundExtraDelay = 0.53333, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "telenovela", ru = "Havana", en = "Havana", es = "Havana", pt = "Havana", seq = "amod_fortnite_telenovela", dur = 8.0, price = 1100, loop = true, loopCycle = 0.06164383561643, loopRepeatTime = 9.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_Telenovela_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Telenovela_2.mp3" , actSoundFirst = 19.26, actSoundRepeat = 18.66, actSoundStartDelay = 0, actSoundExtraDelay = 0.6, actSoundRepeatDelay = 0 },
 	{ am4 = true, id = "funktime", ru = "Фанк-тайм", en = "Funky Time", es = "Hora funky", seq = "amod_fortnite_funktime", dur = 8.0, price = 900, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Funktime01.mp3" },
-	{ am4 = true, id = "dancediscot3", ru = "Диско-лихорадка", en = "Disco Fever", es = "Fiebre disco", seq = "amod_fortnite_dancediscot3", dur = 8.0, price = 850, loop = true, loopCycle = 0.02230483271375, loopRepeatTime = 8.76667, snd = "actmod/i_act/am4/fortnite/Emote_Disco.mp3" , actSoundFirst = 8.54, actSoundRepeat = 8.54, actSoundStartDelay = 0.4, actSoundExtraDelay = 0, actSoundRepeatDelay = 0.4 },
+	{ am4 = true, id = "dancediscot3", ru = "Дискомания", en = "Disco Fever", es = "Fiebre de disco", pt = "Embalos da Discoteca", seq = "amod_fortnite_dancediscot3", dur = 8.0, price = 850, loop = true, loopCycle = 0.02230483271375, loopRepeatTime = 8.76667, snd = "actmod/i_act/am4/fortnite/Emote_Disco.mp3" , actSoundFirst = 8.54, actSoundRepeat = 8.54, actSoundStartDelay = 0.4, actSoundExtraDelay = 0, actSoundRepeatDelay = 0.4 },
 	{ am4 = true, id = "dancepump", ru = "Памп-данс", en = "Pump Dance", es = "Pump Dance", seq = "amod_fortnite_dancepump", dur = 8.0, price = 800, loop = true, loopFirstTime = 3.3583325, snd = "actmod/i_act/am4/fortnite/Emotes_PumpDance.mp3" , actSoundFirst = 13.66333, actSoundRepeat = 13.43333, actSoundStartDelay = 0.23, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "teenspirit", ru = "Британский драйв", en = "British Drive", es = "Ímpetu británico", seq = "amod_fortnite_teenspirit", dur = 8.0, price = 550, loop = true, loopCycle = 0.059322033898305, loopRepeatTime = 7.4, snd0 = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_2.mp3" , actSoundFirst = 18.87667, actSoundRepeat = 18.41, actSoundStartDelay = 0.03, actSoundExtraDelay = 0.46667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "salute", ru = "Честь", en = "Salute", es = "Saludo", seq = "amod_fortnite_salute", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/emote_salute_01.mp3" },
-	{ am4 = true, id = "happyskipping", ru = "Прыжок радости", en = "Happy Skipping", es = "Saltos de alegría", seq = "amod_fortnite_happyskipping", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_HappySkipping01.mp3" , actSoundFirst = 19.724, actSoundRepeat = 19.724, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "caffeine", ru = "Кофеиновый заряд", en = "Caffeine Rush", es = "Subida de cafeína", seq = "amod_fortnite_caffeine", dur = 8.0, price = 500, loop = true, loopCycle = 0.061224489795918, loopRepeatTime = 9.2, snd0 = "actmod/i_act/am4/fortnite/Emote_Caffeine_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Caffeine_2.mp3" , actSoundFirst = 18.97, actSoundRepeat = 18.40, actSoundStartDelay = 0, actSoundExtraDelay = 0.57, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "highlife", ru = "Высокая жизнь", en = "High Life", es = "Vida alta", seq = "amod_fortnite_highlife", dur = 8.0, price = 1300, loop = true, loopCycle = 0.11063829787234, loopRepeatTime = 6.96667, snd0 = "actmod/i_act/am4/fortnite/Emote_HighLife_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_HighLife_2.mp3" , actSoundFirst = 28.73335, actSoundRepeat = 27.86668, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.86667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "lottalove", ru = "Много любви", en = "Lots of Love", es = "Mucho amor", seq = "amod_fortnite_lottalove", dur = 8.0, price = 1000, loop = true, loopCycle = 0.0342052313883, loopRepeatTime = 16, snd0 = "actmod/i_act/am4/fortnite/Emote_LottaLove_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_LottaLove_2.mp3" , actSoundFirst = 32.56667, actSoundRepeat = 32, actSoundStartDelay = 0.1, actSoundExtraDelay = 0.56667, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "outburst", ru = "Лоу-фай хедбэнг", en = "Lo-fi Headbang", es = "Headbang lo-fi", seq = "amod_fortnite_outburst", dur = 8.0, price = 700, loop = true, loopCycle = 0.24596774578094, loopRepeatTime = 6.23333, snd0 = "actmod/i_act/am4/fortnite/Emote_Outburst_Music_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Outburst_Music_2.mp3" , actSoundFirst = 8.26666, actSoundRepeat = 6.23333, actSoundStartDelay = 0, actSoundExtraDelay = 2.03333, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "jaywalk", ru = "Джайвоук", en = "Jaywalk", es = "Jaywalk", seq = "amod_fortnite_jaywalk", dur = 8.0, price = 600, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Jaywalking_01.mp3" , actSoundFirst = 42.66, actSoundRepeat = 42.66, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "pompous", ru = "Важный шаг", en = "Swagger Strut", es = "Paso altivo", seq = "amod_fortnite_pompous", dur = 8.0, price = 600, loop = true, loopCycle = 0.428571428571428, loopRepeatTime = 0.8, snd = "actmod/i_act/am4/fortnite/Emote_Pompous_01.mp3" , actSoundFirst = 17.67, actSoundRepeat = 17.07, actSoundStartDelay = 0.6, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "lineage", ru = "Танцор", en = "Dancer", es = "Bailarín", seq = "amod_fortnite_lineage", dur = 8.0, price = 800, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Lineage.mp3" },
-	{ am4 = true, id = "tangle", ru = "Танец клавиш", en = "Dreamy Keys", es = "Teclas de ensueño", seq = "amod_fortnite_tangle", dur = 8.3, price = 1400, loop = true, loopCycle = 0.08602150529623, loopRepeatTime = 8.3, snd0 = "actmod/i_act/am4/fortnite/Emote_Tangle_Music_Intro.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Tangle_Music_Loop.mp3" , actSoundFirst = 34, actSoundRepeat = 33.2, actSoundStartDelay = 0.03, actSoundExtraDelay = 0.8, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "asteroid", ru = "Глубокий космос", en = "Deep Explorer", es = "Explorador espacial", seq = "amod_fortnite_asteroid", dur = 12.8, price = 1600, loop = true, loopCycle = 0.03274559, loopRepeatTime = 12.8, snd0 = "actmod/i_act/am4/fortnite/Emote_Asteroid_I.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Asteroid_L.mp3" , actSoundFirst = 13.23333, actSoundRepeat = 12.8, actSoundStartDelay = 0.05, actSoundExtraDelay = 0.45, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "highfive", ru = "Пять!", en = "High Five", es = "¡Choca esos cinco!", seq = "amod_fortnite_hi_five_1", dur = 2.0, price = 900, pair = true, snd = "actmod/i_act/am4/fortnite/Emote_High_Five_2.mp3" },
-	{ am4 = true, id = "highfive_wait", seq = "amod_fortnite_hi_five_1", dur = 2.0, hidden = true, wait = true, waitCycle = 0 },
-	{ am4 = true, id = "highfive_s1", seq = "amod_fortnite_hi_five_2", dur = 2.0, hidden = true, snd = "actmod/i_act/am4/fortnite/Emote_High_Five_2.mp3" },
-	{ am4 = true, id = "highfive_s2", seq = "amod_fortnite_hi_five_2", dur = 2.0, hidden = true },
-	{ am4 = true, id = "koreaneagle", ru = "Орёл", en = "Eagle", es = "Águila", seq = "amod_fortnite_koreaneagle", dur = 4.1, price = 1200, loop = true, loopFirstTime = 4.1, snd = "actmod/i_act/am4/fortnite/Emotes_KoreanEagle.ogg" , actSoundFirst = 18.64, actSoundRepeat = 18.64, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "bhangra", ru = "Бхангра-буги", en = "Bhangra Boogie", es = "Bhangra Boogie", seq = "amod_fortnite_bhangra", dur = 10.864, price = 1700, loop = true, loopFirstTime = 10.864, snd = "actmod/i_act/am4/fortnite/Emote_Bhangra01.ogg" , actSoundFirst = 54.32, actSoundRepeat = 54.32, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "lazerdance", ru = "Лазер-танец", en = "Laser Blast", es = "Baile láser", seq = "amod_fortnite_lazerdance", dur = 6.2, price = 1500, loop = true, loopFirstTime = 6.2, snd = "actmod/i_act/am4/fortnite/Emote_Lasagna.ogg" , actSoundFirst = 16.55, actSoundRepeat = 16.55, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "soar", ru = "Выше облаков", en = "Soar Above", es = "Sobre las nubes", seq = "amod_fortnite_soar", dur = 12.0, price = 1900, loop = true, loopCycle = 0.0476190476190476, loopRepeatTime = 12, snd0 = "actmod/i_act/am4/fortnite/Emote_Soar_1.ogg", snd = "actmod/i_act/am4/fortnite/Emote_Soar_2.ogg" , actSoundFirst = 24.58, actSoundRepeat = 24, actSoundStartDelay = 0, actSoundExtraDelay = 0.58, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "teenspirit", ru = "Song 2", en = "Song 2", es = "Song 2", pt = "Song 2", seq = "amod_fortnite_teenspirit", dur = 8.0, price = 550, loop = true, loopCycle = 0.059322033898305, loopRepeatTime = 7.4, snd0 = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_2.mp3" , actSoundFirst = 18.87667, actSoundRepeat = 18.41, actSoundStartDelay = 0.03, actSoundExtraDelay = 0.46667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "salute", ru = "Воинское приветствие", en = "Salute", es = "¡Firmes!", pt = "Prestar Continência", seq = "amod_fortnite_salute", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/emote_salute_01.mp3" },
+	{ am4 = true, id = "happyskipping", ru = "Вприпрыжку", en = "Tra La La", es = "Tralalá", pt = "Tra La La", seq = "amod_fortnite_happyskipping", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_HappySkipping01.mp3" , actSoundFirst = 19.724, actSoundRepeat = 19.724, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "caffeine", ru = "Кофейный оптимизм", en = "Caffeinated", es = "Cafeína", pt = "Café Concentrado", seq = "amod_fortnite_caffeine", dur = 8.0, price = 500, loop = true, loopCycle = 0.061224489795918, loopRepeatTime = 9.2, snd0 = "actmod/i_act/am4/fortnite/Emote_Caffeine_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Caffeine_2.mp3" , actSoundFirst = 18.97, actSoundRepeat = 18.40, actSoundStartDelay = 0, actSoundExtraDelay = 0.57, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "highlife", ru = "Sucker", en = "Sucker", es = "Sucker", pt = "Sucker", seq = "amod_fortnite_highlife", dur = 8.0, price = 1300, loop = true, loopCycle = 0.11063829787234, loopRepeatTime = 6.96667, snd0 = "actmod/i_act/am4/fortnite/Emote_HighLife_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_HighLife_2.mp3" , actSoundFirst = 28.73335, actSoundRepeat = 27.86668, actSoundStartDelay = 0.01, actSoundExtraDelay = 0.86667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "lottalove", ru = "Maps", en = "Maps", es = "Maps", pt = "Maps", seq = "amod_fortnite_lottalove", dur = 8.0, price = 1000, loop = true, loopCycle = 0.0342052313883, loopRepeatTime = 16, snd0 = "actmod/i_act/am4/fortnite/Emote_LottaLove_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_LottaLove_2.mp3" , actSoundFirst = 32.56667, actSoundRepeat = 32, actSoundStartDelay = 0.1, actSoundExtraDelay = 0.56667, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "outburst", ru = "Всплеск эмоций", en = "Lo-fi Headbang", es = "Pasito Lo-Fi", pt = "Bate-cabeça Suave", seq = "amod_fortnite_outburst", dur = 8.0, price = 700, loop = true, loopCycle = 0.24596774578094, loopRepeatTime = 6.23333, snd0 = "actmod/i_act/am4/fortnite/Emote_Outburst_Music_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Outburst_Music_2.mp3" , actSoundFirst = 8.26666, actSoundRepeat = 6.23333, actSoundStartDelay = 0, actSoundExtraDelay = 2.03333, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "jaywalk", ru = "Не смотри по сторонам", en = "Jaywalking", es = "Cruzar sin mirar", pt = "Passo da Passarela", seq = "amod_fortnite_jaywalk", dur = 8.0, price = 600, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Jaywalking_01.mp3" , actSoundFirst = 42.66, actSoundRepeat = 42.66, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "pompous", ru = "Хвастливая походка", en = "Swagger Strut", es = "Aires de grandeza", pt = "Caminhar Marrento", seq = "amod_fortnite_pompous", dur = 8.0, price = 600, loop = true, loopCycle = 0.428571428571428, loopRepeatTime = 0.8, snd = "actmod/i_act/am4/fortnite/Emote_Pompous_01.mp3" , actSoundFirst = 17.67, actSoundRepeat = 17.07, actSoundStartDelay = 0.6, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "lineage", ru = "Делай как я", en = "Dancery", es = "Bailoteo", pt = "Danceteria", seq = "amod_fortnite_lineage", dur = 8.0, price = 800, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Lineage.mp3" },
+	{ am4 = true, id = "tangle", ru = "Перед глазами", en = "Dreamy Keys", es = "Ritmo de ensueño", pt = "Ode Onírica", seq = "amod_fortnite_tangle", dur = 8.3, price = 1400, loop = true, loopCycle = 0.08602150529623, loopRepeatTime = 8.3, snd0 = "actmod/i_act/am4/fortnite/Emote_Tangle_Music_Intro.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Tangle_Music_Loop.mp3" , actSoundFirst = 34, actSoundRepeat = 33.2, actSoundStartDelay = 0.03, actSoundExtraDelay = 0.8, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "asteroid", ru = "Космические движения", en = "Deep Explorer", es = "Exploración estelar", pt = "Exploração das Profundezas", seq = "amod_fortnite_asteroid", dur = 12.8, price = 1600, loop = true, loopCycle = 0.03274559, loopRepeatTime = 12.8, snd0 = "actmod/i_act/am4/fortnite/Emote_Asteroid_I.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Asteroid_L.mp3" , actSoundFirst = 13.23333, actSoundRepeat = 12.8, actSoundStartDelay = 0.05, actSoundExtraDelay = 0.45, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "highfive", ru = "Дай пять", en = "High Five", es = "Dame esos cinco", pt = "Toca Aqui", seq = "amod_fortnite_hi_five_1", dur = 2.0, price = 900, pair = {wait = "highfive_wait", host = "highfive_s1", guest = "highfive_s2", spacing = 64}, snd = "actmod/i_act/am4/fortnite/Emote_High_Five_2.mp3" },
+	{ am4 = true, id = "highfive_wait", seq = "amod_fortnite_hi_five_1", dur = 2.0, hidden = true, wait = true, pairPhase = "wait" },
+	{ am4 = true, id = "highfive_s1", seq = "amod_fortnite_hi_five_2", dur = 2.0, hidden = true, pairPhase = "host", snd = "actmod/i_act/am4/fortnite/Emote_High_Five_2.mp3" },
+	{ am4 = true, id = "highfive_s2", seq = "amod_fortnite_hi_five_2", dur = 2.0, hidden = true, pairPhase = "guest" },
+	{ am4 = true, id = "koreaneagle", ru = "Полёт орла", en = "Eagle", es = "Águila", pt = "Águia", seq = "amod_fortnite_koreaneagle", dur = 4.1, price = 1200, loop = true, loopFirstTime = 4.1, snd = "actmod/i_act/am4/fortnite/Emotes_KoreanEagle.ogg" , actSoundFirst = 18.64, actSoundRepeat = 18.64, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "bhangra", ru = "Танец урожая", en = "Bhangra Boogie", es = "Bhangra Boogie", pt = "Dança Bhangra", seq = "amod_fortnite_bhangra", dur = 10.864, price = 1700, loop = true, loopFirstTime = 10.864, snd = "actmod/i_act/am4/fortnite/Emote_Bhangra01.ogg" , actSoundFirst = 54.32, actSoundRepeat = 54.32, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "lazerdance", ru = "Пистолеты", en = "Lazer Blast", es = "Subidón de Lazer", pt = "Explosão Lazer", seq = "amod_fortnite_lazerdance", dur = 6.2, price = 1500, loop = true, loopFirstTime = 6.2, snd = "actmod/i_act/am4/fortnite/Emote_Lasagna.ogg" , actSoundFirst = 16.55, actSoundRepeat = 16.55, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "soar", ru = "Свободный полёт", en = "Soar Above", es = "A volar", pt = "Sobrevoe seus Inimigos", seq = "amod_fortnite_soar", dur = 12.0, price = 1900, loop = true, loopCycle = 0.0476190476190476, loopRepeatTime = 12, snd0 = "actmod/i_act/am4/fortnite/Emote_Soar_1.ogg", snd = "actmod/i_act/am4/fortnite/Emote_Soar_2.ogg" , actSoundFirst = 24.58, actSoundRepeat = 24, actSoundStartDelay = 0, actSoundExtraDelay = 0.58, actSoundRepeatDelay = 0 },
+
+	-- Stock Garry's Mod act names and activities.
+	{ id = "gmod_cheer", en = "Cheer", act = ACT_GMOD_TAUNT_CHEER, price = 0 },
+	{ id = "gmod_laugh", en = "Laugh", act = ACT_GMOD_TAUNT_LAUGH, price = 0 },
+	{ id = "gmod_muscle", en = "Muscle", act = ACT_GMOD_TAUNT_MUSCLE, price = 0 },
+	{ id = "gmod_zombie", en = "Zombie", act = ACT_GMOD_TAUNT_ZOMBIE, price = 0 },
+	{ id = "gmod_dance", en = "Dance", act = ACT_GMOD_TAUNT_DANCE, price = 0 },
+	{ id = "gmod_robot", en = "Robot", act = ACT_GMOD_TAUNT_ROBOT, price = 0 },
+	{ id = "gmod_agree", en = "Agree", act = ACT_GMOD_GESTURE_AGREE, price = 0 },
+	{ id = "gmod_disagree", en = "Disagree", act = ACT_GMOD_GESTURE_DISAGREE, price = 0 },
 }
 
 HS2_EMOTE_BY_ID = {}
@@ -104,17 +113,53 @@ function HS2_EmoteName(e, ply)
 	local lang = CLIENT and HS2_LangOf and HS2_LangOf(LocalPlayer()) or "ru"
 	if IsValid(ply) then lang = HS2_LangOf and HS2_LangOf(ply) or lang end
 	if lang == "en" then return e.en or e.id end
-	if lang == "es" then return (HS2_ES_Lookup and HS2_ES_Lookup(e.en or "")) or e.es or e.en or e.id end
-	if lang == "pt" then return e.pt or HS2_PT_Lookup(e.en or "") or e.en or e.id end
-	return e.ru or e.id
+	if lang == "es" then return e.es or (HS2_ES_Lookup and HS2_ES_Lookup(e.en or "")) or e.en or e.id end
+	if lang == "pt" then return e.pt or (HS2_PT_Lookup and HS2_PT_Lookup(e.en or "")) or e.en or e.id end
+	return e.ru or e.en or e.id
 end
 
 function HS2_IsEmoting(ply)
 	return IsValid(ply) and ply:GetNWString("HS2_Emote", "") ~= ""
 end
 
+function HS2_IsPairEmoting(ply)
+	local e = HS2_EMOTE_BY_ID[ply:GetNWString("HS2_Emote", "")]
+	return e and e.pairPhase ~= nil or false
+end
+
+local function PairPose(ply, e)
+	local value = ply:GetNWString("HS2_EmotePairPose", "")
+	if value ~= ply.HS2_EmotePoseValue then
+		local id, started, ends, yaw = string.match(value, "^(%S+) (%S+) (%S+) (%S+)$")
+		ply.HS2_EmotePoseValue = value
+		ply.HS2_EmotePose = id and {id = id, started = tonumber(started), ends = tonumber(ends), yaw = tonumber(yaw)} or nil
+	end
+	local pose = ply.HS2_EmotePose
+	if pose and pose.id == e.id then return pose end
+end
+
+local function EmoteTiming(ply, e)
+	if e.pairPhase then
+		local pose = PairPose(ply, e)
+		if pose and CurTime() >= pose.started and CurTime() < pose.ends then return pose.started, pose.ends - pose.started end
+		return
+	end
+	local started = ply:GetNWFloat("HS2_EmoteT", 0)
+	if started > 0 then return started end
+end
+
+local function PairSettling(ply)
+	local e = HS2_EMOTE_BY_ID[ply:GetNWString("HS2_Emote", "")]
+	if not e or e.pairPhase ~= "guest" then return false end
+	local pose = PairPose(ply, e)
+	return pose and CurTime() < pose.started + 0.05 or false
+end
+
 if CLIENT then
 	function HS2_EmoteFacingYaw(ply)
+		local e = HS2_EMOTE_BY_ID[ply:GetNWString("HS2_Emote", "")]
+		local pose = e and e.pairPhase and PairPose(ply, e)
+		if pose then return pose.yaw end
 		if HS2_CamLockActive and HS2_CamLockActive(ply) then return ply:EyeAngles().y end
 		local velocity = ply:GetVelocity()
 		local target = velocity:Length2D() > 10 and velocity:Angle().y or ply:EyeAngles().y
@@ -133,7 +178,7 @@ function HS2_EmoteMoveBlocked(ply)
 	if ply:GetNWFloat("HS2_RootUntil", 0) > CurTime() then return true end
 	if (HS2.RoundLockUntil or 0) > CurTime() or GetGlobalFloat("HS2_LockUntil", 0) > CurTime() then return true end
 	if (ply.HS2_PillShoveUntil or 0) > CurTime() then return true end
-	if ply:InVehicle() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() >= 2 or not ply:OnGround() then return true end
+	if ply:InVehicle() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() >= 2 or (not ply:OnGround() and not PairSettling(ply)) then return true end
 	local pill = HS2.GetPillEnt and HS2.GetPillEnt(ply) or ply.pk_pill_ent
 	if IsValid(pill) then return true end
 	if HS2_CanClimb and HS2_CanClimb(ply) then return true end
@@ -150,9 +195,10 @@ end
 -- поза (seq): своя основная анимация; жесты (act) играются в слоте поверх стойки
 hook.Add("CalcMainActivity", "HS2_EmoteSeq", function(ply)
 	local id = ply:GetNWString("HS2_Emote", "")
-	if id == "" then return end
+	if id == "" or not ply:Alive() then return end
 	local e = HS2_EMOTE_BY_ID[id]
 	if not e or not e.seq then return end
+	if e.pairPhase and not EmoteTiming(ply, e) then return end
 	local s = ply:LookupSequence(e.seq)
 	if s < 0 then return end
 	return ACT_MP_STAND_IDLE, s
@@ -162,6 +208,7 @@ end)
 -- loopStart/loopEnd — секунды исходной последовательности, не длина музыки.
 local function HS2_EmoteCycleAt(e, elapsed, len)
 	elapsed = math.max(0, elapsed)
+	if e.wait then return math.min(e.waitCycle or 0.98, elapsed / len) end
 	if not e.loop then return math.min(elapsed / len, 0.999) end
 	-- Original ActMod timing: first reset after Time1 (or sequence length),
 	-- subsequent resets after Time2, jumping to the normalized Cycle.
@@ -188,27 +235,23 @@ end
 -- AM4: ведём кадр сами по времени старта (loop — по кругу, иначе держим последний кадр)
 hook.Add("UpdateAnimation", "HS2_EmoteCycle", function(ply)
 	local id = ply:GetNWString("HS2_Emote", "")
-	if id == "" then return end
+	if id == "" or not ply:Alive() then return end
 	local e = HS2_EMOTE_BY_ID[id]
 	if not e or not e.am4 then return end
 	local s = ply:LookupSequence(e.seq)
 	if s < 0 then return end
-	local len = math.max(0.1, ply:SequenceDuration(s))
-	if e.wait then ply:SetCycle(e.waitCycle or 0) return end
-	local startedAt = ply:GetNWFloat("HS2_EmoteT", 0)
-	if startedAt <= 0 then ply:SetCycle(0) return end
+	local startedAt, duration = EmoteTiming(ply, e)
+	if not startedAt then return end
+	local len = math.max(0.1, (not e.wait and duration) or ply:SequenceDuration(s))
 	local elapsed = math.max(0, CurTime() - startedAt)
 	ply:SetCycle(HS2_EmoteCycleAt(e, elapsed, len))
 end)
 
 if SERVER then
 	util.AddNetworkString("HS2_EmotePlay")
+	util.AddNetworkString("HS2_EmoteJoin")
 	util.AddNetworkString("HS2_EmoteSlot")
 	util.AddNetworkString("HS2_CamLockNative")
-
-	-- Анимационные аддоны: ActMod + база AM4 + набор анимаций — теперь встроены в режим (Pack 3),
-	-- клиентам не нужно качать их из Workshop. Интерфейс эмоций режима остаётся своим.
-	-- HS2_EMOTE_WORKSHOP удалён — анимации берутся из встроенных аддонов pack3_actmod_*.
 
 	local function CV(n, d) return HS2_CVN(n, d) end
 
@@ -238,7 +281,7 @@ if SERVER then
 	function HS2.WheelSlot(p, i)
 		local id = istable(p.wheel) and p.wheel[i] or nil
 		if not isstring(id) or id == "" then return "" end
-		if not HS2.EmoteOwned(p, id) then return "" end
+		if not HS2_EMOTE_BY_ID[id] or HS2_EMOTE_BY_ID[id].hidden or not HS2.EmoteOwned(p, id) then return "" end
 		return id
 	end
 
@@ -266,10 +309,10 @@ if SERVER then
 		if not ply:Alive() or ply:Team() == TEAM_SPECTATOR then return "dead" end
 		if IsValid(HS2.GetPillEnt(ply)) then return "killer" end
 		if ply:InVehicle() or ply:GetMoveType() == MOVETYPE_NOCLIP then return "move" end
-	if HS2_IsStunned and HS2_IsStunned(ply) then return "move" end
-	if ply:GetNWFloat("HS2_RootUntil", 0) > CurTime() or not ply:OnGround() then return "move" end
-	if ply:GetNW2Bool("HK.Shape", false) or IsValid(ply:GetNW2Entity("HK.ActionWeapon")) then return "move" end
-	if HalloweenKnifeAction and HalloweenKnifeAction(ply) then return "move" end
+		if HS2_IsStunned and HS2_IsStunned(ply) then return "move" end
+		if ply:GetNWFloat("HS2_RootUntil", 0) > CurTime() or (not ply:OnGround() and not PairSettling(ply)) then return "move" end
+		if ply:GetNW2Bool("HK.Shape", false) or IsValid(ply:GetNW2Entity("HK.ActionWeapon")) then return "move" end
+		if HalloweenKnifeAction and HalloweenKnifeAction(ply) then return "move" end
 
 		if HS2.GetState() == HS2.State.ACTIVE then
 			if CV("hs2_emote_round", 1) == 0
@@ -302,150 +345,181 @@ if SERVER then
 		if not next(session.members) then EMOTE_SESSIONS[id] = nil end
 	end
 
-	function HS2.EmoteStop(ply)
-		if not IsValid(ply) then return end
+	local function ClearEmote(ply)
 		LeaveEmoteSession(ply)
-		ply.HS2_EmoteWaiting = nil
-		local pair = ply.HS2_EmotePair
-		ply.HS2_EmotePair = nil
-		if IsValid(pair) and pair.HS2_EmotePair == ply then
-			pair.HS2_EmotePair = nil
-			LeaveEmoteSession(pair)
-			pair.HS2_EmoteWaiting = nil
-			pair.HS2_EmoteEnd = nil
-			if pair:GetNWString("HS2_Emote", "") ~= "" then pair:SetNWString("HS2_Emote", "") end
-			pair:SetNWFloat("HS2_EmoteT", 0)
-		end
-		ply.HS2_EmoteEnd = nil
-		if ply:GetNWString("HS2_Emote", "") ~= "" then ply:SetNWString("HS2_Emote", "") end
+		ply.HS2_EmoteWaiting, ply.HS2_EmoteWaitPos, ply.HS2_EmotePair, ply.HS2_EmoteEnd = nil, nil, nil, nil
+		ply:SetNWString("HS2_Emote", "")
+		ply:SetNWString("HS2_EmotePairPose", "")
 		ply:SetNWFloat("HS2_EmoteT", 0)
 	end
 
-	local function Start(ply, e, startedAt, fresh)
-		local s = EmoteSeq(ply, e)
-		-- AM4 без контента на сервере: анимацию всё равно видят клиенты, длина — из таблицы
-		if (not s or s < 0) and not (e.am4 and e.dur) then return false end
-
-		LeaveEmoteSession(ply)
-		local now = startedAt or CurTime()
-		local maxT = CV("hs2_emote_max_time", 30)
-		local one = (s and s >= 0) and ply:SequenceDuration(s) or e.dur
-		local len = e.wait and 1e9 or e.loop and (maxT > 0 and maxT or 1e9) or math.max(0.5, one)
-		if maxT > 0 and not e.wait then len = math.min(len, maxT) end
-
-		local session
-		if not fresh and not e.hidden then
-			session = EMOTE_SESSIONS[e.id]
-			if session and (session.endAt <= now or session.state ~= HS2.GetState()) then
-				EMOTE_SESSIONS[e.id] = nil
-				session = nil
-			end
+	function HS2.EmoteStop(ply)
+		if not IsValid(ply) then return end
+		local pair = ply.HS2_EmotePair
+		if not pair and not HS2_IsEmoting(ply) then return end
+		if pair then
+			local partner = pair.host == ply and pair.guest or pair.host
+			if IsValid(partner) and partner.HS2_EmotePair == pair then ClearEmote(partner) end
 		end
-		if session then
-			now = session.startedAt
-			len = session.endAt - now
-		else
-			session = { startedAt = now, endAt = now + len, state = HS2.GetState(), members = {} }
-			if not e.hidden then EMOTE_SESSIONS[e.id] = session end
-		end
+		ClearEmote(ply)
+	end
 
-		ply.HS2_EmoteEnd = session.endAt
+	local function ClipLength(ply, e)
+		local sequence = EmoteSeq(ply, e)
+		if sequence and sequence >= 0 then return math.max(0.1, ply:SequenceDuration(sequence)) end
+		-- AM4 sequences may be mounted only on clients. The catalogue supplies their fallback durations.
+		if e.am4 then return e.dur end
+	end
+
+	local function Publish(ply, e, started, ends, yaw)
+		ply.HS2_EmoteEnd = ends
 		ply.HS2_EmoteTeam = ply:Team()
 		ply.HS2_EmoteState = HS2.GetState()
-		if ply:GetNWString("HS2_Emote", "") ~= "" then ply:SetNWString("HS2_Emote", "") end
-		ply:SetNWFloat("HS2_EmoteT", now)
+		if e.pairPhase then
+			ply:SetNWString("HS2_EmotePairPose", string.format("%s %.6f %.6f %.3f", e.id, started, ends, yaw))
+		end
+		ply:SetNWFloat("HS2_EmoteT", started)
 		ply:SetNWString("HS2_Emote", e.id)
+	end
+
+	local function Start(ply, e)
+		local one = ClipLength(ply, e)
+		if not one then return false end
+
+		HS2.EmoteStop(ply)
+		local now = CurTime()
+		local maxT = CV("hs2_emote_max_time", 30)
+		local len = e.loop and (maxT > 0 and maxT or 1e9) or math.max(0.5, one)
+		if maxT > 0 then len = math.min(len, maxT) end
+		local session = EMOTE_SESSIONS[e.id]
+		if not session or session.endAt <= now or session.state ~= HS2.GetState() then
+			session = {startedAt = now, endAt = now + len, state = HS2.GetState(), members = {}}
+			EMOTE_SESSIONS[e.id] = session
+		end
+		Publish(ply, e, session.startedAt, session.endAt)
 		session.members[ply] = true
 		return true
 	end
 
-	local function PairCanSee(a, b)
-		local tr = util.TraceLine({ start = a:EyePos(), endpos = b:EyePos(), filter = { a, b }, mask = MASK_SHOT })
-		return not tr.Hit
+	local function PairReady(ply)
+		return IsValid(ply) and ply:IsPlayer() and not ply.HS2_EmotePair and ply:GetObserverMode() == OBS_MODE_NONE
+			and ply:GetMoveType() == MOVETYPE_WALK and ply:WaterLevel() < 2 and not ply:Crouching()
+			and not HS2.EmoteBlock(ply)
+			and (HS2.RoundLockUntil or 0) <= CurTime() and GetGlobalFloat("HS2_LockUntil", 0) <= CurTime()
+			and ply:GetVelocity():Length2DSqr() <= 24 * 24
 	end
 
-	local function FindPairWaiter(ply, e)
-		local waitId = e.id .. "_wait"
-		local best, bestDist
-		for _, other in ipairs(player.GetAll()) do
-			if other ~= ply and other:Alive() and other:GetObserverMode() == OBS_MODE_NONE
-				and other:GetNWString("HS2_Emote", "") == waitId and other.HS2_EmoteWaiting == e.id
-				and not other:InVehicle() and (other:Team() == ply:Team() or (ply:Team() == TEAM_HS_WAITING and other:Team() == TEAM_HS_WAITING))
-				and other:IsOnGround() and not HS2.EmoteBlock(other) then
-				local delta = other:GetPos() - ply:GetPos()
-				local dist = delta:Length()
-				if dist <= 108 and math.abs(delta.z) <= 48 and PairCanSee(ply, other)
-					and (not bestDist or dist < bestDist) then best, bestDist = other, dist end
-			end
-		end
-		return best
+	local function PairCandidate(guest, host, e)
+		if guest == host or not PairReady(host) or host.HS2_EmoteWaiting ~= e.id
+			or host:GetNWString("HS2_Emote", "") ~= e.pair.wait or (host.HS2_EmoteEnd or 0) <= CurTime()
+			or host:Team() ~= guest:Team() or host:Team() ~= host.HS2_EmoteTeam or HS2.GetState() ~= host.HS2_EmoteState then return end
+		local delta = host:GetPos() - guest:GetPos()
+		local distance = delta:LengthSqr()
+		if distance > PAIR_RANGE * PAIR_RANGE or math.abs(delta.z) > PAIR_HEIGHT then return end
+		local trace = util.TraceLine({start = guest:EyePos(), endpos = host:EyePos(), filter = {guest, host}, mask = MASK_SOLID})
+		if not trace.Hit then return distance end
 	end
 
-	local function TryJoinPair(ply, e, waiter)
-		local first = HS2_EMOTE_BY_ID[e.id .. "_s1"]
-		local second = HS2_EMOTE_BY_ID[e.id .. "_s2"]
-		if not first or not second or not IsValid(waiter) then return false end
+	local function PairSpot(guest, host, spacing)
+		local hostPos = host:GetPos()
+		local direction = guest:GetPos() - hostPos
+		direction.z = 0
+		if direction:Length2DSqr() < 1 then return end
+		local yaw = direction:Angle().y
+		local target = hostPos + direction:GetNormalized() * spacing
+		local down = util.TraceLine({start = target + Vector(0, 0, PAIR_HEIGHT), endpos = target - Vector(0, 0, PAIR_HEIGHT),
+			filter = {host, guest}, mask = MASK_PLAYERSOLID})
+		if not down.Hit or down.StartSolid or down.HitNormal.z < 0.7 then return end
+		target = down.HitPos
+		local mins, maxs = guest:GetHull()
+		local lift = Vector(0, 0, 1)
+		local trace = util.TraceHull({start = guest:GetPos() + lift, endpos = target + lift, mins = mins, maxs = maxs,
+			filter = guest, mask = MASK_PLAYERSOLID, collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT})
+		if trace.Hit or trace.StartSolid or trace.AllSolid then return end
+		return target, yaw
+	end
 
-		local forward = waiter:GetAimVector()
-		forward.z = 0
-		forward:Normalize()
-		local target = waiter:GetPos() + forward * 64
-		local down = util.TraceLine({ start = target + Vector(0, 0, 48), endpos = target - Vector(0, 0, 160), filter = { waiter, ply }, mask = MASK_SOLID })
-		if not down.Hit then return false end
-		target = down.HitPos + Vector(0, 0, 2)
-		local hull = util.TraceHull({
-			start = target + Vector(0, 0, 8), endpos = target + Vector(0, 0, 8),
-			mins = waiter:OBBMins(), maxs = waiter:OBBMaxs(), filter = { waiter, ply }, mask = MASK_SOLID
-		})
-		if hull.Hit then return false end
+	local function TryJoinPair(guest, e, host)
+		if not PairReady(guest) or not PairCandidate(guest, host, e) then return false end
+		local first, second = HS2_EMOTE_BY_ID[e.pair.host], HS2_EMOTE_BY_ID[e.pair.guest]
+		if not first or not second then return false end
+		local firstLength, secondLength = ClipLength(host, first), ClipLength(guest, second)
+		if not firstLength or not secondLength then return false end
+		local target, yaw = PairSpot(guest, host, e.pair.spacing)
+		if not target then return false end
 
-		ply:SetPos(target)
-		ply:SetVelocity(Vector(0, 0, 0))
-		local yaw = (ply:GetPos() - waiter:GetPos()):Angle().y
-		waiter:SetEyeAngles(Angle(0, yaw, 0))
-		ply:SetEyeAngles(Angle(0, yaw + 180, 0))
-		local now = CurTime()
-		if not Start(waiter, first, now, true) or not Start(ply, second, now, true) then
-			HS2.EmoteStop(waiter)
-			HS2.EmoteStop(ply)
-			return false
-		end
-		waiter.HS2_EmoteWaiting, ply.HS2_EmoteWaiting = nil, nil
-		waiter.HS2_EmotePair, ply.HS2_EmotePair = ply, waiter
+		HS2.EmoteStop(guest)
+		HS2.EmoteStop(host)
+		local start = CurTime() + 0.18
+		local length = math.max(0.5, firstLength, secondLength)
+		local maxT = CV("hs2_emote_max_time", 30)
+		if maxT > 0 then length = math.min(length, maxT) end
+		local pair = {host = host, guest = guest, hostPos = host:GetPos(), guestPos = target}
+		host.HS2_EmotePair, guest.HS2_EmotePair = pair, pair
+		guest:SetPos(target)
+		Publish(host, first, start, start + length, yaw)
+		Publish(guest, second, start, start + length, math.NormalizeAngle(yaw + 180))
 		return true
 	end
 
 	local function StartPairWait(ply, e)
-		local wait = HS2_EMOTE_BY_ID[e.id .. "_wait"]
-		if not wait then return false end
+		local wait = HS2_EMOTE_BY_ID[e.pair.wait]
+		if not wait or not ClipLength(ply, wait) then return false end
+		HS2.EmoteStop(ply)
 		ply.HS2_EmoteWaiting = e.id
-		return Start(ply, wait, nil, true)
+		ply.HS2_EmoteWaitPos = ply:GetPos()
+		local now = CurTime()
+		Publish(ply, wait, now, now + 15, ply:EyeAngles().y)
+		return true
 	end
 
-	net.Receive("HS2_EmotePlay", function(len, ply)
-		local id = net.ReadString()
-		if (ply.HS2_EmoteNet or 0) > CurTime() then return end
+	local function RequestAllowed(ply)
+		if not IsValid(ply) or (ply.HS2_EmoteNet or 0) > CurTime() then return false end
 		ply.HS2_EmoteNet = CurTime() + 0.25
+		return true
+	end
 
+	net.Receive("HS2_EmoteJoin", function(_, ply)
+		if not RequestAllowed(ply) then return end
+		local host = net.ReadEntity()
+		if not IsValid(host) or not host:IsPlayer() then return end
+		local e = HS2_EMOTE_BY_ID[host.HS2_EmoteWaiting or ""]
+		if not e or not e.pair or not TryJoinPair(ply, e, host) then
+			Say(ply, HS2_TR(ply, "Не удалось присоединиться к эмоции", "Couldn't join the emote"))
+		end
+	end)
+
+	net.Receive("HS2_EmotePlay", function(len, ply)
+		if len > 256 or not RequestAllowed(ply) then return end
+		local id = net.ReadString()
 		if id == "" then HS2.EmoteStop(ply) return end
 
 		local e = HS2_EMOTE_BY_ID[id]
 		if not e or e.hidden then return end
-
-		local p = HS2.GetProfile(ply)
-		if not HS2.EmoteOwned(p, id) then Say(ply, HS2_TR(ply, "Эмоция не куплена", "Emote not owned")) return end
+		if not HS2.EmoteOwned(HS2.GetProfile(ply), id) then Say(ply, HS2_TR(ply, "Эмоция не куплена", "Emote not owned")) return end
 
 		local why = HS2.EmoteBlock(ply)
-		if not why and not ply:IsOnGround() then why = "air" end
 		if why then local bt = BLOCK_TXT[why] or BLOCK_TXT.move Say(ply, HS2_TR(ply, bt[1], bt[2])) return end
 
 		if e.pair then
-			if ply:GetNWString("HS2_Emote", "") == e.id .. "_wait" then return end
-			local waiter = FindPairWaiter(ply, e)
-			if IsValid(waiter) and TryJoinPair(ply, e, waiter) then return end
+			if not PairReady(ply) then Say(ply, HS2_TR(ply, "Остановись, чтобы начать парную эмоцию", "Stand still to start a paired emote")) return end
+			if ply.HS2_EmoteWaiting == id then return end
+			local candidates = {}
+			for _, other in ipairs(player.GetAll()) do
+				local dist = PairCandidate(ply, other, e)
+				if dist then candidates[#candidates + 1] = {player = other, distance = dist} end
+			end
+			table.sort(candidates, function(a, b) return a.distance < b.distance end)
+			for _, candidate in ipairs(candidates) do
+				if TryJoinPair(ply, e, candidate.player) then return end
+			end
+			if #candidates > 0 then
+				Say(ply, HS2_TR(ply, "Нужно свободное место рядом с игроком", "Find a clear spot near the player"))
+				return
+			end
 			if StartPairWait(ply, e) then return end
-		end
-		if not Start(ply, e) then Say(ply, HS2_TR(ply, "Эта модель не умеет такую эмоцию", "This model can't do that emote")) end
+		elseif Start(ply, e) then return end
+		Say(ply, HS2_TR(ply, "Эта модель не умеет такую эмоцию", "This model can't do that emote"))
 	end)
 
 	-- слот колеса: ставим купленную эмоцию (или "" = очистить); дубль из других слотов убираем
@@ -459,7 +533,7 @@ if SERVER then
 		local oldWheel = table.Copy(p.wheel)
 
 		if id ~= "" then
-			if not HS2.EmoteOwned(p, id) then return end
+			if not HS2_EMOTE_BY_ID[id] or HS2_EMOTE_BY_ID[id].hidden or not HS2.EmoteOwned(p, id) then return end
 			for i = 1, HS2_EMOTE_SLOTS do
 				if p.wheel[i] == id then p.wheel[i] = "" end
 			end
@@ -477,9 +551,12 @@ if SERVER then
 		if HS2.SendCharMenu then HS2.SendCharMenu(ply) end
 	end)
 
+	local pairCancelKeys = {
+		[IN_FORWARD] = true, [IN_BACK] = true, [IN_MOVELEFT] = true, [IN_MOVERIGHT] = true,
+		[IN_ATTACK] = true, [IN_ATTACK2] = true, [IN_RELOAD] = true, [IN_USE] = true,
+	}
 	hook.Add("KeyPress", "HS2_EmoteCancel", function(ply, key)
-		if ply:GetNWString("HS2_Emote", "") == "" then return end
-		if key == IN_JUMP or key == IN_DUCK then
+		if HS2_IsEmoting(ply) and (key == IN_JUMP or key == IN_DUCK or (pairCancelKeys[key] and HS2_IsPairEmoting(ply))) then
 			HS2.EmoteStop(ply)
 		end
 	end)
@@ -488,22 +565,31 @@ if SERVER then
 		if ent:IsPlayer() and CV("hs2_emote_damage_cancel", 1) ~= 0 then HS2.EmoteStop(ent) end
 	end)
 
-	hook.Add("PlayerDeath", "HS2_EmoteCancel", function(ply) HS2.EmoteStop(ply) end)
-	hook.Add("PlayerSpawn", "HS2_EmoteCancel", function(ply) HS2.EmoteStop(ply) end)
-	hook.Add("PlayerDisconnected", "HS2_EmoteCancel", function(ply) LeaveEmoteSession(ply) end)
+	hook.Add("PlayerDeath", "HS2_EmoteCancel", HS2.EmoteStop)
+	hook.Add("PlayerSpawn", "HS2_EmoteCancel", HS2.EmoteStop)
+	hook.Add("PlayerDisconnected", "HS2_EmoteCancel", HS2.EmoteStop)
+	hook.Add("OnPlayerChangedTeam", "HS2_EmoteCancel", HS2.EmoteStop)
+	hook.Add("PlayerSwitchWeapon", "HS2_EmoteCancel", function(ply)
+		if HS2_IsPairEmoting(ply) then HS2.EmoteStop(ply) end
+	end)
 
 	timer.Create("HS2_EmoteTick", 0.2, 0, function()
 		local now = CurTime()
 		for _, ply in ipairs(player.GetAll()) do
-			if ply:GetNWString("HS2_Emote", "") ~= "" then
+			if HS2_IsEmoting(ply) then
 				local pair = ply.HS2_EmotePair
-				local pairLost = ply.HS2_EmotePair ~= nil and (not IsValid(pair) or pair:GetNWString("HS2_Emote", "") == ""
-					or ply:GetPos():Distance(pair:GetPos()) > 100 or math.abs(ply:GetPos().z - pair:GetPos().z) > 64)
-				local stop = pairLost or (ply.HS2_EmoteEnd or 0) <= now
-					or ply:Team() ~= ply.HS2_EmoteTeam
-					or HS2.GetState() ~= ply.HS2_EmoteState
-					or HS2.EmoteBlock(ply) ~= nil
-				if stop then HS2.EmoteStop(ply) end
+				local anchor = ply.HS2_EmoteWaitPos
+				local lost = false
+				if pair then
+					local partner = pair.host == ply and pair.guest or pair.host
+					anchor = pair.host == ply and pair.hostPos or pair.guestPos
+					lost = not IsValid(partner) or partner.HS2_EmotePair ~= pair
+				end
+				if lost or (anchor and (ply:GetPos():DistToSqr(anchor) > 12 * 12 or HS2_EmoteMoveBlocked(ply)))
+					or (ply.HS2_EmoteEnd or 0) <= now or ply:Team() ~= ply.HS2_EmoteTeam
+					or HS2.GetState() ~= ply.HS2_EmoteState or HS2.EmoteBlock(ply) then
+					HS2.EmoteStop(ply)
+				end
 			end
 		end
 	end)
@@ -530,6 +616,76 @@ local LEN = HS2_EMOTE_SND_LEN or {}
 local function EmVolume()
 	return math.Clamp(GetConVarNumber("hs2_vol_master") * GetConVarNumber("hs2_vol_emotes"), 0, 1)
 end
+
+local Preview = {}
+HS2.EmotePreview = Preview
+local audition
+
+function Preview.Active(owner, e)
+	return audition and audition.owner == owner and audition.emote == e or false
+end
+
+function Preview.Stop(owner)
+	local current = audition
+	if not current or (owner and current.owner ~= owner) then return end
+	audition = nil
+	if IsValid(current.channel) then current.channel:Stop() end
+end
+
+local function PreviewNext(current)
+	if audition ~= current then return end
+	current.index = current.index + 1
+	local path = current.tracks[current.index]
+	if not path then Preview.Stop(current.owner) return end
+	current.channel = nil
+	sound.PlayFile("sound/" .. path, "noplay", function(channel)
+		if audition ~= current or not IsValid(current.owner) or not current.owner:IsVisible() or gui.IsGameUIVisible() then
+			if IsValid(channel) then channel:Stop() end
+			if audition == current then Preview.Stop(current.owner) end
+			return
+		end
+		if not IsValid(channel) then PreviewNext(current) return end
+		current.channel = channel
+		current.volume = EmVolume() * 0.55
+		channel:SetVolume(current.volume)
+		channel:Play()
+	end)
+end
+
+function Preview.Toggle(owner, e)
+	local wasPlaying = Preview.Active(owner, e)
+	Preview.Stop()
+	if wasPlaying or not (e and (e.snd or e.snd0)) or not IsValid(owner) then return end
+	local tracks = {}
+	for _, path in ipairs({e.snd0 or e.snd, e.snd0 and e.snd}) do
+		if path and path ~= tracks[1] and file.Exists("sound/" .. path, "GAME") then
+			tracks[#tracks + 1] = path
+		end
+	end
+	if #tracks == 0 then return end
+	audition = {owner = owner, emote = e, tracks = tracks, index = 0}
+	PreviewNext(audition)
+end
+
+hook.Add("Think", "HS2_EmoteAudioPreview", function()
+	local current = audition
+	if not current then return end
+	if not IsValid(current.owner) or not current.owner:IsVisible() or gui.IsGameUIVisible() then
+		Preview.Stop()
+		return
+	end
+	local channel = current.channel
+	if not channel then return end
+	if not IsValid(channel) or channel:GetState() == GMOD_CHANNEL_STOPPED then
+		if IsValid(channel) then channel:Stop() end
+		PreviewNext(current)
+		return
+	end
+	local volume = EmVolume() * 0.55
+	if volume ~= current.volume then current.volume = volume channel:SetVolume(volume) end
+end)
+
+hook.Add("ShutDown", "HS2_EmoteAudioPreview", function() Preview.Stop() end)
 
 local function SndLen(path)
 	local rec = LEN[path]
@@ -732,8 +888,8 @@ local function MusicTick(p, e, now)
 		return
 	end
 
-	local startedAt = p:GetNWFloat("HS2_EmoteT", 0)
-	if startedAt <= 0 then return end
+	local startedAt = EmoteTiming(p, e)
+	if not startedAt then return end
 	local elapsed = math.max(0, now - startedAt)
 	if e.loop and e.actSoundFirst then
 		ActMusicTick(p, e, now, startedAt, vol)
@@ -772,8 +928,9 @@ hook.Add("Think", "HS2_EmoteAnim", function()
 	local now = CurTime()
 	for _, p in ipairs(player.GetAll()) do
 		local id = p:GetNWString("HS2_Emote", "")
-		local startedAt = p:GetNWFloat("HS2_EmoteT", 0)
-		local key = id ~= "" and startedAt > 0 and (id .. ":" .. startedAt) or nil
+		local e = p:Alive() and HS2_EMOTE_BY_ID[id]
+		local startedAt = e and EmoteTiming(p, e)
+		local key = startedAt and (id .. ":" .. startedAt) or nil
 
 		-- ключ МУЗЫКИ — отдельное поле: HS2_EmKey принадлежит отрисовке аниматора
 		-- (там ключ с моделью: "id:t:model"), и раньше эти два владельца затирали друга,
@@ -784,9 +941,8 @@ hook.Add("Think", "HS2_EmoteAnim", function()
 			p.HS2_EmSKey, p.HS2_EmNext, p.HS2_EmGest = key, nil, nil
 		end
 
-		local e = key and HS2_EMOTE_BY_ID[id]
-		if e and e.am4 then MusicTick(p, e, now) end
-		if e and e.act and (p.HS2_EmNext == nil or (e.loop and now >= p.HS2_EmNext)) then
+		if key and e.am4 and (e.snd or e.snd0) then MusicTick(p, e, now) end
+		if key and e.act and (p.HS2_EmNext == nil or (e.loop and now >= p.HS2_EmNext)) then
 			p:AnimRestartGesture(GESTURE_SLOT_VCD, e.act, true)
 			local s = p:SelectWeightedSequence(e.act)
 			p.HS2_EmNext = now + math.max(0.5, (s and s >= 0) and p:SequenceDuration(s) or 2) - 0.05
@@ -884,7 +1040,7 @@ hook.Add("CreateMove", "HS2_CameraLock", function(cmd)
 end)
 
 hook.Add("PrePlayerDraw", "HS2_CamLockFacing", function(ply)
-	if ply ~= LocalPlayer() then return end
+	if ply ~= LocalPlayer() or HS2_IsPairEmoting(ply) then return end
 	if HS2_CamLockActive(ply) then
 		ply.HS2_CamLockFacing = true
 		ply:SetRenderAngles(Angle(0, HS2_CamLockFacingYaw(ply), 0))
@@ -1079,6 +1235,7 @@ local function MyWheel()
 end
 
 local function WheelClose()
+	if W.panel then Preview.Stop(W.panel) end
 	if IsValid(W.panel) then W.panel:Remove() end
 	if W.open then W.closedAt = RealTime() end
 	W.open, W.panel = false, nil
@@ -1091,6 +1248,35 @@ local function PlayEmote(id)
 	net.SendToServer()
 end
 HS2_PlayEmote = PlayEmote
+
+local function PairTarget(ply)
+	if not IsValid(ply) then return end
+	local target = ply:GetEyeTrace().Entity
+	if not IsValid(target) or target == ply or not target:IsPlayer() or not target:Alive() or target:Team() ~= ply:Team() then return end
+	local e = HS2_EMOTE_BY_ID[target:GetNWString("HS2_Emote", "")]
+	if not e or not e.wait or not EmoteTiming(target, e) then return end
+	local delta = target:GetPos() - ply:GetPos()
+	if delta:LengthSqr() <= PAIR_RANGE * PAIR_RANGE and math.abs(delta.z) <= PAIR_HEIGHT then return target end
+end
+
+hook.Add("HUDPaint", "HS2_PairedEmoteHint", function()
+	local me = LocalPlayer()
+	if W.open or not IsValid(me) or not me:Alive() or gui.IsGameUIVisible() or HS2_CVN("hs2_emotes_enabled", 1) == 0 then return end
+	local e = HS2_EMOTE_BY_ID[me:GetNWString("HS2_Emote", "")]
+	local text
+	if e and e.wait and EmoteTiming(me, e) then
+		text = L("Ожидание партнёра", "Waiting for a partner")
+	elseif not HS2_IsEmoting(me) and PairTarget(me) then
+		local binding = HS2_KeyFor(me, "hs2_key_emote")
+		local key = binding > 0 and input.GetKeyName(binding)
+		if not key then return end
+		text = string.upper(key) .. " · " .. L("Присоединиться к эмоции", "Join emote")
+	end
+	if text then
+		draw.SimpleTextOutlined(text, "HS2_HUDSmall", ScrW() / 2, ScrH() * 0.61,
+			color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, color_black)
+	end
+end)
 
 local function WheelOpen()
 	WheelClose()
@@ -1107,12 +1293,14 @@ local function WheelOpen()
 	p:MakePopup()
 	p:SetKeyboardInputEnabled(false)
 	W.panel = p
+	p.OnRemove = function(s) Preview.Stop(s) end
 	input.SetCursorPos(ScrW() / 2, ScrH() / 2)
 
 	local grow = {}
 
 	p.Think = function(s)
 		-- прыжок / Esc закрывают, цифры 1..8 сразу играют слот
+		if input.IsKeyDown(KEY_ESCAPE) or gui.IsGameUIVisible() then WheelClose() return end
 		local jump = input.LookupBinding("+jump")
 		local jk = jump and input.GetKeyCode(jump) or KEY_SPACE
 		if jk and jk > 0 and input.IsButtonDown(jk) then WheelClose() return end
@@ -1133,11 +1321,24 @@ local function WheelOpen()
 	end
 
 	p.OnMousePressed = function(s, code)
+		if code == MOUSE_RIGHT then
+			local id = W.hover and MyWheel()[W.hover]
+			local e = id and HS2_EMOTE_BY_ID[id]
+			if e and (e.snd or e.snd0) then Preview.Toggle(s, e) end
+			return
+		end
 		if code == MOUSE_LEFT and W.hover then
 			local id = MyWheel()[W.hover]
 			if id ~= "" then
 				if HS2_PlayUISound then HS2_PlayUISound("click") end
 				PlayEmote(id)
+			end
+		elseif code == MOUSE_LEFT then
+			local target = PairTarget(LocalPlayer())
+			if IsValid(target) then
+				net.Start("HS2_EmoteJoin")
+				net.WriteEntity(target)
+				net.SendToServer()
 			end
 		end
 		WheelClose()
@@ -1157,7 +1358,10 @@ local function WheelOpen()
 			local deg = (math.deg(math.atan2(dy, dx)) + 90 + 22.5) % 360
 			hov = math.floor(deg / 45) + 1
 		end
-		if hov ~= W.hover and hov and HS2_PlayUISound then HS2_PlayUISound("hover") end
+		if hov ~= W.hover then
+			Preview.Stop(s)
+			if hov and HS2_PlayUISound then HS2_PlayUISound("hover") end
+		end
 		W.hover = hov
 
 		local wheel = MyWheel()
@@ -1166,8 +1370,15 @@ local function WheelOpen()
 		-- центр: подсказка
 		HS2_PastelPlate(cx - 92, cy - 40, 184, 80, HS2_PASTEL.paper, A, 61)
 		local e = hov and HS2_EMOTE_BY_ID[wheel[hov]]
-		draw.SimpleText(e and HS2_EmoteName(e) or L("Эмоции", "Emotes"), "HS2_HUDSmall", cx, cy - 10, Color(22, 18, 30, A), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-		draw.SimpleText(L("ЛКМ — играть · G/Пробел — выход", "LMB play · G/Space close"), "HS2_ScoreSmall", cx, cy + 16, Color(22, 18, 30, A * 0.8), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		local join = not hov and IsValid(PairTarget(LocalPlayer()))
+		local title = join and L("Присоединиться", "Join emote") or e and HS2_EmoteName(e) or L("Эмоции", "Emotes")
+		local hint = L("G/Пробел — выход", "G/Space close")
+		if join then hint = L("ЛКМ — исполнить вдвоём", "LMB to join")
+		elseif e and (e.snd or e.snd0) then
+			hint = Preview.Active(s, e) and L("ПКМ — остановить", "RMB to stop") or L("ЛКМ — играть · ПКМ — звук", "LMB play · RMB preview")
+		elseif e then hint = L("ЛКМ — играть", "LMB to play") end
+		draw.SimpleText(title, "HS2_HUDSmall", cx, cy - 10, Color(22, 18, 30, A), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		draw.SimpleText(hint, "HS2_ScoreSmall", cx, cy + 16, Color(22, 18, 30, A * 0.8), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
 		for i = 1, HS2_EMOTE_SLOTS do
 			grow[i] = Lerp(math.Clamp(FrameTime() * 14, 0, 1), grow[i] or 0, i == hov and 1 or 0)
@@ -1219,13 +1430,43 @@ if CLIENT then
 		amod_fortnite_koreaneagle = true, amod_fortnite_bhangra = true, amod_fortnite_dreamfeet = true,
 		amod_fortnite_lazerdance = true, amod_fortnite_soar = true, amod_fortnite_armybunny = true, amod_fortnite_barrelroll = true }
 	local FEMALE = { "female", "alyx", "mossman", "chell", "/f_", "_f." }
-	local function AnimModel(ply, seq)
-		local mdl = string.lower(ply:GetModel() or "")
-		local g = "m"
-		for _, k in ipairs(FEMALE) do if string.find(mdl, k, 1, true) then g = "f" break end end
-		local path = ANIM_DIR .. "anim_" .. g .. (IN05[seq] and "_05" or "_04") .. ".mdl"
+	local sources = {m = {}, f = {}}
+	local function OpenAnimator(path, sequence)
 		if not file.Exists(path, "GAME") then return end
-		return path
+		local animator = ClientsideModel(path, RENDERGROUP_OPAQUE)
+		if not IsValid(animator) then return end
+		local id = animator:LookupSequence(sequence)
+		if id and id >= 0 then return animator, id end
+		for i = 0, animator:GetSequenceCount() - 1 do
+			if string.lower(animator:GetSequenceName(i) or "") == sequence then return animator, i end
+		end
+		animator:Remove()
+	end
+
+	local function OpenSequence(ply, sequence)
+		local model = string.lower(ply:GetModel() or "")
+		local sex = "m"
+		for _, key in ipairs(FEMALE) do
+			if string.find(model, key, 1, true) then sex = "f" break end
+		end
+		local cache = sources[sex]
+		local cached = cache[sequence]
+		if isstring(cached) then
+			local animator, id = OpenAnimator(cached, sequence)
+			if animator then return animator, id end
+		elseif cached and RealTime() < cached then return end
+
+		local preferred = IN05[sequence] and 5 or 4
+		for _, gender in ipairs({sex, sex == "m" and "f" or "m"}) do
+			for _, number in ipairs({preferred, preferred == 4 and 5 or 4, 3, 2, 1}) do
+				local path = string.format("%sanim_%s_%02d.mdl", ANIM_DIR, gender, number)
+				if path ~= cached then
+					local animator, id = OpenAnimator(path, sequence)
+					if animator then cache[sequence] = path return animator, id end
+				end
+			end
+		end
+		cache[sequence] = RealTime() + 10
 	end
 
 	local function Clear(ply)
@@ -1234,36 +1475,24 @@ if CLIENT then
 		ply.HS2_EmC, ply.HS2_EmA, ply.HS2_EmKey, ply.HS2_EmDrawing = nil, nil, nil, nil
 	end
 
+	local function ClearFacing(ply)
+		if not ply.HS2_EmFacingOwned then return end
+		FindMetaTable("Entity").SetRenderAngles(ply, nil)
+		ply.HS2_EmFacingOwned = nil
+	end
+
 	local function Build(ply, e, key)
-		Clear(ply)
-		local path = AnimModel(ply, e.seq)
-		if not path then
+		local a, seq = OpenSequence(ply, e.seq)
+		if not IsValid(a) then
 			if not ply.HS2_EmMissingLogged then
 				ply.HS2_EmMissingLogged = true
-				print("[HS2] Не найдена модель аниматора AM4; проверь content/models/player/ani_am4/add_fortnite")
-			end
-			return
-		end
-		local a = ClientsideModel(path, RENDERGROUP_OPAQUE)
-		if not IsValid(a) then return end
-		local seq = a:LookupSequence(e.seq)
-		if (not seq or seq < 0) then
-			local wanted = string.lower(e.seq)
-			for i = 0, a:GetSequenceCount() - 1 do
-				if string.lower(a:GetSequenceName(i) or "") == wanted then seq = i break end
-			end
-		end
-		if not seq or seq < 0 then
-			a:Remove()
-			if not ply.HS2_EmMissingLogged then
-				ply.HS2_EmMissingLogged = true
-				print("[HS2] AM4 модель не содержит анимацию " .. e.seq)
+				print("[HS2] AM4: не найдена последовательность " .. e.seq .. " в " .. ANIM_DIR)
 			end
 			return
 		end
 		a:SetNoDraw(true)
 		a:ResetSequence(seq)
-		a.HS2_Seq = seq
+		a:SetPlaybackRate(0)
 		a.HS2_Len = math.max(0.1, a:SequenceDuration(seq))
 		local c = ClientsideModel(ply:GetModel(), RENDERGROUP_OPAQUE)
 		if not IsValid(c) then a:Remove() return end
@@ -1281,12 +1510,11 @@ if CLIENT then
 
 	hook.Add("PrePlayerDraw", "HS2_EmoteAnimator", function(ply)
 		local id = ply:GetNWString("HS2_Emote", "")
-		local e = id ~= "" and HS2_EMOTE_BY_ID[id] or nil
-		if not e or not ply:Alive() then
-			if ply.HS2_EmFacingOwned then
-				FindMetaTable("Entity").SetRenderAngles(ply, nil)
-				ply.HS2_EmFacingOwned = nil
-			end
+		local e = HS2_EMOTE_BY_ID[id]
+		local t0, duration
+		if e then t0, duration = EmoteTiming(ply, e) end
+		if not t0 or not ply:Alive() then
+			ClearFacing(ply)
 			ply.HS2_EmFacingYaw, ply.HS2_EmFacingFrame = nil, nil
 			if ply.HS2_EmKey then Clear(ply) end
 			return
@@ -1300,15 +1528,14 @@ if CLIENT then
 			if ply.HS2_EmKey then Clear(ply) end
 			return
 		end
-		local t0 = ply:GetNWFloat("HS2_EmoteT", 0)
-		if t0 <= 0 then
-			if IsValid(ply.HS2_EmA) then ply.HS2_EmA:SetCycle(0) end
-			return
-		end
 		local key = id .. ":" .. t0 .. ":" .. (ply:GetModel() or "")
-		if ply.HS2_EmKey ~= key and (ply.HS2_EmRetryAt or 0) <= RealTime() then
-			Build(ply, e, key)
-			ply.HS2_EmRetryAt = RealTime() + 1
+		if ply.HS2_EmKey ~= key then
+			if ply.HS2_EmKey then Clear(ply) end
+			if ply.HS2_EmRequested ~= key or (ply.HS2_EmRetryAt or 0) <= RealTime() then
+				ply.HS2_EmRequested = key
+				ply.HS2_EmRetryAt = RealTime() + 1
+				Build(ply, e, key)
+			end
 		end
 		local a, c = ply.HS2_EmA, ply.HS2_EmC
 		if not IsValid(a) or not IsValid(c) then return end -- аниматора нет: старый путь (CalcMainActivity)
@@ -1316,9 +1543,7 @@ if CLIENT then
 		a:SetAngles(Angle(0, yaw, 0))
 		local sc = ply:GetModelScale()
 		if a:GetModelScale() ~= sc then a:SetModelScale(sc, 0) end
-		if e.wait then a:SetCycle(e.waitCycle or 0) else
-			a:SetCycle(HS2_EmoteCycleAt(e, CurTime() - t0, a.HS2_Len))
-		end
+		a:SetCycle(HS2_EmoteCycleAt(e, CurTime() - t0, (not e.wait and duration) or a.HS2_Len))
 		a:InvalidateBoneCache()
 		a:SetupBones()
 		c:InvalidateBoneCache()
@@ -1331,8 +1556,11 @@ if CLIENT then
 		ply.HS2_EmDrawing = true
 		if HS2_KitDrawFor then HS2_KitDrawFor(ply) end
 		ply.HS2_EmDrawing = nil
+		ClearFacing(ply)
 		return true
 	end)
+
+	hook.Add("PostPlayerDraw", "HS2_EmoteAnimatorFacing", ClearFacing)
 
 	hook.Add("EntityRemoved", "HS2_EmoteAnimator", function(ent)
 		if not ent:IsPlayer() then return end
@@ -1343,7 +1571,10 @@ if CLIENT then
 	-- чистка: эмоция кончилась, а игрок не рисовался (вне PVS)
 	timer.Create("HS2_EmoteAnimatorGC", 1, 0, function()
 		for _, p in ipairs(player.GetAll()) do
-			if p.HS2_EmKey and (p:GetNWString("HS2_Emote", "") == "" or not p:Alive()) then Clear(p) end
+			if p.HS2_EmKey or p.HS2_EmFacingOwned then
+				local e = HS2_EMOTE_BY_ID[p:GetNWString("HS2_Emote", "")]
+				if not e or not p:Alive() or not EmoteTiming(p, e) then Clear(p) ClearFacing(p) end
+			end
 		end
 	end)
 end

@@ -412,8 +412,27 @@ local function BuildInfo()
 
 	if tab == "emote" then
 		local e = HS2_EMOTE_BY_ID[id]
-		Lbl(info, e.loop and L("Танец: идёт, пока не отменишь (Пробел или G)", "Loops until cancelled (Space or G)")
-			or L("Жест: проигрывается один раз", "Gesture: plays once"), "HS2_CM_Small", C.ink, 6)
+		local description = L("Жест проигрывается один раз", "Plays once")
+		if e.pair then
+			description = L("Партнёр смотрит на тебя и выбирает «Присоединиться» в колесе эмоций.",
+				"Your partner looks at you and selects Join emote in their wheel.")
+		elseif e.loop then description = L("Танец повторяется до отмены или лимита", "Loops until cancelled or timed out") end
+		Lbl(info, description, "HS2_CM_Small", C.ink, 6)
+		if e.snd or e.snd0 then
+			local preview = HS2.EmotePreview
+			local b = vgui.Create("DButton", info)
+			b:SetText("")
+			b:Dock(TOP)
+			b:DockMargin(14, 8, 18, 0)
+			b:SetTall(40)
+			b.Paint = function(s, w, h)
+				local playing = preview.Active(CM.frame, e)
+				Btn(2, 2, w - 4, h - 4, playing or s:IsHovered(), 118)
+				local label = playing and L("Остановить", "Stop preview") or L("Прослушать", "Preview sound")
+				draw.SimpleText(label, "HS2_CM_Small", w / 2, h / 2, C.white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+			end
+			b.DoClick = function() preview.Toggle(CM.frame, e) end
+		end
 
 		Header(info, L("Колесо эмоций (G)", "Emote wheel (G)"))
 		Lbl(info, L("ЛКМ по слоту — поставить выбранную эмоцию, ПКМ — очистить слот.", "LMB on a slot — put the selected emote, RMB — clear."), "HS2_CM_Small", C.ink, 2)
@@ -672,6 +691,7 @@ local function BuildList()
 
 		b.DoClick = function()
 			if CM.sel[CM.tab] == key then return end
+			HS2.EmotePreview.Stop(CM.frame)
 			Snd("click")
 			CM.sel[CM.tab] = key
 			CM.confirm = nil
@@ -692,6 +712,10 @@ function CM.Refresh()
 		end
 	end
 	BuildList()
+	if IsValid(CM.frame) then
+		local tab, id = Cur()
+		if not HS2.EmotePreview.Active(CM.frame, tab == "emote" and HS2_EMOTE_BY_ID[id]) then HS2.EmotePreview.Stop(CM.frame) end
+	end
 	BuildInfo()
 	UpdatePreview()
 end
@@ -774,6 +798,7 @@ local function Build(main, W, H)
 		end
 		b.DoClick = function()
 			if CM.tab == t.key or #tabs < 2 then return end
+			HS2.EmotePreview.Stop(CM.frame)
 			Snd("click")
 			CM.tab = t.key
 			CM.confirm = nil
@@ -892,6 +917,7 @@ function HS2_OpenCharMenu(section)
 	fr:DockPadding(0, 0, 0, 0)
 	fr:MakePopup()
 	fr:SetKeyboardInputEnabled(false)
+	fr.OnRemove = function(s) HS2.EmotePreview.Stop(s) end
 	if HS2_UIFrameSounds then HS2_UIFrameSounds(fr) end
 	fr.Paint = function(s, w, h)
 		Plate(4, 4, w - 8, h - 8, C.navy, 250, 3)
