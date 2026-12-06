@@ -1,7 +1,3 @@
-if SERVER then
-    AddCSLuaFile()
-end
-
 GCAL = GCAL or {}
 GCAL.Anims = GCAL.Anims or {}
 GCAL.ActiveTracks = GCAL.ActiveTracks or {}

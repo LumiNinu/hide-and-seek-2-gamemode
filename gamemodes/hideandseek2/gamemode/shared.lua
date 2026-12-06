@@ -575,6 +575,7 @@ do
 		AddCSLuaFile("skins.lua")
 		AddCSLuaFile("hs2_gear.lua")
 		AddCSLuaFile("hs2_flashgesture.lua")
+		AddCSLuaFile("addons/hs2_gcal/hs2_gcal_init.lua")
 		AddCSLuaFile("hs2_voicemod.lua")
 		AddCSLuaFile("hs2_pillfix.lua")
 		AddCSLuaFile("hs2_pilltweaks.lua")
@@ -825,6 +826,7 @@ team.SetUp(TEAM_HS_KILLER, "Killer", Color(220, 60, 60), false)
 -- запрет пилл паков из P-меню: бан-лист, возвраты, блок применения
 include("hs2_pillban.lua")
 -- аддоны коллекции Workshop, встроенные в режим (пиллы и т.д.): до pillfix/pillban
+include("addons/hs2_gcal/hs2_gcal_init.lua")
 include("hs2_addons.lua")
 -- фонарик выживших (F) + руки hs2_hands: после team.SetUp и конваров
 include("hs2_gear.lua")

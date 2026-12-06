@@ -382,6 +382,9 @@ end
 GCAL.ImportedFiles = GCAL.ImportedFiles or {}
 
 local importedFileSet = {}
+for _, path in ipairs(GCAL.ImportedFiles) do
+    importedFileSet[path] = true
+end
 
 -- Auto-Import Legacy Animations from other addons
 local function GCAL_ImportLegacy()

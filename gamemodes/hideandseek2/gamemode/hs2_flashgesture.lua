@@ -10,7 +10,7 @@ local gesture = {}
 HS2.FlashGesture = gesture
 
 local function Backend()
-	local layer = rawget(_G, "GCAL")
+	local layer = HS2.GCAL
 	if istable(layer) and layer.ManualFirstPersonDraw and isfunction(layer.PlaySegment) then return layer end
 end
 
@@ -41,7 +41,7 @@ end
 
 function gesture.Play()
 	local layer = Backend()
-	if not layer then return "bundled GCAL is unavailable", 1 end
+	if not layer then return "GCAL: " .. (HS2.GCALStatus or "embedded loader not initialized"), 1 end
 	local ply = LocalPlayer()
 	local weapon = IsValid(ply) and ply:GetActiveWeapon()
 	if not IsValid(weapon) or weapon:GetHoldType() == "duel" then
@@ -301,6 +301,7 @@ function gesture.PrintStatus(ply)
 	local layer = Backend()
 	local track = OwnedTrack(layer)
 	print("[HS2 FLASH] gcal=" .. tostring(layer ~= nil)
+		.. " source=" .. (HS2.GCALStatus or "uninitialized")
 		.. " track=" .. tostring(track and track.curSegment or "none")
 		.. " cycle=" .. tostring(track and track.cycle or 0))
 	print("[HS2 FLASH] weapon=" .. (IsValid(weapon) and weapon:GetClass() or "none")

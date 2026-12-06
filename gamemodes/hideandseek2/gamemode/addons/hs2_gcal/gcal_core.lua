@@ -1983,7 +1983,7 @@ if CLIENT then
     end
     GCAL.GetTrackBlendFactor = GetTrackBlendFactor
 
-    include("gcal/gcal_tpik.lua")
+    include((GM and GM.FolderName or "hideandseek2") .. "/gamemode/addons/hs2_gcal/gcal_tpik.lua")
     local tpik = GCAL.InstallTPIK({
         GetTrackBlendFactor = GetTrackBlendFactor,
         BoneLocalMatrix = BoneLocalMatrix,

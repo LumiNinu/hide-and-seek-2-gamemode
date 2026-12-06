@@ -18,18 +18,59 @@
 ]]
 
 
+local root = (GM and GM.FolderName or "hideandseek2") .. "/gamemode/addons/hs2_gcal/"
+local sharedFiles = {"gcal_shim.lua", "gcal_lerp.lua", "gcal_core.lua", "gcal_compat.lua", "gcal_mp.lua", "gcal_base_anims.lua"}
+local clientFiles = {"gcal_tpik.lua", "gcal_menu.lua", "gcal_legs.lua", "gcal_debug_menu.lua"}
+
+if GCAL and HS2.GCAL == GCAL then return end
+
 if SERVER then
-    AddCSLuaFile("gcal/gcal_lerp.lua")
-    AddCSLuaFile("gcal/gcal_tpik.lua")
-    AddCSLuaFile("gcal/gcal_core.lua")
-    AddCSLuaFile("gcal/gcal_compat.lua")
-    AddCSLuaFile("gcal/gcal_legs.lua")
-    AddCSLuaFile("gcal/gcal_base_anims.lua")
-    AddCSLuaFile("gcal/gcal_menu.lua")
-    AddCSLuaFile("gcal/gcal_mp.lua")
-    AddCSLuaFile("gcal/gcal_debug_menu.lua")
-    AddCSLuaFile("autorun/client/gcal_menu_autorun.lua")
+    for _, path in ipairs(sharedFiles) do AddCSLuaFile(root .. path) end
+    for _, path in ipairs(clientFiles) do AddCSLuaFile(root .. path) end
+
+    util.AddNetworkString("GCAL_Play")
+    util.AddNetworkString("GCAL_Stop")
+    util.AddNetworkString("VManip_SimplePlay")
+    util.AddNetworkString("VManip_StopHold")
+
+    local downloads = GetConVar("hs2_addons_fastdl")
+    if downloads and downloads:GetBool() then
+        for _, name in ipairs({"logo", "pridelogo", "squarelogo"}) do
+            resource.AddFile("materials/gcal/" .. name .. ".vmt")
+        end
+        for _, name in ipairs({"c_cusvmanipgrenade", "c_vmanip", "c_vmanipgrenade", "c_vmanipinteract", "c_vmaniplegs", "c_vmanipvault", "old/c_vmanip"}) do
+            resource.AddFile("models/" .. name .. ".mdl")
+        end
+    end
 end
+
+-- Workshop autoruns execute first. Reuse the same tables, animation registry and hook IDs.
+local preloaded = istable(GCAL) and isfunction(GCAL.Play) and isfunction(GCAL.GetTrack)
+local ok, err = xpcall(function()
+    include(root .. "gcal_shim.lua")
+    include(root .. "gcal_lerp.lua")
+    include(root .. "gcal_core.lua")
+    if CLIENT then include(root .. "gcal_menu.lua") end
+    include(root .. "gcal_compat.lua")
+    include(root .. "gcal_mp.lua")
+    if CLIENT then include(root .. "gcal_legs.lua") end
+    include(root .. "gcal_base_anims.lua")
+    if CLIENT then include(root .. "gcal_debug_menu.lua") end
+
+    assert(GCAL.ManualFirstPersonDraw and isfunction(GCAL.Play) and isfunction(GCAL.GetTrack)
+        and (SERVER or isfunction(GCAL.PlaySegment)), "incomplete GCAL armature API")
+end, debug.traceback)
+
+if not ok then
+    HS2.GCALStatus = "embedded load failed (see [HS2 GCAL] in console)"
+    ErrorNoHalt("[HS2 GCAL] " .. tostring(err) .. "\n")
+    return
+end
+
+HS2.GCAL = GCAL
+HS2.GCALStatus = preloaded and "embedded (reused existing registry)" or "embedded"
+print("[HS2 GCAL] " .. HS2.GCALStatus)
+if preloaded then return end
 
 -- Kept script-local so error diagnostics and conflict detection share one source.
 local conflictingWorkshopAddons = {
@@ -49,6 +90,8 @@ local function GCAL_MatchesOwnPath(value)
     value = string.lower(tostring(value or ""))
     return string.find(value, "addons/gcal/", 1, true) ~= nil
         or string.find(value, "addons\\gcal\\", 1, true) ~= nil
+        or string.find(value, "addons/hs2_gcal/", 1, true) ~= nil
+        or string.find(value, "addons\\hs2_gcal\\", 1, true) ~= nil
         or string.find(value, "lua/gcal/", 1, true) ~= nil
         or string.find(value, "lua\\gcal\\", 1, true) ~= nil
         or string.find(value, "gcal_init.lua", 1, true) ~= nil
@@ -604,17 +647,6 @@ if CLIENT then
         return false, result
     end
 
-    include("gcal/gcal_lerp.lua")
-    include("gcal/gcal_core.lua")
-    include("gcal/gcal_menu.lua")
-    include("gcal/gcal_compat.lua")
-    include("gcal/gcal_mp.lua")
-    include("gcal/gcal_legs.lua")
-    include("gcal/gcal_base_anims.lua")
-    include("gcal/gcal_debug_menu.lua")
-    
-    print("GCAL (Client) Initialized! :3")
-
     timer.Simple(1, function()
         local prideConVar = GetConVar("gcal_pride")
         if not prideConVar or not prideConVar:GetBool() then return end
@@ -706,21 +738,6 @@ if CLIENT then
 end
 
 if SERVER then
-    util.AddNetworkString("GCAL_Play")
-    util.AddNetworkString("GCAL_Stop")
-    
-    -- Backward compatibility networking
-    util.AddNetworkString("VManip_SimplePlay")
-    util.AddNetworkString("VManip_StopHold")
-
-    include("gcal/gcal_lerp.lua")
-    include("gcal/gcal_core.lua")
-    include("gcal/gcal_compat.lua")
-    include("gcal/gcal_mp.lua")
-    include("gcal/gcal_base_anims.lua")
-    
-    print("GCAL (Server) Initialized! :3")
-
     concommand.Add("gcal_menu_open", function(ply)
         if IsValid(ply) then
             ply:ConCommand("gcal_menu_open")
