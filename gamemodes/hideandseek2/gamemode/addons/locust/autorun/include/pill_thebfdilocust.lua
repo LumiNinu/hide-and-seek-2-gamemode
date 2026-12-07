@@ -62,6 +62,42 @@ hook.Add("Think", "TrackPillCostumes_locust", function()
 end)
 
 local LocustBotFinish, LocustCancelExit
+
+local function MarkLocustTVSurvivors(pill, now)
+    local radiusSqr = 350 * 350
+    local ends = math.ceil(now + 5)
+    for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+        if HS2_WH_IsLiveSurvivor(target) then
+            local pos = target:GetPos()
+            for _, tv in ipairs(pill.locust_tvtable) do
+                if IsValid(tv) and tv:GetPos():DistToSqr(pos) <= radiusSqr then
+                    if target:GetNWInt("OutlineEntity_locust_gen", 0) < ends then
+                        target:SetNWInt("OutlineEntity_locust_gen", ends)
+                    end
+                    break
+                end
+            end
+        end
+    end
+end
+
+local function StartLocustTVScan(ply, pill)
+    local id = "HS2_LocustTVScan_" .. pill:EntIndex()
+    if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) or HS2.GetPillEnt(ply) ~= pill then return end
+    MarkLocustTVSurvivors(pill, CurTime())
+    if timer.Exists(id) then return end
+    local round = HS2.RoundStartTime
+    pill:CallOnRemove(id, function() timer.Remove(id) end)
+    timer.Create(id, 0.5, 0, function()
+        if not IsValid(pill) or #pill.locust_tvtable == 0 or HS2.RoundStartTime ~= round
+            or not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER) or HS2.GetPillEnt(ply) ~= pill then
+            timer.Remove(id)
+            return
+        end
+        MarkLocustTVSurvivors(pill, CurTime())
+    end)
+end
+
 if SERVER then
     AddCSLuaFile()
     util.AddNetworkString('locust_jumpscare_gen')
@@ -845,7 +881,6 @@ pk_pills.register('PIll_locust_ah', {
                             -- Sound
                             sound.Play("physics/glass/glass_sheet_break1.wav", locusttv:GetPos(), 75, 100, 1)
 
-                            hook.Remove("Think", "LocustTVThink_" .. locusttv:EntIndex()) 
                             table.remove(ent.locust_tvtable, i)
                             break
                         end
@@ -861,24 +896,10 @@ pk_pills.register('PIll_locust_ah', {
                                 break
                             end
                         end
-                        hook.Remove("Think", "LocustTVThink_" .. locusttv:EntIndex()) 
                     end)
                 end)
 
-                local nextWH = 0
-                local function MarkAllLivingSurvivors()
-                    for _, person in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-                        if HS2_WH_IsLiveSurvivor(person) then
-                            person:SetNWInt("OutlineEntity_locust_gen", CurTime() + 5)
-                        end
-                    end
-                end
-                MarkAllLivingSurvivors()
-                hook.Add("Think", "LocustTVThink_" .. locusttv:EntIndex(), function()
-                    if not IsValid(locusttv) or CurTime() < nextWH then return end
-                    nextWH = CurTime() + 0.5
-                    MarkAllLivingSurvivors()
-                end)
+                StartLocustTVScan(ply, ent)
 
 
             end

@@ -2196,6 +2196,7 @@ function HS2_OpenAdminMenu()
 			"Радиус установки чернильного порта (первое умение Bendy Redrawn), юниты. 0 — без лимита. Рекомендуется 1500")
 
 		Group("EYX")
+		Num(HS2_TR("EYX: урон теневого прыжка", "EYX: shadow leap damage", "EYX: dano do salto sombrio", "EYX: daño del salto sombrío"), "hs2_eyx_leap_damage", 1, 100)
 		Tip(Num("EYX: радиус урона в прыжке", "hs2_eyx_leap_radius", 45, 160, 5),
 			"Радиус урона EYX во время прыжка, юниты. Рекомендуется 80")
 

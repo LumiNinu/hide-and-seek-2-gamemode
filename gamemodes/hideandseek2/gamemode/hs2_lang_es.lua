@@ -748,7 +748,7 @@ for k, v in pairs({
     ["hs2_bonnie_rush_kmh"] = "Velocidad de carrera de Bonnie durante el impulso Rushdown (carrera normal del asesino — 38.5). Recomendado: 55",
     ["hs2_bonnie_rush_time"] = "Cuántos segundos dura el impulso. 0 = habilidad desactivada. Recomendado: 3",
     ["hs2_bonnie_rush_cd"] = "Recarga del impulso después de terminar. Recomendado: 25",
-    ["hs2_lms_default_duration"] = "Duración del último superviviente si no se pudo leer la duración del archivo mp3 de la pista de LMS. Recomendado: 100",
+    ["hs2_lms_default_duration"] = "Duración fija de LMS. Si el servidor usa la duración musical, se aplica a pistas sin duración declarada.",
     ["hs2_double_trouble_force"] = "Activado — siempre dos asesinos por ronda si hay al menos 3 jugadores en el servidor, ignorando el umbral anterior. Los asesinos no se dañan entre sí; en LMS, ambos asesinos y el último superviviente siempre se ven. Recomendado: desactivado",
     ["hs2_chat_cmds"] = "Activado — los admins escriben en el chat !respawn <nick>, !respawnall, !start, !stop, !killer <nick>, !goto, !bring, !slay, !help. Aparece una pista a la derecha del chat, y Tab completa el comando. Los jugadores normales no tienen acceso a los comandos. Recomendado: activado",
     ["hs2_addons_fastdl"] = "Los modelos, texturas y sonidos de los addons integrados en el modo (píldoras, etc.) se añaden a las descargas (resource.AddFile). Se necesita sv_downloadurl; de lo contrario, la descarga es lenta. Se aplica después de cambiar de mapa. Recomendado: activado",

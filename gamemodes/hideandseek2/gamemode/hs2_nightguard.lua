@@ -431,24 +431,28 @@ if SERVER then
 		timer.Remove("HS2_NGTether" .. p:EntIndex())
 		local k = p.HS2_NGTetherK
 		p.HS2_NGTetherK = nil
+		p.HS2_NGTetherStage = nil
 		p:SetNWEntity("HS2_NGTetherEnt", NULL)
 		p:SetNWFloat("HS2_NGTetherUntil", 0)
 		HS2_KitSpeedFx(p, "cap", 0, 0)
 		if IsValid(k) then
-			local lockUntil = 0
-			for _, other in ipairs(player.GetAll()) do
-				if other ~= p and other.HS2_NGTetherK == k then
-					lockUntil = math.max(lockUntil, other:GetNWFloat("HS2_NGTetherUntil", 0))
+			local lockUntil, invertUntil = 0, 0
+			for _, other in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+				if other.HS2_NGTetherK == k and HS2_WH_IsLiveSurvivor(other) then
+					local ends = other:GetNWFloat("HS2_NGTetherUntil", 0)
+					lockUntil = math.max(lockUntil, ends)
+					if other.HS2_NGTetherStage == 3 then invertUntil = math.max(invertUntil, ends) end
 				end
 			end
 			k:SetNWFloat("HS2_NGTetherAbilityUntil", lockUntil)
-			HS2_KitSpeedFx(k, "cap", 0, 0)
-			if k:GetNWFloat("HS2_InvertUntil", 0) > CurTime() then k:SetNWFloat("HS2_InvertUntil", 0) end
-			if (k.HS2_NGBlurBy == p) and k:GetNWFloat("HS2_BlurUntil", 0) > CurTime() then
-				k:SetNWFloat("HS2_BlurUntil", CurTime() + 0.6)
-				k:SetNWFloat("HS2_BlurLen", 0.6)
+			k:SetNWFloat("HS2_InvertUntil", invertUntil)
+			HS2_KitSpeedFx(k, "cap", 0, 0, p)
+			if k.HS2_NGBlurBy == p then
+				local fade = math.Clamp(k:GetNWFloat("HS2_BlurUntil", 0) - CurTime(), 0, 0.6)
+				k:SetNWFloat("HS2_BlurUntil", CurTime() + fade)
+				k:SetNWFloat("HS2_BlurLen", fade)
+				k.HS2_NGBlurBy = nil
 			end
-			k.HS2_NGBlurBy = nil
 		end
 	end
 
@@ -456,9 +460,11 @@ if SERVER then
 		EndTether(p)
 		local untilT = CurTime() + len
 		p.HS2_NGTetherK = k
+		p.HS2_NGTetherStage = stage
 		p:SetNWEntity("HS2_NGTetherEnt", k)
 		p:SetNWFloat("HS2_NGTetherUntil", untilT)
-		k:SetNWFloat("HS2_NGTetherAbilityUntil", untilT)
+		k:SetNWFloat("HS2_NGTetherAbilityUntil", math.max(k:GetNWFloat("HS2_NGTetherAbilityUntil", 0), untilT))
+		if stage == 3 then k:SetNWFloat("HS2_InvertUntil", math.max(k:GetNWFloat("HS2_InvertUntil", 0), untilT)) end
 		
 		-- Скорости в зависимости от стадии
 		local guardSpeed, killerSpeed
@@ -534,14 +540,14 @@ if SERVER then
 					timer.Remove(activeStunTimer)
 				end
 			end)
+			StartTether(p, k, len, stage)
 			if stage == 2 then
 				HS2_KitDisorient(k, len, 0.8, nil, p)
 				k.HS2_NGBlurBy = p
 			elseif stage == 3 then
 				HS2_KitDisorient(k, math.max(0.3, CV("hs2_ng_taser_blur3", 2)), 1, nil, p)
-				k:SetNWFloat("HS2_InvertUntil", CurTime() + len)
+				k.HS2_NGBlurBy = p
 			end
-			StartTether(p, k, len, stage)
 			if HS2_KitReward then HS2_KitReward(p, "hit", "tz" .. k:EntIndex()) end
 			sound.Play(SND.zap, KillerPos(k), 85, 90 + stage * 5, 1)
 			FX(2, k, KillerPos(k), vector_origin, true)
@@ -688,7 +694,7 @@ if SERVER then
 		for _, g in ipairs(player.GetAll()) do
 			if g ~= v and g.HS2_NGTetherK == v then EndTether(g) end
 		end
-		if IsValid(v.HS2_NGTetherK) then HS2_KitSpeedFx(v.HS2_NGTetherK, "cap", 0, 0, v) v.HS2_NGTetherK:SetNWFloat("HS2_InvertUntil", 0) end
+		if v.HS2_NGTetherK then EndTether(v) end
 	end)
 
 	HS2_RegisterKit(ID, KIT)

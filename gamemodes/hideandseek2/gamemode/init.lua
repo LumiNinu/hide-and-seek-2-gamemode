@@ -253,7 +253,7 @@ end)
 -- Залипший DisablePillMovement/Freeze держал игрока на месте до следующего раунда, а
 -- OnHold/isInvisible блокировали ЛКМ нового пилла. Снимаем всё: перед apply, при снятии
 -- пилла (RestorePill и удаление костюма), при смерти и в конце раунда.
-local PACK_PLY_FLAGS = { "OnHold", "isInvisible", "InvisEYX", "isOnCooldown", "wallsdelay", "_isSilent", "_postKillCooldown", "_akaKillBusy", "grab", "HS2_OniKillLock", "HS2_ExeDashHold", "_rpp_standstilldur" }
+local PACK_PLY_FLAGS = { "OnHold", "isInvisible", "InvisEYX", "isOnCooldown", "wallsdelay", "_isSilent", "_postKillCooldown", "_akaKillBusy", "grab", "HS2_OniKillLock", "HS2_ExeDashHold", "HS2_EYXLeapFreeze", "_rpp_standstilldur" }
 local PACK_PLY_NWBOOLS = { "DisablePillMovement", "CinematicCamera", "PRwallhaks", "AkaManto_SilentMode", "AkaManto_PostKillCooldown", "DisableChaseMusic", "isPlayingDeathAnim" }
 local PACK_PLY_NWINTS = { -- блоки движения Gentoi-паков «до момента времени»
 	"DisableMovement_jumpscare_pill_bon", "DisableMovement_jumpscare_pill_bon_withered",
@@ -4149,6 +4149,7 @@ HS2_AdminConVars = {
 	hs2_flash_brightness = true, hs2_flash_others_max = true, hs2_flash_fallback = true, hs2_nv_range = true,
 	hs2_door_bust_kmh = true, hs2_exe_boost_chase_kmh = true,
 	hs2_bendy_cards_max = true, hs2_bendy_slow_time = true, hs2_bendy_card_immune = true, hs2_bendy_pull_range = true, hs2_bendy_portal_range = true,
+	hs2_eyx_leap_damage = true, hs2_eyx_leap_radius = true,
 	hs2_pill_m1_cd = true, hs2_pill_melee_range = true, hs2_pill_melee_width = true, hs2_pill_melee_height = true, hs2_attack_hitbox_time = true,
 	hs2_pill_cam_collide = true, hs2_oni_exit_root = true, hs2_oni_exit_stun = true, hs2_oni_exit_radius = true,
 	hs2_bonnie_rush_kmh = true, hs2_bonnie_rush_time = true, hs2_bonnie_rush_cd = true,

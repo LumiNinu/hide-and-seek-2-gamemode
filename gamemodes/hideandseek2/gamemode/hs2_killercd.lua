@@ -60,7 +60,7 @@ HS2_KILLER_CD_NW = {
 	},
 	Sonic_EYX = {
 		[1] = { key = "invisibleCD", total = 20, from = "end" },
-		[2] = { key = "jumpCD", total = 20, from = "end" },
+		[2] = { key = "jumpCD", total = 20, from = "end", kind = "f" },
 	},
 }
 

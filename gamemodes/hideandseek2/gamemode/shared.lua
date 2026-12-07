@@ -247,6 +247,7 @@ HS2_DEFAULTS_GEAR = {
 	hs2_bendy_pull_width = "180",     -- Bendy: ширина фронтального объёма притягивания, юниты
 	hs2_bendy_pull_height = "120",    -- Bendy: высота фронтального объёма притягивания, юниты
 	hs2_bendy_portal_range = "1500",  -- Bendy Redrawn: дальность установки чернильного порта, юниты (0 = без лимита)
+	hs2_eyx_leap_damage = "50",       -- EYX: урон по одной цели за теневой прыжок
 	hs2_eyx_leap_radius = "80",       -- EYX: радиус урона во время прыжка, юниты
 	hs2_pill_m1_damage = "30",         -- обычный удар пилла; добивание при HP <= урону
 	hs2_pill_m1_cd = "1.5",             -- пиллы: перезарядка ЛКМ, сек
@@ -354,6 +355,7 @@ do
 	CreateConVar("hs2_flash_fov", G.hs2_flash_fov, flags, "Flashlight beam width (degrees)")
 	CreateConVar("hs2_flash_brightness", G.hs2_flash_brightness, flags, "Flashlight brightness")
 	CreateConVar("hs2_flash_others_max", G.hs2_flash_others_max, flags, "Max other players' flashlights rendered as shadowed lights (nearest / in view)", 0, 7)
+	CreateConVar("hs2_eyx_leap_damage", G.hs2_eyx_leap_damage, flags, "EYX leap damage per target", 1, 100)
 	CreateConVar("hs2_pill_m1_damage",G.hs2_pill_m1_damage,flags,"Pill M1 damage and lethal finisher threshold",1,200)
 	-- остальные настройки HS2_DEFAULTS_GEAR без особого описания: одной строкой
 	for _, n in ipairs({ "hs2_flash_fallback", "hs2_nv_range", "hs2_door_bust_kmh", "hs2_exe_boost_chase_kmh",

@@ -1500,9 +1500,9 @@ end)
                 surface.DrawTexturedRect(xaxis + iconsize * 0.1, yaxis + iconsize * 0.16, iconsize * 0.8, iconsize * 0.8) -- HS2: иконка крупнее, отступ сверху под клавишу
             
 
-                if pillentity:GetNWInt("jumpCD") > CurTime() then
+                if pillentity:GetNWFloat("jumpCD") > CurTime() then
                     local yaxis_bar = yaxis + iconsize
-                    local iconsize_bar = math.Clamp((pillentity:GetNWInt("jumpCD") - CurTime() ) / 20, 0, 1)
+                    local iconsize_bar = math.Clamp((pillentity:GetNWFloat("jumpCD") - CurTime() ) / 20, 0, 1)
 
                     local lerpfactoriconsize_bar = Lerp(iconsize_bar, screenW / 12, 0)
                     local lerpfactoriyaxis_bar = Lerp(iconsize_bar, yaxis, yaxis_bar)
@@ -3744,7 +3744,7 @@ attack2 = {
 },
 
     eyx_initialize=function(ply,ent, puppet)
-        ent:SetNWInt("jumpCD", 0)
+        ent:SetNWFloat("jumpCD", 0)
         ent:SetNWInt("invisibleCD", 0)
     end,
 
@@ -3761,77 +3761,64 @@ attack2 = {
 	
 	-- Jump Attack Spacebar Function 
     jump = function(ply, ent)
-	    if ply.isInvisible == true then return end
-        if ply:GetNWInt(ply:SteamID().."EYX_LEAPCOOLDOWN") == 1 then
-            
-        else
-            ent:PillAnim("startleap")
-            ent:PillSound("leap")
-    
-            
-            ply:Freeze(true)
+        if not SERVER or not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+            or not IsValid(ent) or HS2.GetPillEnt(ply) ~= ent or ply.isInvisible
+            or ply:IsFlagSet(FL_FROZEN) or HS2_KillerAbilityBlocked(ply, IN_JUMP) then return end
 
+        local now = CurTime()
+        if ent:GetNWFloat("jumpCD", 0) > now then return end
+        ent:SetNWFloat("jumpCD", now + 20)
+        ent:PillAnim("startleap")
+        ent:PillSound("leap")
+        ply.HS2_EYXLeapFreeze = ent
+        ply:Freeze(true)
 
+        local round = HS2.RoundStartTime
+        local timerName = "HS2_EYXLeap_" .. ent:EntIndex()
+        local function IsCurrent()
+            return IsValid(ent) and HS2.GetPillEnt(ply) == ent and HS2.RoundStartTime == round
+                and HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
+        end
+        local function Release()
+            if IsValid(ply) and ply.HS2_EYXLeapFreeze == ent then
+                ply.HS2_EYXLeapFreeze = nil
+                ply:Freeze(false)
+            end
+        end
+        ent:CallOnRemove(timerName, function()
+            timer.Remove(timerName)
+            Release()
+        end)
 
-    
-            local damageActive = true
-    
-            timer.Simple(0.38, function()
-                ent:PillAnim("leap")
+        timer.Simple(0.38, function()
+            if not IsCurrent() then Release() return end
+            ent:PillAnim("leap")
+            ply:SetVelocity(ply:GetForward() * 1700 + Vector(0, 0, 250))
 
-                local forwardVelocity = ply:GetForward() * 1700 -- Adjust the forward velocity as needed
-                local upwardVelocity = Vector(0, 0, 250) -- Adjust the upward velocity as needed
-                local leapVelocity = forwardVelocity + upwardVelocity
-                ply:SetVelocity(leapVelocity)
-    
-                -- Continuously damage entities around the player while in leap animation
-                local function damageEntities()
-                    if not IsValid(ply) or not IsValid(ent) or not damageActive then
-                        return
-                    end
-    
-                    for _, v in pairs(ents.FindInSphere(ent:GetPos(), HS2_CVN("hs2_eyx_leap_radius", 80))) do
-                        if HS2_PillSkipTarget and HS2_PillSkipTarget(v, ply) then continue end -- r22: только живые выжившие (в Double Trouble не задевает второго киллера)
-                        if v ~= ply and v:Health() > 0 and (v:IsPlayer() or v:IsNPC()) then
-                            v:TakeDamage(999999, ply)
-                        end
+            local radius = math.max(0, HS2_CVN("hs2_eyx_leap_radius", 80))
+            local damage = HS2_CVN("hs2_eyx_leap_damage", 50)
+            local hit = {}
+            timer.Create(timerName, 0.1, 10, function()
+                if not IsCurrent() then timer.Remove(timerName) Release() return end
+                local origin = ply:WorldSpaceCenter()
+                for _, target in ipairs(ents.FindInSphere(origin, radius)) do
+                    if not hit[target] and HS2_WH_IsLiveSurvivor(target) and HS2_PillVictimOK(target, ply)
+                        and HS2_AbilityClearLine(origin, target:WorldSpaceCenter()) then
+                        hit[target] = true
+                        target:TakeDamage(damage, ply, ent)
                     end
                 end
-    
-                -- Create a timer to call `damageEntities` every frame (or every few milliseconds)
-                local damageTimer = timer.Create("damage_heartbeat_" .. ply:EntIndex(), 0.1, 0, function()
-                    damageEntities()
-                end)
-    
-                timer.Simple(1.05, function()
-                    if not (IsValid(ply) and IsValid(ent)) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
-                    local forwardVelocity = ply:GetForward() * -1000 -- Adjust the forward velocity as needed
-                    local upwardVelocity = Vector(0, 0, -1000) -- Adjust the upward velocity as needed
-                    local leapVelocity = forwardVelocity + upwardVelocity
-                    ply:SetVelocity(leapVelocity)
-    
-                    ent:PillAnim("land")
-                    ent:PillSound("land")
-    
-                    -- Stop the damage logic
-                    damageActive = false
-                    timer.Remove("damage_heartbeat_" .. ply:EntIndex())
-    
-                    timer.Simple(1.6, function()
-     if not IsValid(ply) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
-     
-                            ply:Freeze(false)
-
-                    end)
-                end)
-    
-                ply:SetNWInt(ply:SteamID().."EYX_LEAPCOOLDOWN", 1)
-                ent:SetNWInt("jumpCD", CurTime() + 20)
-                timer.Create(ply:SteamID().."leapcooldown", 20.0, 1, function()
-                    ply:SetNWInt(ply:SteamID().."EYX_LEAPCOOLDOWN", 0)
-                end)
             end)
-        end
+
+            timer.Simple(1.05, function()
+                timer.Remove(timerName)
+                if not IsCurrent() then Release() return end
+                ply:SetVelocity(ply:GetForward() * -1000 + Vector(0, 0, -1000))
+                ent:PillAnim("land")
+                ent:PillSound("land")
+                timer.Simple(1.6, Release)
+            end)
+        end)
     end
 })
 
