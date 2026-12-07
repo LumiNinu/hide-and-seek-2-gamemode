@@ -11,10 +11,13 @@ local shapeNear = CreateConVar("mm_shape_near_radius", "200", shapeFlags,
 local shapeObserver = CreateConVar("mm_shape_observer_radius", "250", shapeFlags,
     "Distance for checking whether an actor watches Myers entering Shape", 0, 2000)
 H.Abilities = {
-	{id="pulse",name=HS2_TR and HS2_TR("Импульс обнаружения","Detection Pulse") or "Detection Pulse",cooldown=30},
-	{id="reality",name=HS2_TR and HS2_TR("Разлом реальности","Reality Tear") or "Reality Tear",cooldown=40},
-	{id="blackout",name=HS2_TR and HS2_TR("Затмение","Blackout") or "Blackout",cooldown=45}
+    {id="pulse", name="Detection Pulse", name_ru="Импульс обнаружения", name_pt="Pulso de detecção", name_es="Pulso de detección", cooldown=30},
+    {id="reality", name="Reality Tear", name_ru="Разлом реальности", name_pt="Fenda da realidade", name_es="Grieta de realidad", cooldown=40},
+    {id="blackout", name="Blackout", name_ru="Затмение", name_pt="Apagão", name_es="Apagón", cooldown=45}
 }
+function H.AbilityName(ability)
+    return HS2_TR and HS2_TR(ability.name_ru, ability.name, ability.name_pt, ability.name_es) or ability.name
+end
 function H.Weapon(p)
     if not IsValid(p) or not p:IsPlayer() or not p:Alive() then return end
     local w=p:GetActiveWeapon()

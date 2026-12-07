@@ -1198,9 +1198,12 @@ local function RunnerAdrenaline(ply, roundStart, walkKmh, runKmh, duration)
 		HS2_KitGaitFx(ply, walkKmh, runKmh, duration)
 		HS2_KitSpeedFx(ply, "set", HS2_KmhToU(walkKmh), duration)
 		if HS2_Toast then
-			HS2_Toast(ply, HS2_TR(
-				string.format("Адреналин: бег %d км/ч, ходьба %d км/ч", math.Round(runKmh), math.Round(walkKmh)),
-				string.format("Adrenaline: sprint %d km/h, walk %d km/h", math.Round(runKmh), math.Round(walkKmh))), 0)
+			local text = HS2_TR(ply,
+				"Адреналин: бег %d км/ч, ходьба %d км/ч",
+				"Adrenaline: sprint %d km/h, walk %d km/h",
+				"Adrenalina: corrida %d km/h, caminhada %d km/h",
+				"Adrenalina: carrera %d km/h, marcha %d km/h")
+			HS2_Toast(ply, string.format(text, math.Round(runKmh), math.Round(walkKmh)), 0)
 		end
 	end)
 end
@@ -1325,7 +1328,10 @@ local function FinishRunnerChannel(ply, silent)
 	ply:SetNWFloat("HS2_RunnerHealActiveUntil", 0)
 	ply:SetNWFloat("HS2_RunnerHealResultUntil", not silent and CurTime() + 1.5 or 0)
 	if not silent and channel.healed > 0 then
-		if HS2_Toast then HS2_Toast(ply, HS2_TR("Второе дыхание: +", "Catch Breath: +") .. math.floor(channel.healed + 0.5) .. " HP", 1) end
+		if HS2_Toast then
+			local text = HS2_TR(ply, "Второе дыхание: +%d ОЗ", "Catch Breath: +%d HP", "Recuperar o fôlego: +%d PV", "Recuperar el aliento: +%d PS")
+			HS2_Toast(ply, string.format(text, math.floor(channel.healed + 0.5)), 1)
+		end
 	end
 end
 

@@ -56,9 +56,9 @@ HS2_EMOTES = {
 	{ am4 = true, id = "lowrider", ru = "Гангста-стиль", en = "Nuthin But A G Thang", es = "Nuthin' But A \"G\" Thang", pt = "Nuthin' But A \"G\" Thang", seq = "amod_fortnite_lowrider", dur = 8.0, price = 1300, loop = true, loopCycle = 0.0617283950617284, loopRepeatTime = 10.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_LowRider_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_LowRider_2.mp3" , actSoundFirst = 20.93333, actSoundRepeat = 20.26666, actSoundStartDelay = 0, actSoundExtraDelay = 0.66667, actSoundRepeatDelay = 0 },
 	{ am4 = true, id = "bygone", ru = "Take On Me", en = "Take On Me", es = "Take On Me", pt = "Take On Me", seq = "amod_fortnite_bygone", dur = 8.0, price = 1200, loop = true, loopCycle = 0.044692737430167, loopRepeatTime = 11.4, snd0 = "actmod/i_act/am4/fortnite/Emote_Bygone_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Bygone_2.mp3" , actSoundFirst = 11.93333, actSoundRepeat = 11.4, actSoundStartDelay = 0, actSoundExtraDelay = 0.53333, actSoundRepeatDelay = 0 },
 	{ am4 = true, id = "telenovela", ru = "Havana", en = "Havana", es = "Havana", pt = "Havana", seq = "amod_fortnite_telenovela", dur = 8.0, price = 1100, loop = true, loopCycle = 0.06164383561643, loopRepeatTime = 9.13333, snd0 = "actmod/i_act/am4/fortnite/Emote_Telenovela_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_Telenovela_2.mp3" , actSoundFirst = 19.26, actSoundRepeat = 18.66, actSoundStartDelay = 0, actSoundExtraDelay = 0.6, actSoundRepeatDelay = 0 },
-	{ am4 = true, id = "funktime", ru = "Фанк-тайм", en = "Funky Time", es = "Hora funky", seq = "amod_fortnite_funktime", dur = 8.0, price = 900, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Funktime01.mp3" },
+	{ am4 = true, id = "funktime", ru = "Фанк-тайм", en = "Funky Time", pt = "Funky Time", es = "Hora funky", seq = "amod_fortnite_funktime", dur = 8.0, price = 900, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_Funktime01.mp3" },
 	{ am4 = true, id = "dancediscot3", ru = "Дискомания", en = "Disco Fever", es = "Fiebre de disco", pt = "Embalos da Discoteca", seq = "amod_fortnite_dancediscot3", dur = 8.0, price = 850, loop = true, loopCycle = 0.02230483271375, loopRepeatTime = 8.76667, snd = "actmod/i_act/am4/fortnite/Emote_Disco.mp3" , actSoundFirst = 8.54, actSoundRepeat = 8.54, actSoundStartDelay = 0.4, actSoundExtraDelay = 0, actSoundRepeatDelay = 0.4 },
-	{ am4 = true, id = "dancepump", ru = "Памп-данс", en = "Pump Dance", es = "Pump Dance", seq = "amod_fortnite_dancepump", dur = 8.0, price = 800, loop = true, loopFirstTime = 3.3583325, snd = "actmod/i_act/am4/fortnite/Emotes_PumpDance.mp3" , actSoundFirst = 13.66333, actSoundRepeat = 13.43333, actSoundStartDelay = 0.23, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
+	{ am4 = true, id = "dancepump", ru = "Памп-данс", en = "Pump Dance", pt = "Pump Dance", es = "Pump Dance", seq = "amod_fortnite_dancepump", dur = 8.0, price = 800, loop = true, loopFirstTime = 3.3583325, snd = "actmod/i_act/am4/fortnite/Emotes_PumpDance.mp3" , actSoundFirst = 13.66333, actSoundRepeat = 13.43333, actSoundStartDelay = 0.23, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
 	{ am4 = true, id = "teenspirit", ru = "Song 2", en = "Song 2", es = "Song 2", pt = "Song 2", seq = "amod_fortnite_teenspirit", dur = 8.0, price = 550, loop = true, loopCycle = 0.059322033898305, loopRepeatTime = 7.4, snd0 = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_1.mp3", snd = "actmod/i_act/am4/fortnite/Emote_TeenSpirit_2.mp3" , actSoundFirst = 18.87667, actSoundRepeat = 18.41, actSoundStartDelay = 0.03, actSoundExtraDelay = 0.46667, actSoundRepeatDelay = 0 },
 	{ am4 = true, id = "salute", ru = "Воинское приветствие", en = "Salute", es = "¡Firmes!", pt = "Prestar Continência", seq = "amod_fortnite_salute", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/emote_salute_01.mp3" },
 	{ am4 = true, id = "happyskipping", ru = "Вприпрыжку", en = "Tra La La", es = "Tralalá", pt = "Tra La La", seq = "amod_fortnite_happyskipping", dur = 8.0, price = 450, loop = true, snd = "actmod/i_act/am4/fortnite/Emote_HappySkipping01.mp3" , actSoundFirst = 19.724, actSoundRepeat = 19.724, actSoundStartDelay = 0, actSoundExtraDelay = 0, actSoundRepeatDelay = 0 },
@@ -81,14 +81,14 @@ HS2_EMOTES = {
 	{ am4 = true, id = "soar", ru = "Свободный полёт", en = "Soar Above", es = "A volar", pt = "Sobrevoe seus Inimigos", seq = "amod_fortnite_soar", dur = 12.0, price = 1900, loop = true, loopCycle = 0.0476190476190476, loopRepeatTime = 12, snd0 = "actmod/i_act/am4/fortnite/Emote_Soar_1.ogg", snd = "actmod/i_act/am4/fortnite/Emote_Soar_2.ogg" , actSoundFirst = 24.58, actSoundRepeat = 24, actSoundStartDelay = 0, actSoundExtraDelay = 0.58, actSoundRepeatDelay = 0 },
 
 	-- Stock Garry's Mod act names and activities.
-	{ id = "gmod_cheer", en = "Cheer", act = ACT_GMOD_TAUNT_CHEER, price = 0 },
-	{ id = "gmod_laugh", en = "Laugh", act = ACT_GMOD_TAUNT_LAUGH, price = 0 },
-	{ id = "gmod_muscle", en = "Muscle", act = ACT_GMOD_TAUNT_MUSCLE, price = 0 },
-	{ id = "gmod_zombie", en = "Zombie", act = ACT_GMOD_TAUNT_ZOMBIE, price = 0 },
-	{ id = "gmod_dance", en = "Dance", act = ACT_GMOD_TAUNT_DANCE, price = 0 },
-	{ id = "gmod_robot", en = "Robot", act = ACT_GMOD_TAUNT_ROBOT, price = 0 },
-	{ id = "gmod_agree", en = "Agree", act = ACT_GMOD_GESTURE_AGREE, price = 0 },
-	{ id = "gmod_disagree", en = "Disagree", act = ACT_GMOD_GESTURE_DISAGREE, price = 0 },
+	{ id = "gmod_cheer", ru = "Ликование", en = "Cheer", pt = "Comemorar", es = "Celebrar", act = ACT_GMOD_TAUNT_CHEER, price = 0 },
+	{ id = "gmod_laugh", ru = "Смех", en = "Laugh", pt = "Rir", es = "Reír", act = ACT_GMOD_TAUNT_LAUGH, price = 0 },
+	{ id = "gmod_muscle", ru = "Показать мускулы", en = "Muscle", pt = "Mostrar os músculos", es = "Mostrar los músculos", act = ACT_GMOD_TAUNT_MUSCLE, price = 0 },
+	{ id = "gmod_zombie", ru = "Зомби", en = "Zombie", pt = "Zumbi", es = "Zombi", act = ACT_GMOD_GESTURE_TAUNT_ZOMBIE, price = 0 },
+	{ id = "gmod_dance", ru = "Танец", en = "Dance", pt = "Dança", es = "Baile", act = ACT_GMOD_TAUNT_DANCE, price = 0 },
+	{ id = "gmod_robot", ru = "Робот", en = "Robot", pt = "Robô", es = "Robot", act = ACT_GMOD_TAUNT_ROBOT, price = 0 },
+	{ id = "gmod_agree", ru = "Согласие", en = "Agree", pt = "Concordar", es = "Asentir", act = ACT_GMOD_GESTURE_AGREE, price = 0 },
+	{ id = "gmod_disagree", ru = "Несогласие", en = "Disagree", pt = "Discordar", es = "Discrepar", act = ACT_GMOD_GESTURE_DISAGREE, price = 0 },
 }
 
 HS2_EMOTE_BY_ID = {}

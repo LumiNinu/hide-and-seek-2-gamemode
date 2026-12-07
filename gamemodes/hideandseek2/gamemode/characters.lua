@@ -4,7 +4,7 @@
     { name="1 - эхолокация", desc="На 7 секунд просвечивает выживших. кд 15 секунд.",
       name_en="1 - echolocate", desc_en="Highlights survivors for 7 sec. Cooldown 15 sec.", bind="hs2_key_pill_1" },
   name / desc        — по-русски; name_en / desc_en — по-английски (нет _en -> показывается русское).
-                       Язык выбирает игрок конваром hs2_language (ru / en).
+                       Язык выбирает игрок конваром hs2_language (ru / en / pt / es).
   "1 - ..."          — в начале имени клавиша и « - », дальше название.
   bind = "конвар"    — необязательно: клавиша способности из вкладки «Бинды» (hs2_key_pill_1/2/3/e/r/t/slash).
                        Если указан, в меню / интро / HUD вместо «1» подставится клавиша, которую игрок назначил сам.
@@ -113,13 +113,13 @@ HS2_CHARACTERS = {
         price = 1500,
         desc = "Я разбираюсь в данном деле, ловушки — мои друзья :) Откат растяжки — {hs2_trap_wire_cd} сек, мины — {hs2_trap_mine_cd} сек. После способности 3 все умения уходят в общий откат {hs2_trap_recall_cd} сек. Растяжку ставь только стоя.",
         desc_en = "I know my way around this business, traps and mines are my friends :) Wire cooldown is {hs2_trap_wire_cd} sec, mine cooldown is {hs2_trap_mine_cd} sec. After ability 3, all abilities share a {hs2_trap_recall_cd} sec cooldown. Stand still to place a wire.",
-        desc_pt = "Sei o que estou fazendo: armadilhas e minas são minhas amigas :) Recarga da estira: {hs2_trap_wire_cd} s; da mina: {hs2_trap_mine_cd} s. Após a habilidade 3, todas as habilidades entram em recarga compartilhada de {hs2_trap_recall_cd} s. Coloque a estira sem se mover.",
+        desc_pt = "Sei o que estou fazendo: armadilhas e minas são minhas amigas :) Recarga do fio: {hs2_trap_wire_cd} s; da mina: {hs2_trap_mine_cd} s. Após a habilidade 3, todas as habilidades entram em recarga compartilhada de {hs2_trap_recall_cd} s. Instale o fio sem se mover.",
         desc_es = "Sé de lo que hablo: las trampas y las minas son mis amigas :) La recarga del cable es {hs2_trap_wire_cd} s y la de la mina, {hs2_trap_mine_cd} s. Después de la habilidad 3, todas las habilidades comparten una recarga de {hs2_trap_recall_cd} s. Coloca el cable sin moverte.",
         icon = "",
         abilities = {
-            { slot=1, name="1 - растяжка", desc="Два нажатия ставят концы растяжки длиной до {hs2_trap_wire_len} юнитов. До {hs2_trap_wire_max} штук, только стоя и без стен между концами. Задевший киллер {hs2_trap_wire_time} сек ограничен {hs2_trap_wire_kmh} км/ч; растяжка рвётся. КД {hs2_trap_wire_cd} сек.", name_en="1 - tripwire", desc_en="Two presses place a wire up to {hs2_trap_wire_len} units long. Up to {hs2_trap_wire_max}, placed while standing and not through walls. A killer who crosses it is capped at {hs2_trap_wire_kmh} km/h for {hs2_trap_wire_time} sec; the wire snaps. Cooldown {hs2_trap_wire_cd} sec.", name_pt="1 - estira", desc_pt="Duas pressões colocam as pontas de uma estira de até {hs2_trap_wire_len} unidades. Até {hs2_trap_wire_max}, sem se mover e sem paredes entre as pontas. O assassino que a tocar fica limitado a {hs2_trap_wire_kmh} km/h por {hs2_trap_wire_time} s; a estira se rompe. Recarga: {hs2_trap_wire_cd} s.", name_es="1 - trampa de cable", desc_es="Dos pulsaciones colocan los extremos de un cable de hasta {hs2_trap_wire_len} unidades. Hasta {hs2_trap_wire_max}, sin moverte y sin paredes entre los extremos. El asesino que lo pise queda limitado a {hs2_trap_wire_kmh} km/h durante {hs2_trap_wire_time} s; el cable se rompe. Recarga: {hs2_trap_wire_cd} s.", bind="hs2_key_pill_1" },
-            { slot=2, name="2 - мина", desc="Бросает мину, через 1.5 сек она готова. До {hs2_trap_mine_max} штук. В радиусе {hs2_trap_mine_radius} юнитов киллер получает размытие и поворот камеры на {hs2_trap_mine_blur} сек. С шансом {hs2_trap_boost_chance}% после этого он ускоряется до {hs2_trap_boost_kmh} км/ч на {hs2_trap_boost_time} сек. КД {hs2_trap_mine_cd} сек.", name_en="2 - proximity mine", desc_en="Throws a mine that arms after 1.5 sec. Up to {hs2_trap_mine_max}. Within {hs2_trap_mine_radius} units the killer is blurred and turned for {hs2_trap_mine_blur} sec. A {hs2_trap_boost_chance}% chance then boosts them to {hs2_trap_boost_kmh} km/h for {hs2_trap_boost_time} sec. Cooldown {hs2_trap_mine_cd} sec.", name_pt="2 - mina", desc_pt="Arremessa uma mina que fica pronta após 1,5 s. Até {hs2_trap_mine_max}. A até {hs2_trap_mine_radius} unidades, o assassino fica com a visão turva e a câmera invertida por {hs2_trap_mine_blur} s. Com {hs2_trap_boost_chance}% de chance, depois ele acelera até {hs2_trap_boost_kmh} km/h por {hs2_trap_boost_time} s. Recarga: {hs2_trap_mine_cd} s.", name_es="2 - mina de proximidad", desc_es="Lanza una mina que se activa tras 1,5 s. Hasta {hs2_trap_mine_max}. A un máximo de {hs2_trap_mine_radius} unidades, el asesino sufre visión borrosa y cámara invertida durante {hs2_trap_mine_blur} s. Con un {hs2_trap_boost_chance}% de probabilidad, luego acelera hasta {hs2_trap_boost_kmh} km/h durante {hs2_trap_boost_time} s. Recarga: {hs2_trap_mine_cd} s.", bind="hs2_key_pill_2" },
-            { slot=3, name="3 - отзыв ловушек", desc="Снимает все ловушки. Растяжки исчезают, мины взрываются и применяют слабые эффекты в радиусе {hs2_trap_recall_radius} юнитов. После этого все умения уходят на КД {hs2_trap_recall_cd} сек.", name_en="3 - trap recall", desc_en="Removes all traps. Wires vanish and mines pop with weakened effects within {hs2_trap_recall_radius} units. All abilities then share a {hs2_trap_recall_cd} sec cooldown.", name_pt="3 - recolher armadilhas", desc_pt="Remove todas as armadilhas. As estiras desaparecem; as minas explodem e aplicam efeitos fracos em um raio de {hs2_trap_recall_radius} unidades. Depois, todas as habilidades entram em recarga de {hs2_trap_recall_cd} s.", name_es="3 - retirar trampas", desc_es="Retira todas las trampas. Los cables desaparecen y las minas estallan con efectos reducidos dentro de un radio de {hs2_trap_recall_radius} unidades. Después, todas las habilidades entran en una recarga de {hs2_trap_recall_cd} s.", bind="hs2_key_pill_3" },
+            { slot=1, name="1 - растяжка", desc="Два нажатия ставят концы растяжки длиной до {hs2_trap_wire_len} юнитов. До {hs2_trap_wire_max} штук, только стоя и без стен между концами. Задевший киллер {hs2_trap_wire_time} сек ограничен {hs2_trap_wire_kmh} км/ч; растяжка рвётся. КД {hs2_trap_wire_cd} сек.", name_en="1 - tripwire", desc_en="Two presses place a wire up to {hs2_trap_wire_len} units long. Up to {hs2_trap_wire_max}, placed while standing and not through walls. A killer who crosses it is capped at {hs2_trap_wire_kmh} km/h for {hs2_trap_wire_time} sec; the wire snaps. Cooldown {hs2_trap_wire_cd} sec.", name_pt="1 - armadilha de fio", desc_pt="Pressione duas vezes para posicionar as pontas de um fio de até {hs2_trap_wire_len} unidades. Até {hs2_trap_wire_max}, sem se mover e sem paredes entre as pontas. O assassino que tocar no fio fica limitado a {hs2_trap_wire_kmh} km/h por {hs2_trap_wire_time} s; o fio se rompe. Recarga: {hs2_trap_wire_cd} s.", name_es="1 - trampa de cable", desc_es="Dos pulsaciones colocan los extremos de un cable de hasta {hs2_trap_wire_len} unidades. Hasta {hs2_trap_wire_max}, sin moverte y sin paredes entre los extremos. El asesino que lo pise queda limitado a {hs2_trap_wire_kmh} km/h durante {hs2_trap_wire_time} s; el cable se rompe. Recarga: {hs2_trap_wire_cd} s.", bind="hs2_key_pill_1" },
+            { slot=2, name="2 - мина", desc="Бросает мину, через 1.5 сек она готова. До {hs2_trap_mine_max} штук. В радиусе {hs2_trap_mine_radius} юнитов киллер получает размытие и поворот камеры на {hs2_trap_mine_blur} сек. С шансом {hs2_trap_boost_chance}% после этого он ускоряется до {hs2_trap_boost_kmh} км/ч на {hs2_trap_boost_time} сек. Стены и закрытые двери защищают от взрыва. КД {hs2_trap_mine_cd} сек.", name_en="2 - proximity mine", desc_en="Throws a mine that arms after 1.5 sec. Up to {hs2_trap_mine_max}. Within {hs2_trap_mine_radius} units the killer is blurred and turned for {hs2_trap_mine_blur} sec. A {hs2_trap_boost_chance}% chance then boosts them to {hs2_trap_boost_kmh} km/h for {hs2_trap_boost_time} sec. Walls and closed doors provide cover. Cooldown {hs2_trap_mine_cd} sec.", name_pt="2 - mina", desc_pt="Arremessa uma mina que fica pronta após 1,5 s. Até {hs2_trap_mine_max}. A até {hs2_trap_mine_radius} unidades, o assassino fica com a visão turva e a câmera invertida por {hs2_trap_mine_blur} s. Com {hs2_trap_boost_chance}% de chance, depois ele acelera até {hs2_trap_boost_kmh} km/h por {hs2_trap_boost_time} s. Paredes e portas fechadas protegem. Recarga: {hs2_trap_mine_cd} s.", name_es="2 - mina de proximidad", desc_es="Lanza una mina que se activa tras 1,5 s. Hasta {hs2_trap_mine_max}. A un máximo de {hs2_trap_mine_radius} unidades, el asesino sufre visión borrosa y cámara invertida durante {hs2_trap_mine_blur} s. Con un {hs2_trap_boost_chance}% de probabilidad, luego acelera hasta {hs2_trap_boost_kmh} km/h durante {hs2_trap_boost_time} s. Las paredes y puertas cerradas protegen. Recarga: {hs2_trap_mine_cd} s.", bind="hs2_key_pill_2" },
+            { slot=3, name="3 - отзыв ловушек", desc="Снимает все ловушки. Растяжки исчезают, мины взрываются и применяют слабые эффекты в радиусе {hs2_trap_recall_radius} юнитов. После этого все умения уходят на КД {hs2_trap_recall_cd} сек.", name_en="3 - trap recall", desc_en="Removes all traps. Wires vanish and mines pop with weakened effects within {hs2_trap_recall_radius} units. All abilities then share a {hs2_trap_recall_cd} sec cooldown.", name_pt="3 - recolher armadilhas", desc_pt="Remove todas as armadilhas. Os fios desaparecem; as minas explodem e aplicam efeitos fracos em um raio de {hs2_trap_recall_radius} unidades. Depois, todas as habilidades entram em recarga de {hs2_trap_recall_cd} s.", name_es="3 - retirar trampas", desc_es="Retira todas las trampas. Los cables desaparecen y las minas estallan con efectos reducidos dentro de un radio de {hs2_trap_recall_radius} unidades. Después, todas las habilidades entran en una recarga de {hs2_trap_recall_cd} s.", bind="hs2_key_pill_3" },
         }
     },
     survivor_nightguard = {
@@ -137,7 +137,7 @@ HS2_CHARACTERS = {
         desc_es = "¿Qué será ese movimiento en las cámaras?! Un guardia de seguridad con táser, cámaras y linterna. Las teclas 1, 2 y 3 son habilidades (no cambian de arma).",
         icon = "",
         abilities = {
-            { slot=1, name="1 - шокер", desc="Нажми ещё раз для выстрела после зарядки. Дальность {hs2_ng_taser_range} юнитов, три ступени заряда. Попадание оглушает и связывает киллера проводом на {hs2_ng_tether_time} сек; сильные ступени добавляют размытие и путаницу управления. Shift — отмена. Первое использование через {hs2_ng_taser_unlock} сек, КД {hs2_ng_taser_cd} сек.", name_en="1 - taser", desc_en="Press again to fire after charging. Range {hs2_ng_taser_range} units with three charge levels. A hit stuns and tethers the killer for {hs2_ng_tether_time} sec; higher levels add blur and confusion. Shift cancels. First use {hs2_ng_taser_unlock} sec after start, cooldown {hs2_ng_taser_cd} sec.", name_pt="1 - taser", desc_pt="Pressione novamente para disparar após carregar. Alcance de {hs2_ng_taser_range} unidades, três níveis de carga. Um acerto atordoa e prende o assassino com um cabo por {hs2_ng_tether_time} s; níveis mais altos causam visão turva e confundem os controles. Shift cancela. Primeiro uso {hs2_ng_taser_unlock} s após o início, recarga de {hs2_ng_taser_cd} s.", name_es="1 - táser", desc_es="Pulsa de nuevo para disparar después de cargar. Alcance de {hs2_ng_taser_range} unidades y tres niveles de carga. Un impacto aturde y sujeta al asesino con un cable durante {hs2_ng_tether_time} s; los niveles altos añaden visión borrosa y confusión de controles. Shift cancela. Primer uso {hs2_ng_taser_unlock} s después del inicio, recarga de {hs2_ng_taser_cd} s.", bind="hs2_key_pill_1" },
+            { slot=1, name="1 - шокер", desc="Нажми, чтобы поднять шокер и начать зарядку. Нажми снова, чтобы выстрелить. Дальность {hs2_ng_taser_range} юнитов, три ступени заряда. Попадание оглушает и связывает киллера проводом на {hs2_ng_tether_time} сек; сильные ступени добавляют размытие и путаницу управления. Shift — отмена. Первое использование через {hs2_ng_taser_unlock} сек, КД {hs2_ng_taser_cd} сек.", name_en="1 - taser", desc_en="Press to raise and charge the taser. Press again to fire. Range {hs2_ng_taser_range} units with three charge levels. A hit stuns and tethers the killer for {hs2_ng_tether_time} sec; higher levels add blur and confusion. Shift cancels. First use {hs2_ng_taser_unlock} sec after start, cooldown {hs2_ng_taser_cd} sec.", name_pt="1 - taser", desc_pt="Pressione para levantar e carregar o taser. Pressione novamente para disparar. Alcance de {hs2_ng_taser_range} unidades, três níveis de carga. Um acerto atordoa e prende o assassino com um cabo por {hs2_ng_tether_time} s; níveis mais altos causam visão turva e confundem os controles. Shift cancela. Primeiro uso {hs2_ng_taser_unlock} s após o início, recarga de {hs2_ng_taser_cd} s.", name_es="1 - táser", desc_es="Pulsa para levantar el táser y cargarlo. Pulsa de nuevo para disparar. Alcance de {hs2_ng_taser_range} unidades y tres niveles de carga. Un impacto aturde y sujeta al asesino con un cable durante {hs2_ng_tether_time} s; los niveles altos añaden visión borrosa y confusión de controles. Shift cancela. Primer uso {hs2_ng_taser_unlock} s después del inicio, recarga de {hs2_ng_taser_cd} s.", bind="hs2_key_pill_1" },
             { slot=2, name="2 - камеры", desc="Удерживай для установки камеры на стену или пол, до {hs2_ng_cam_count} штук. Нажми для монитора: Q/E — выбор камеры, мышь — обзор, 2 — выход. Удерживай R на киллере {hs2_ng_cam_mark_hold} сек, чтобы раскрыть его всем на 5 сек. Пока смотришь, ты не двигаешься.", name_en="2 - security cameras", desc_en="Hold to place a camera on a wall or floor, up to {hs2_ng_cam_count}. Press for the monitor: Q/E switch, mouse looks, 2 exits. Hold R on a killer for {hs2_ng_cam_mark_hold} sec to reveal them for 5 sec. You stand still while watching.", name_pt="2 - câmeras", desc_pt="Segure para instalar uma câmera na parede ou no chão, até {hs2_ng_cam_count}. Pressione para abrir o monitor: Q/E selecionam a câmera, o mouse controla a visão e 2 sai. Segure R sobre um assassino por {hs2_ng_cam_mark_hold} s para revelá-lo a todos por 5 s. Você fica parado enquanto assiste.", name_es="2 - cámaras de seguridad", desc_es="Mantén pulsado para colocar una cámara en una pared o en el suelo, hasta {hs2_ng_cam_count}. Pulsa para abrir el monitor: Q/E cambian de cámara, el ratón controla la vista y 2 sale. Mantén R sobre un asesino durante {hs2_ng_cam_mark_hold} s para revelarlo a todos durante 5 s. No te mueves mientras miras.", bind="hs2_key_pill_2" },
             { slot=3, name="3 - вспышка фонаря", desc="Ослепляет киллеров в луче: конус {hs2_ng_flash_cone}°, дальность {hs2_ng_flash_range} юнитов, без стены между вами. Ослепление {hs2_ng_flash_blind} сек. КД {hs2_ng_flash_cd} сек.", name_en="3 - flashlight burst", desc_en="Blinds killers in a {hs2_ng_flash_cone}° cone up to {hs2_ng_flash_range} units away without a wall between you. Blind lasts {hs2_ng_flash_blind} sec. Cooldown {hs2_ng_flash_cd} sec.", name_pt="3 - clarão da lanterna", desc_pt="Cega os assassinos no feixe: cone de {hs2_ng_flash_cone}°, alcance de {hs2_ng_flash_range} unidades, sem paredes entre vocês. A cegueira dura {hs2_ng_flash_blind} s. Recarga: {hs2_ng_flash_cd} s.", name_es="3 - destello de linterna", desc_es="Ciega a los asesinos en el cono de {hs2_ng_flash_cone}° y hasta {hs2_ng_flash_range} unidades, sin paredes entre tú y ellos. La ceguera dura {hs2_ng_flash_blind} s. Recarga: {hs2_ng_flash_cd} s.", bind="hs2_key_pill_3" },
         }
@@ -153,10 +153,10 @@ HS2_CHARACTERS = {
         pill = "pill_pumpkinrabbitmod",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 1500,
-        desc = "Ходят слухи что он воняет фу мэрзость",
-        desc_en = "Rumour has it he stinks, ew, disgusting",
-        desc_pt = "Dizem por aí que ele fede... que nojento!",
-        desc_es = "Se rumorea que apesta... qué asco.",
+        desc = "Говорят, от него уж очень дурно пахнет.",
+        desc_en = "Rumour has it he smells awful.",
+        desc_pt = "Dizem que ele tem um cheiro horrível.",
+        desc_es = "Dicen que huele fatal.",
         abilities = {
             { name="ПКМ - чутьё добычи", desc="Подсвечивает всех живых выживших на 8 сек. Первые 3 сек движение сильно замедлено. КД 45 сек.", name_en="RMB - prey sense", desc_en="Reveal all living survivors for 8 sec. Movement is slowed during the first 3 sec. Cooldown 45 sec.", name_pt="BD - sentido de presa", desc_pt="Revela todos os sobreviventes vivos por 8 s. O movimento fica mais lento nos primeiros 3 s. Recarga de 45 s.", name_es="CD - sentido de presa", desc_es="Revela a todos los supervivientes vivos durante 8 s. El movimiento se ralentiza durante los primeros 3 s. Recarga de 45 s." },
             { name="R - жуткий смех", desc="Проигрывает смех, который слышат игроки поблизости.", name_en="R - creepy laugh", desc_en="Plays a laugh heard by nearby players.", name_pt="R - risada sinistra", desc_pt="Reproduz uma risada que os jogadores próximos podem ouvir.", name_es="R - risa siniestra", desc_es="Reproduce una risa que pueden oír los jugadores cercanos.", bind="hs2_key_pill_r" },
@@ -173,12 +173,12 @@ HS2_CHARACTERS = {
         pill = "pill_gentoi_nosey",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 1000,
-        desc = "тихий ху&сос, пугает знатно :)",
-        desc_en = "a quiet little b&stard, scares you good :)",
-        desc_pt = "um filho da puta quieto, mas assusta pra caramba :)",
-        desc_es = "un cabrón silencioso, pero qué susto da :)",
+        desc = "Тихий мерзавец, зато пугать умеет.",
+        desc_en = "A quiet little bastard who knows how to scare you.",
+        desc_pt = "Um desgraçado quieto que sabe dar um susto.",
+        desc_es = "Un cabrón silencioso que sabe dar un buen susto.",
         abilities = {
-            { name="1 - эхо-скан", desc="Подсвечивает выживших на 7 сек. КД 21 сек.", name_en="1 - echo scan", desc_en="Highlights survivors for 7 sec. Cooldown 21 sec.", name_pt="1 - varredura de eco", desc_pt="Destaca os sobreviventes por 7 s. Recarga: 21 s.", name_es="1 - escaneo de eco", desc_es="Resalta a los supervivientes durante 7 s. Recarga: 21 s.", bind="hs2_key_pill_1" },
+            { name="1 - эхолокация", desc="Подсвечивает живых выживших сквозь стены на 7 сек. КД 21 сек.", name_en="1 - echolocation", desc_en="Highlights living survivors through walls for 7 sec. Cooldown 21 sec.", name_pt="1 - ecolocalização", desc_pt="Destaca os sobreviventes vivos através das paredes por 7 s. Recarga: 21 s.", name_es="1 - ecolocalización", desc_es="Resalta a los supervivientes vivos a través de las paredes durante 7 s. Recarga: 21 s.", bind="hs2_key_pill_1" },
         }
     },
     killer_bendy_redrawn = {
@@ -192,10 +192,10 @@ HS2_CHARACTERS = {
         pill = "PIll_redrawnBendy_ah",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 3500,
-        desc = "чернильный хуисос но зато какой!",
-        desc_en = "an inky d&ck, but what a d&ck!",
-        desc_pt = "um pau de tinta, mas que pau!",
-        desc_es = "una polla de tinta, pero ¡qué polla!",
+        desc = "Чернильный нечистый. И какой!",
+        desc_en = "An inky menace. And what a menace!",
+        desc_pt = "Uma ameaça de tinta. E que ameaça!",
+        desc_es = "Una amenaza de tinta. ¡Y menuda amenaza!",
         abilities = {
             { name="1 - чернильный портал", desc="Ставит портал на стену. До 10 порталов, не ближе 300 юнитов друг к другу. КД 7 сек.", name_en="1 - ink portal", desc_en="Places a portal on a wall. Up to 10, at least 300 units apart. Cooldown 7 sec.", name_pt="1 - portal de tinta", desc_pt="Coloca um portal na parede. Até 10, a pelo menos 300 unidades de distância. Recarga: 7 s.", name_es="1 - portal de tinta", desc_es="Coloca un portal en una pared. Hasta 10, separados por al menos 300 unidades. Recarga: 7 s.", bind="hs2_key_pill_1" },
             { name="E - переход", desc="Рядом с порталом уходит в чернила и выходит из другого своего портала.", name_en="E - portal travel", desc_en="Near a portal, dive into the ink and emerge from another portal.", name_pt="E - viagem entre portais", desc_pt="Perto de um portal, mergulha na tinta e sai de outro portal seu.", name_es="E - viaje entre portales", desc_es="Cerca de un portal, te sumerges en la tinta y sales de otro de tus portales.", bind="hs2_key_pill_e" },
@@ -209,38 +209,39 @@ HS2_CHARACTERS = {
         role = "killer",
         name = "Locust",
         name_en = "Locust",
-        name_pt = "Gafanhoto",
-        name_es = "Langosta",
+        name_pt = "Locust",
+        name_es = "Locust",
         model = "models/gentoi/anologhorror/locust.mdl",
         pill = "PIll_locust_ah",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 2500,
-        desc = "Саранча из «Аналогового хоррора»: ставит телевизоры и ходит сквозь помехи. Выжившие рядом с телевизором подсвечиваются.",
-        desc_en = "The Locust from analog horror: plants TVs and moves through the static. Survivors near a TV are highlighted.",
-        desc_pt = "O Gafanhoto do horror analógico: instala televisores e atravessa a estática. Sobreviventes perto de uma TV são destacados.",
-        desc_es = "La Langosta del horror analógico: coloca televisores y se mueve entre la estática. Los supervivientes cerca de un televisor quedan resaltados.",
+        desc = "Locust из аналогового хоррора ставит телевизоры и перемещается через помехи. Выжившие рядом с телевизором подсвечиваются.",
+        desc_en = "Locust from analog horror plants TVs and travels through the static. Survivors near a TV are highlighted.",
+        desc_pt = "Locust, do terror analógico, instala televisores e viaja pela estática. Sobreviventes perto de uma TV ficam destacados.",
+        desc_es = "Locust, del terror analógico, coloca televisores y viaja a través de la estática. Los supervivientes cerca de un televisor quedan resaltados.",
         abilities = {
             { name="1 - телевизор", desc="Ставит телевизор, до 7 штук. Выжившие в 350 юнитах от него подсвечиваются на 5 сек. КД 5 сек.", name_en="1 - static trap", desc_en="Places a TV, up to 7. Survivors within 350 units are highlighted for 5 sec. Cooldown 5 sec.", name_pt="1 - armadilha estática", desc_pt="Coloca uma TV, até 7. Sobreviventes a uma distância de até 350 unidades são destacados por 5 s. Recarga: 5 s.", name_es="1 - trampa de estática", desc_es="Coloca un televisor, hasta 7. Los supervivientes a 350 unidades o menos quedan resaltados durante 5 s. Recarga: 5 s.", bind="hs2_key_pill_1" },
-            { name="2 - переход по эфиру", desc="Уходит в помехи и выходит из любого своего телевизора. Нужен хотя бы один.", name_en="2 - static travel", desc_en="Goes into the static and emerges from any of your TVs. Requires at least one.", name_pt="2 - viagem estática", desc_pt="Entra na estática e sai de qualquer uma das suas TVs. É preciso ter pelo menos uma.", name_es="2 - viaje estático", desc_es="Entra en la estática y sale de cualquiera de tus televisores. Necesitas al menos uno.", bind="hs2_key_pill_2" },
+            { name="2 - переход по эфиру", desc="Уходит в помехи и выходит из любого своего телевизора. Нужен хотя бы один телевизор. КД 30 сек.", name_en="2 - static travel", desc_en="Goes into the static and emerges from any of your TVs. Requires at least one TV. Cooldown 30 sec.", name_pt="2 - viagem estática", desc_pt="Entra na estática e sai de qualquer uma das suas TVs. É preciso ter pelo menos uma TV. Recarga: 30 s.", name_es="2 - viaje estático", desc_es="Entra en la estática y sale de cualquiera de tus televisores. Necesitas al menos un televisor. Recarga: 30 s.", bind="hs2_key_pill_2" },
         }
     },
     killer_rachel = {
         id = "The_Witch_Sheep",
         role = "killer",
         name = "The witch Sheep",
-        name_en = "The witch Sheep",
+        name_ru = "The Witch Sheep",
+        name_en = "The Witch Sheep",
         name_pt = "A Ovelha Bruxa",
         name_es = "La Oveja Bruja",
         model = "models/gentoi/anologhorror/rachel.mdl",
         pill = "PIll_rachel_ah",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 1500,
-        desc = "ванючая овца пахнет яйцами от кролика фу",
-        desc_en = "a stinky sheep that smells of the rabbit's eggs, ew",
-        desc_pt = "uma ovelha fedida que cheira a ovos de coelho, aff",
-        desc_es = "una oveja apestosa que huele a huevos de conejo, puaj",
+        desc = "Вонючая овца пахнет кроличьими яйцами. Фу!",
+        desc_en = "A stinky sheep that smells like the rabbit's eggs. Ew!",
+        desc_pt = "Uma ovelha fedida com cheiro dos ovos do coelho. Eca!",
+        desc_es = "Una oveja apestosa que huele a los huevos del conejo. ¡Puaj!",
         abilities = {
-            { name="ПКМ - овечье чутьё", desc="Видит выживших сквозь стены 10 сек. КД 45 сек.", name_en="RMB - sheep sense", desc_en="Sees survivors through walls for 10 sec. Cooldown 45 sec.", name_pt="BD - faro de ovelha", desc_pt="Vê sobreviventes através das paredes por 10 s. Recarga: 45 s.", name_es="CD - olfato de oveha", desc_es="Ve a los supervivientes a través de las paredes durante 10 s. Recarga: 45 s." },
+            { name="ПКМ - овечье чутьё", desc="Видит выживших сквозь стены 10 сек. КД 45 сек.", name_en="RMB - sheep sense", desc_en="Sees survivors through walls for 10 sec. Cooldown 45 sec.", name_pt="BD - faro de ovelha", desc_pt="Vê sobreviventes através das paredes por 10 s. Recarga: 45 s.", name_es="CD - olfato de oveja", desc_es="Ve a los supervivientes a través de las paredes durante 10 s. Recarga: 45 s." },
         }
     },
     killer_bon_withered = {
@@ -260,7 +261,7 @@ HS2_CHARACTERS = {
         desc_es = "Un Bon distorsionado. 1 es Forma de Entidad, V es Escudo Corporal, R es la cámara y T reproduce una línea de voz.",
         abilities = {
             { name="1 - форма сущности", desc="На 20 сек оставляет тело и бродит сущностью. Касание выжившего возвращает тебя, подсвечивает жертву и делает шаги тихими. Повторное нажатие возвращает раньше. КД 25 сек, без касания — 15 сек.", name_en="1 - entity form", desc_en="Leave your body and roam as an entity for 20 sec. Touching a survivor returns you, highlights them and silences your steps. Press again to return early. Cooldown 25 sec, or 15 without a touch.", name_pt="1 - forma de entidade", desc_pt="Por 20 s, deixa o corpo e vagueia como entidade. Tocar um sobrevivente faz você voltar, destaca a vítima e silencia seus passos. Pressione novamente para voltar antes. Recarga: 25 s; sem tocar em ninguém, 15 s.", name_es="1 - forma de entidad", desc_es="Durante 20 s, abandonas tu cuerpo y vagas como una entidad. Tocar a un superviviente te hace volver, lo resalta y silencia tus pasos. Pulsa de nuevo para volver antes. Recarga: 25 s, o 15 s si no tocas a nadie.", bind="hs2_key_pill_1" },
-            { name="V - тело-щит", desc="Нажми, чтобы поднять труп рядом и нести его без удержания кнопки. Пока недёшь тело, обычный стан и шокер не действуют; Траппер и Ангел — исключения. После 2–3 попаданий щит падает. Повторный V бросает труп и запускает КД 12 сек; рядом с выжившим ты ещё и 2 сек не можешь бежать.", name_en="V - body shield", desc_en="Press to lift a nearby body and carry it without holding the key. The body blocks normal stun and taser, except Trapper and Angel. It drops after 2–3 hits. Press V again to drop it and start a 12 sec cooldown; near survivors you also cannot sprint for 2 sec.", name_pt="V - escudo de corpo", desc_pt="Pressione para levantar um corpo próximo e carregá-lo sem segurar a tecla. O corpo bloqueia o atordoamento normal e o taser, exceto quando usados pelo Armadilheiro ou pelo Anjo. Ele cai após 2–3 acertos. Pressione V novamente para soltá-lo e iniciar uma recarga de 12 s; perto de sobreviventes, você também não pode correr por 2 s.", name_es="V - escudo corporal", desc_es="Pulsa para levantar un cuerpo cercano y llevarlo sin mantener la tecla. El cuerpo bloquea el aturdimiento normal y el táser, salvo los del Trampero y el Ángel. Cae tras 2–3 impactos. Pulsa V de nuevo para soltarlo e iniciar una recarga de 12 s; cerca de supervivientes tampoco puedes correr durante 2 s.", bind="hs2_key_pill_pickup" },
+            { name="V - тело-щит", desc="Нажми, чтобы поднять труп рядом и нести его без удержания кнопки. Пока несёшь тело, обычное оглушение и шокер не действуют; Траппер и Ангел — исключения. После 2–3 попаданий щит падает. Повторный V бросает труп и запускает КД 12 сек; рядом с выжившим ты ещё и 2 сек не можешь бежать.", name_en="V - body shield", desc_en="Press to lift a nearby body and carry it without holding the key. The body blocks normal stun and taser, except Trapper and Angel. It drops after 2–3 hits. Press V again to drop it and start a 12 sec cooldown; near survivors you also cannot sprint for 2 sec.", name_pt="V - escudo de corpo", desc_pt="Pressione para levantar um corpo próximo e carregá-lo sem segurar a tecla. O corpo bloqueia o atordoamento normal e o taser, exceto quando usados pelo Armadilheiro ou pelo Anjo. Ele cai após 2–3 acertos. Pressione V novamente para soltá-lo e iniciar uma recarga de 12 s; perto de sobreviventes, você também não pode correr por 2 s.", name_es="V - escudo corporal", desc_es="Pulsa para levantar un cuerpo cercano y llevarlo sin mantener la tecla. El cuerpo bloquea el aturdimiento normal y el táser, salvo los del Trampero y el Ángel. Cae tras 2–3 impactos. Pulsa V de nuevo para soltarlo e iniciar una recarga de 12 s; cerca de supervivientes tampoco puedes correr durante 2 s.", bind="hs2_key_pill_pickup" },
             { name="R - камера Бона", desc="Включает или выключает фиксацию камеры за плечом.", name_en="R - Bon camera", desc_en="Toggles the over-the-shoulder camera lock.", name_pt="R - câmera do Bon", desc_pt="Ativa ou desativa a fixação da câmera sobre o ombro.", name_es="R - cámara de Bon", desc_es="Activa o desactiva la cámara fija sobre el hombro.", bind="hs2_key_pill_r" },
             { name="T - голос Бона", desc="Проигрывает случайную фразу Бона.", name_en="T - Bon voice", desc_en="Plays a random Bon voice line.", name_pt="T - voz do Bon", desc_pt="Reproduz uma fala aleatória do Bon.", name_es="T - voz de Bon", desc_es="Reproduce una línea de voz aleatoria de Bon.", bind="hs2_key_pill_t" },
         }
@@ -269,17 +270,18 @@ HS2_CHARACTERS = {
         id = "The_Aka_Manto",
         role = "killer",
         name = "The Aka Manto",
-        name_en = "The Aka Manto",
-        name_pt = "The Aka Manto",
-        name_es = "The Aka Manto",
+        name_ru = "Aka Manto",
+        name_en = "Aka Manto",
+        name_pt = "Aka Manto",
+        name_es = "Aka Manto",
         model = "models/astolfo_alter/chillasarts/akamanto/aka_mantov3.mdl",
         pill = "pill_pakamanto",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 2000,
-        desc = "цок цок цок оп оп оп я невидимая йоу",
-        desc_en = "clack clack clack, hop hop hop, I am invisible, yo",
-        desc_pt = "toc toc toc, salto salto salto, sou invisível, iá",
-        desc_es = "toc toc toc, salto salto salto, soy invisible, ¡eh!",
+        desc = "Цок-цок-цок. Прыг-скок. Теперь меня не видно!",
+        desc_en = "Clack, clack, clack. Hop, hop. Now you can't see me!",
+        desc_pt = "Toc, toc, toc. Pulo daqui e dali. Agora você não me vê!",
+        desc_es = "Toc, toc, toc. Un salto, otro salto. ¡Ahora no me ves!",
         abilities = {
             { name="ПКМ - бесшумная охота", desc="На 20 сек становишься почти невидимым и тихим, скорость около 50 км/ч. Повторное ПКМ заканчивает раньше. КД 30 сек.", name_en="RMB - silent stalk", desc_en="Become nearly invisible and silent for 20 sec at about 50 km/h. Press RMB again to end early. Cooldown 30 sec.", name_pt="BD - caça silenciosa", desc_pt="Por 20 s, você fica quase invisível e silencioso, a cerca de 50 km/h. Pressione BD novamente para encerrar antes. Recarga: 30 s.", name_es="CD - acecho silencioso", desc_es="Durante 20 s, te vuelves casi invisible y silencioso, a unos 50 km/h. Pulsa CD de nuevo para terminar antes. Recarga: 30 s." },
         }
@@ -288,7 +290,8 @@ HS2_CHARACTERS = {
         id = "Ao_Oni",
         role = "killer",
         name = "The Ao Oni",
-        name_en = "The Ao Oni",
+        name_ru = "Ao Oni",
+        name_en = "Ao Oni",
         name_pt = "O Ao Oni",
         name_es = "El Ao Oni",
         model = "models/noodles/pillarchase2/aooni.mdl",
@@ -300,8 +303,8 @@ HS2_CHARACTERS = {
         desc_pt = "0_0 - -_-",
         desc_es = "0_0 - -_-",
         abilities = {
-            { name="ПКМ - зрение они", desc="Замирает на 4 сек, затем видит выживших сквозь стены 4.5 сек. КД 45 сек.", name_en="RMB - Oni vision", desc_en="Stand still for 4 sec, then see survivors through walls for 4.5 sec. Cooldown 45 sec.", name_pt="BD - visão de Oni", desc_pt="Fica imóvel por 4 s e depois vê sobreviventes através das paredes por 4,5 s. Recarga: 45 s.", name_es="CD - visión de Oni", desc_es="Se queda inmóvil durante 4 s y luego ve a los supervivientes a través de las paredes durante 4,5 s. Recarga: 45 s." },
-            { name="R - облик выжившего", desc="Копирует облик живого выжившего. Повторное R возвращает тебя: ты замираешь на 1 сек и оглушаешь выживших рядом. КД 15 сек.", name_en="R - survivor disguise", desc_en="Copy a living survivor's appearance. Press R again to return: freeze for 1 sec and stun nearby survivors. Cooldown 15 sec.", name_pt="R - disfarce de aliado", desc_pt="Copia a aparência de um sobrevivente vivo. Pressione R novamente para voltar: você fica imóvel por 1 s e atordoa os sobreviventes próximos. Recarga: 15 s.", name_es="R - disfraz de aliado", desc_es="Copias la apariencia de un superviviente vivo. Pulsa R de nuevo para volver: te quedas inmóvil 1 s y aturdes a los supervivientes cercanos. Recarga: 15 s.", bind="hs2_key_pill_r" },
+            { name="ПКМ - зрение Они", desc="Замирает на 4 сек, затем видит выживших сквозь стены 4.5 сек. КД 45 сек.", name_en="RMB - Oni vision", desc_en="Stand still for 4 sec, then see survivors through walls for 4.5 sec. Cooldown 45 sec.", name_pt="BD - visão de Oni", desc_pt="Fica imóvel por 4 s e depois vê sobreviventes através das paredes por 4,5 s. Recarga: 45 s.", name_es="CD - visión de Oni", desc_es="Se queda inmóvil durante 4 s y luego ve a los supervivientes a través de las paredes durante 4,5 s. Recarga: 45 s." },
+            { name="R - облик выжившего", desc="Копирует облик живого выжившего. Нажми ещё раз, чтобы вернуться в свою форму. Ты замираешь на {hs2_oni_exit_root} сек и оглушаешь выживших в пределах {hs2_oni_exit_radius} юнитов на {hs2_oni_exit_stun} сек. КД 15 сек.", name_en="R - survivor disguise", desc_en="Copy a living survivor's appearance. Press again to return to your own form. You stand still for {hs2_oni_exit_root} sec and stun survivors within {hs2_oni_exit_radius} units for {hs2_oni_exit_stun} sec. Cooldown 15 sec.", name_pt="R - disfarce de sobrevivente", desc_pt="Copia a aparência de um sobrevivente vivo. Pressione novamente para voltar à sua forma. Você fica imóvel por {hs2_oni_exit_root} s e atordoa sobreviventes em um raio de {hs2_oni_exit_radius} unidades por {hs2_oni_exit_stun} s. Recarga: 15 s.", name_es="R - disfraz de superviviente", desc_es="Copias la apariencia de un superviviente vivo. Pulsa de nuevo para volver a tu forma. Te quedas inmóvil {hs2_oni_exit_root} s y aturdes a los supervivientes en un radio de {hs2_oni_exit_radius} unidades durante {hs2_oni_exit_stun} s. Recarga: 15 s.", bind="hs2_key_pill_r" },
         }
 	},
     killer_Sonic_EXE = {
@@ -315,10 +318,10 @@ HS2_CHARACTERS = {
         pill = "pill_exemod",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 3500,
-        desc = "ежик крутой ежик",
-        desc_en = "hedgehog, cool hedgehog",
-        desc_pt = "ouriço maneiro, ouriço",
-        desc_es = "erizo molón, erizo",
+        desc = "Ёжик. Крутой ёжик.",
+        desc_en = "A hedgehog. A cool hedgehog.",
+        desc_pt = "Um ouriço. Um ouriço maneiro.",
+        desc_es = "Un erizo. Un erizo molón.",
         abilities = {
             { name="ПКМ - рывок EXE", desc="1.7 сек рвёшься вперёд около 50 км/ч и хватаешь выжившего на пути. КД 17 сек.", name_en="RMB - EXE dash", desc_en="Dash forward at about 50 km/h for 1.7 sec and grab a survivor in the way. Cooldown 17 sec.", name_pt="BD - arrancada EXE", desc_pt="Por 1,7 s, você avança a cerca de 50 km/h e agarra um sobrevivente no caminho. Recarga: 17 s.", name_es="CD - embestida EXE", desc_es="Durante 1,7 s, te lanzas hacia delante a unos 50 km/h y agarras a un superviviente en el camino. Recarga: 17 s." },
             { name="R - шипастая могила", desc="Ставит ловушку на 3 мин. Задевший её выживший застревает на 2 сек и получает урон, а EXE ускоряется.", name_en="R - thorny grave", desc_en="Places a trap for 3 min. A survivor who triggers it is stuck for 2 sec and takes damage, while EXE gains speed.", name_pt="R - túmulo espinhoso", desc_pt="Coloca uma armadilha por 3 min. O sobrevivente que a acionar fica preso por 2 s, sofre dano e o EXE ganha velocidade.", name_es="R - tumba de espinas", desc_es="Coloca una trampa durante 3 min. El superviviente que la active queda atrapado durante 2 s, recibe daño y EXE gana velocidad.", bind="hs2_key_pill_r" },
@@ -336,10 +339,10 @@ HS2_CHARACTERS = {
         pill = "pill_EYXmod",
         climb = false, -- сам пилл не лазает: ползание по стене на зажатой ПКМ
         price = 3000,
-        desc = "ежик большой ежик",
-        desc_en = "hedgehog, big hedgehog",
-        desc_pt = "ouriço grande, ouriço",
-        desc_es = "erizo grande, erizo",
+        desc = "Ёжик. Большой ёжик.",
+        desc_en = "A hedgehog. A big hedgehog.",
+        desc_pt = "Um ouriço. Um ouriço grande.",
+        desc_es = "Un erizo. Un erizo grande.",
         abilities = {
             { name="ПКМ - призрак", desc="Становишься невидимым и быстрым. Повторное ПКМ возвращает тебя со скримером по выжившим перед собой. КД 20 сек.", name_en="RMB - ghost mode", desc_en="Turn invisible and fast. Press RMB again to return with a jumpscare at survivors in front. Cooldown 20 sec.", name_pt="BD - modo fantasma", desc_pt="Você fica invisível e rápido. Pressionar BD novamente faz você voltar com um susto para os sobreviventes à sua frente. Recarga: 20 s.", name_es="CD - modo fantasma", desc_es="Te vuelves invisible y rápido. Pulsar CD de nuevo te hace regresar con un susto para los supervivientes que tienes delante. Recarga: 20 s." },
             { name="Пробел - теневой прыжок", desc="После замаха прыгаешь вперёд. Каждый задетый выживший получает {hs2_eyx_leap_damage} урона один раз за прыжок. Стены и закрытые двери защищают. Радиус {hs2_eyx_leap_radius} юнитов, КД 20 сек.", name_en="Space - shadow leap", desc_en="After a wind-up, leap forward. Each survivor takes {hs2_eyx_leap_damage} damage once per leap. Walls and closed doors provide cover. Radius {hs2_eyx_leap_radius} units, cooldown 20 sec.", name_pt="Espaço - salto sombrio", desc_pt="Após a preparação, salte para a frente. Cada sobrevivente recebe {hs2_eyx_leap_damage} de dano uma vez por salto. Paredes e portas fechadas protegem. Raio de {hs2_eyx_leap_radius} unidades, recarga de 20 s.", name_es="Espacio - salto sombrío", desc_es="Tras prepararte, saltas hacia delante. Cada superviviente recibe {hs2_eyx_leap_damage} de daño una vez por salto. Las paredes y puertas cerradas protegen. Radio de {hs2_eyx_leap_radius} unidades, recarga de 20 s." },
@@ -356,10 +359,10 @@ HS2_CHARACTERS = {
         pill = "pill_gentoi_ignitedbonnie",
         climb = false,
         price = 2500,
-        desc = "обгоревший кролик из подвала. глаза мигают - значит рядом",
-        desc_en = "a burnt rabbit from the basement. if the eyes flicker, he is close",
-        desc_pt = "um coelho queimado do porão. Se os olhos piscam, ele está perto.",
-        desc_es = "un conejo quemado del sótano. Si los ojos parpadean, está cerca.",
+        desc = "Обгоревший кролик из подвала. Если глаза мигают, он рядом.",
+        desc_en = "A burnt rabbit from the basement. If his eyes flicker, he's close.",
+        desc_pt = "Um coelho queimado que veio do porão. Se os olhos dele piscarem, ele está perto.",
+        desc_es = "Un conejo quemado que salió del sótano. Si le parpadean los ojos, está cerca.",
         abilities = {
             { name="R - огненный рывок", desc="Бежит {hs2_bonnie_rush_kmh} км/ч {hs2_bonnie_rush_time} сек. КД {hs2_bonnie_rush_cd} сек.", name_en="R - blazing rush", desc_en="Run at {hs2_bonnie_rush_kmh} km/h for {hs2_bonnie_rush_time} sec. Cooldown {hs2_bonnie_rush_cd} sec.", name_pt="R - arrancada de fogo", desc_pt="Corre a {hs2_bonnie_rush_kmh} km/h por {hs2_bonnie_rush_time} s. Recarga: {hs2_bonnie_rush_cd} s.", name_es="R - embestida ardiente", desc_es="Corres a {hs2_bonnie_rush_kmh} km/h durante {hs2_bonnie_rush_time} s. Recarga: {hs2_bonnie_rush_cd} s.", bind="hs2_key_pill_r" },
             { name="Пробел - сбой", desc="Проигрывает глитч-звук, который слышат игроки поблизости. КД 4 сек.", name_en="Space - glitch sound", desc_en="Plays a glitch sound heard by nearby players. Cooldown 4 sec.", name_pt="Espaço - som de falha", desc_pt="Reproduz um som de falha que os jogadores próximos podem ouvir. Recarga: 4 s.", name_es="Espacio - sonido glitch", desc_es="Reproduce un sonido de fallo que pueden oír los jugadores cercanos. Recarga: 4 s." },
@@ -413,7 +416,8 @@ HS2_CHARACTERS = {
         id = "killer_default",
         role = "killer",
         name = "Bon The Rabbit",
-        name_en = "Bon The Rabbit",
+        name_ru = "Bon the Rabbit",
+        name_en = "Bon the Rabbit",
         name_pt = "Bon, o Coelho",
         name_es = "Bon el Conejo",
         model = "models/gentoi/walterfiles/bon.mdl", -- запасная модель, если базы пиллов нет
@@ -456,7 +460,7 @@ HS2_CHARACTERS = {
             { name="ПКМ с жертвой - казни", desc="Открывает меню казней: оружие, руки, Bloodthirst и финишёры. Всего 68 вариантов.", name_en="RMB with victim - executions", desc_en="Open the execution menu: weapons, bare hands, Bloodthirst and finishers. 68 total.", name_pt="BD + vítima - executar", desc_pt="Abre o menu de execuções: armas, mãos vazias, Bloodthirst e finalizadores. São 68 variantes no total.", name_es="CD + víctima - ejecutar", desc_es="Abre el menú de ejecuciones: armas, manos vacías, Bloodthirst y finalizadores. Hay 68 variantes en total." },
             { name="E - казнь у объекта", desc="Рядом с подходящим объектом и со схваченной жертвой запускает особую казнь. Вокруг объекта должно быть свободно.", name_en="E - environmental execution", desc_en="Near a valid object with a grabbed victim, perform a special execution. Leave space around the object.", name_pt="E - execução em objeto", desc_pt="Perto de um objeto válido e com uma vítima agarrada, realiza uma execução especial. Deixe espaço livre ao redor do objeto.", name_es="E - ejecución en objeto", desc_es="Cerca de un objeto válido y con una víctima agarrada, realizas una ejecución especial. Deja espacio libre alrededor del objeto." },
             { name="СКМ - чутьё убийцы", desc="Показывает цели сквозь стены. Q включает форму Призрака, пробел в ней — рывок.", name_en="MMB - Killer Sense", desc_en="Reveal targets through walls. Q enters Shape; Space dashes while in it.", name_pt="Scroll - sentido letal", desc_pt="Revela alvos através das paredes. Q entra na forma de Fantasma; Espaço dá um impulso nessa forma.", name_es="Rueda - sentido asesino", desc_es="Revela objetivos a través de las paredes. Q activa la forma de Fantasma; Espacio da un impulso mientras la usas." },
-            { name="Z - импульс обнаружения", desc="Обнаруживает цели в радиусе 1400 юнитов на 8 сек. КД 30 сек.", name_en="Z - detection pulse", desc_en="Detect targets within 1400 units for 8 sec. Cooldown 30 sec.", name_pt="Z - pulso de detecção", desc_pt="Detecta alvos em um raio de 1400 unidades por 8 s. Recarga: 30 s.", name_es="Z - pulso de detección", desc_es="Detecta objetivos dentro de un radio de 1400 unidades durante 8 s. Recarga: 30 s." },
+            { name="Z - импульс обнаружения", desc="Раскрывает подходящих живых игроков на карте на 8 сек. КД 30 сек.", name_en="Z - detection pulse", desc_en="Reveal eligible living players across the map for 8 sec. Cooldown 30 sec.", name_pt="Z - pulso de detecção", desc_pt="Revela jogadores vivos elegíveis no mapa por 8 s. Recarga: 30 s.", name_es="Z - pulso de detección", desc_es="Revela a los jugadores vivos válidos de todo el mapa durante 8 s. Recarga: 30 s." },
             { name="X - разлом реальности", desc="Короткий разлом оглушает цель рядом на 1.5 сек. КД 40 сек.", name_en="X - reality tear", desc_en="A short reality tear stuns a nearby target for 1.5 sec. Cooldown 40 sec.", name_pt="X - fenda da realidade", desc_pt="Uma fenda curta da realidade atordoa um alvo próximo por 1,5 s. Recarga: 40 s.", name_es="X - grieta de realidad", desc_es="Una breve grieta de la realidad aturde a un objetivo cercano durante 1,5 s. Recarga: 40 s." },
             { name="C - затмение", desc="Перекрывает обзор выжившим в радиусе 650 юнитов на 12 сек. КД 45 сек.", name_en="C - blackout", desc_en="Black out survivors within 650 units for 12 sec. Cooldown 45 sec.", name_pt="C - apagão", desc_pt="Bloqueia a visão dos sobreviventes num raio de 650 unidades por 12 s. Recarga: 45 s.", name_es="C - apagón", desc_es="Deja a oscuras a los supervivientes dentro de un radio de 650 unidades durante 12 s. Recarga: 45 s." },
         }

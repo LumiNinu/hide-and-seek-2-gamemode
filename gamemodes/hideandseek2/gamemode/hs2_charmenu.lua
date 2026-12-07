@@ -498,9 +498,7 @@ local function BuildInfo()
 	Header(info, L("Характеристики", "Stats"))
 	for i, s in ipairs(StatsOf(id)) do StatBar(info, s[1], s[2], s[3], s[4], i * 7) end
 
-	if tab == "survivor" then
-		Lbl(info, L("Классы выживших появятся позже — сейчас у всех одинаковые характеристики.", "Survivor classes are coming later."), "HS2_CM_Small", Color(60, 50, 60), 14)
-	else
+	if tab == "killer" then
 		Lbl(info, L("Киллер раунда — у кого больше злобы. Играешь выбранным здесь.", "The round killer is whoever has the most malice; you play the one equipped here."), "HS2_CM_Small", Color(60, 50, 60), 14)
 	end
 
@@ -558,7 +556,7 @@ local function ActionState()
 	local eq = Equipped(tab, id)
 	if tab == "emote" then
 		if eq then return L("Убрать из колеса", "Remove from wheel"), C.ice, "unslot" end
-		return L("В колесо", "Equip"), C.purple, "slot"
+		return L("В колесо", "Add to wheel", "Colocar na roda", "Colocar en la rueda"), C.purple, "slot"
 	end
 	if eq then return L("Выбран", "Equipped"), C.green, nil end
 	return L("Выбрать", "Equip"), C.purple, "equip"

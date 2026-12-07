@@ -3644,7 +3644,7 @@ function HS2.TryBuy(ply, id)
 		HS2.SyncNW(ply)
 		-- обновить NW конфет для HUD
 		ply:SetNWInt("HS2_Candy", p.candy)
-		return true, "shop_bought", item.name
+		return true, "shop_bought", HS2_CharName(item, ply)
 	end
 
 	-- цена персонажа — конвар hs2_price_<id> (0 у платного персонажа = бесплатно)
@@ -3659,7 +3659,7 @@ function HS2.TryBuy(ply, id)
 				return false, "profile_save_failed"
 			end
 			HS2.SyncNW(ply)
-			return true, "shop_bought", item.name
+			return true, "shop_bought", HS2_CharName(item, ply)
 		end
 		return false, "shop_not_for_sale"
 	end
@@ -3683,7 +3683,7 @@ function HS2.TryBuy(ply, id)
 
 	HS2.SyncNW(ply)
 
-	return true, "shop_bought", item.name
+	return true, "shop_bought", HS2_CharName(item, ply)
 end
 
 hook.Add("PlayerTick", "HS2_NoclipGuard", function(ply)
@@ -4116,7 +4116,7 @@ HS2.NetReceive("HS2_CosmeticsRequest", 2, 4, function(len, ply)
 	end
 
 	for id, skin in pairs(HS2_SKINS) do
-		AddModel(skin.name, skin.model)
+		AddModel(HS2_CharName(skin, ply), skin.model)
 	end
 
 	local p = HS2.GetProfile(ply)

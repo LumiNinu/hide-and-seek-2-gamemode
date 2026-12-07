@@ -6,64 +6,66 @@
 -- ctx: где клавиша действует (для предупреждений о конфликтах)
 --   all — везде; play — живой игрок; surv — выживший; pill — в пилле киллера; editor — редактор спавнов
 HS2_BINDS = {
-	{ cv = "hs2_key_menu", def = KEY_O, ctx = "all", group = 1, ru = "Меню режима", en = "Gamemode menu", pt = "Menu do modo" },
-	{ cv = "hs2_key_admin", def = KEY_P, ctx = "all", group = 1, admin = true, ru = "Админ-меню", en = "Admin menu", pt = "Menu admin" },
-	{ cv = "hs2_key_qmenu", def = KEY_F1, ctx = "all", group = 1, admin = true, ru = "Спавн-меню", en = "Spawn menu", pt = "Menu de spawn" },
+	{ cv = "hs2_key_menu", def = KEY_O, ctx = "all", group = 1, ru = "Меню режима", en = "Gamemode menu", pt = "Menu do modo", es = "Menú del modo" },
+	{ cv = "hs2_key_admin", def = KEY_P, ctx = "all", group = 1, admin = true, ru = "Админ-меню", en = "Admin menu", pt = "Menu admin", es = "Menú de administración" },
+	{ cv = "hs2_key_qmenu", def = KEY_F1, ctx = "all", group = 1, admin = true, ru = "Спавн-меню", en = "Spawn menu", pt = "Menu de spawn", es = "Menú de creación" },
 
-	{ cv = "hs2_key_emote", def = KEY_G, ctx = "play", group = 2, ru = "Колесо эмоций / отмена танца", en = "Emote wheel / stop emote", pt = "Rodado de emotes / parar dança" },
-	{ cv = "hs2_key_tp", def = KEY_B, ctx = "play", group = 2, ru = "Третье лицо / вид Майкла", en = "Third person / Michael view", pt = "Terceira pessoa / vista do Michael" },
-	{ cv = "hs2_key_cam_lock", def = KEY_Q, ctx = "play", group = 2, ru = "Замок камеры (третье лицо)", en = "Camera lock (third person)", pt = "Trava da câmera (terceira pessoa)" },
-	{ cv = "hs2_key_tp_swap", def = MOUSE_MIDDLE, ctx = "play", group = 2, ru = "Сменить плечо камеры", en = "Swap camera shoulder", pt = "Trocar ombro da câmera" },
+	{ cv = "hs2_key_emote", def = KEY_G, ctx = "play", group = 2, ru = "Колесо эмоций / отмена танца", en = "Emote wheel / stop emote", pt = "Roda de gestos / parar gesto", es = "Rueda de gestos / detener gesto" },
+	{ cv = "hs2_key_tp", def = KEY_B, ctx = "play", group = 2, ru = "Третье лицо / вид Майкла", en = "Third person / Michael view", pt = "Terceira pessoa / vista do Michael", es = "Tercera persona / vista de Michael" },
+	{ cv = "hs2_key_cam_lock", def = KEY_Q, ctx = "play", group = 2, ru = "Замок камеры (третье лицо)", en = "Camera lock (third person)", pt = "Trava da câmera (terceira pessoa)", es = "Bloqueo de cámara (tercera persona)" },
+	{ cv = "hs2_key_tp_swap", def = MOUSE_MIDDLE, ctx = "play", group = 2, ru = "Сменить плечо камеры", en = "Swap camera shoulder", pt = "Trocar ombro da câmera", es = "Cambiar el hombro de la cámara" },
 
-	{ cv = "hs2_key_voice", def = KEY_N, ctx = "all", group = 3, ru = "Голосовой чат", en = "Voice chat", pt = "Chat de voz" },
-	{ cv = "hs2_key_radio", def = KEY_H, ctx = "play", group = 3, ru = "Рация (только своя команда)", en = "Team radio", pt = "Rádio de equipe" },
-	{ cv = "hs2_key_flash", def = KEY_F, ctx = "play", group = 3, server = true, ru = "Фонарик / ночное зрение; в камерах Night-Guard — переключение видения", en = "Flashlight / night vision; toggles Night-Guard camera vision", pt = "Lanterna / visão noturna; alterna visão da câmera do Night-Guard" },
+	{ cv = "hs2_key_voice", def = KEY_N, ctx = "all", group = 3, ru = "Голосовой чат", en = "Voice chat", pt = "Chat de voz", es = "Chat de voz" },
+	{ cv = "hs2_key_radio", def = KEY_H, ctx = "play", group = 3, ru = "Рация (только своя команда)", en = "Team radio", pt = "Rádio de equipe", es = "Radio de equipo" },
+	{ cv = "hs2_key_flash", def = KEY_F, ctx = "play", group = 3, server = true, ru = "Фонарик / ночное зрение; в камерах Night-Guard — переключение видения", en = "Flashlight / night vision; toggles Night-Guard camera vision", pt = "Lanterna / visão noturna; alterna visão da câmera do Night-Guard", es = "Linterna / visión nocturna. En las cámaras de Night-Guard, alterna la visión nocturna" },
 
-	{ cv = "hs2_key_pill_1", def = KEY_1, ctx = "pill", group = 4, pill = true, ru = "Способность [1]", en = "Ability [1]", pt = "Habilidade [1]" },
-	{ cv = "hs2_key_pill_2", def = KEY_2, ctx = "pill", group = 4, pill = true, ru = "Способность [2]", en = "Ability [2]", pt = "Habilidade [2]" },
-	{ cv = "hs2_key_pill_3", def = KEY_3, ctx = "pill", group = 4, pill = true, ru = "Способность [3]", en = "Ability [3]", pt = "Habilidade [3]" },
-	{ cv = "hs2_key_pill_pickup", def = KEY_V, ctx = "pill", group = 4, pill = true, ru = "Withered Bon: нести тело", en = "Withered Bon: carry body", pt = "Withered Bon: carregar corpo" },
-	{ cv = "hs2_key_pill_e", def = KEY_E, ctx = "pill", group = 4, pill = true, ru = "Способность [E]", en = "Ability [E]", pt = "Habilidade [E]" },
-	{ cv = "hs2_key_pill_r", def = KEY_R, ctx = "pill", group = 4, pill = true, ru = "Способность [R]", en = "Ability [R]", pt = "Habilidade [R]" },
-	{ cv = "hs2_key_pill_t", def = KEY_T, ctx = "pill", group = 4, pill = true, ru = "Способность [T]", en = "Ability [T]", pt = "Habilidade [T]" },
+	{ cv = "hs2_key_pill_1", def = KEY_1, ctx = "pill", group = 4, pill = true, ru = "Способность [1]", en = "Ability [1]", pt = "Habilidade [1]", es = "Habilidad [1]" },
+	{ cv = "hs2_key_pill_2", def = KEY_2, ctx = "pill", group = 4, pill = true, ru = "Способность [2]", en = "Ability [2]", pt = "Habilidade [2]", es = "Habilidad [2]" },
+	{ cv = "hs2_key_pill_3", def = KEY_3, ctx = "pill", group = 4, pill = true, ru = "Способность [3]", en = "Ability [3]", pt = "Habilidade [3]", es = "Habilidad [3]" },
+	{ cv = "hs2_key_pill_pickup", def = KEY_V, ctx = "pill", group = 4, pill = true, ru = "Withered Bon: нести тело", en = "Withered Bon: carry body", pt = "Withered Bon: carregar corpo", es = "Withered Bon — cargar el cuerpo" },
+	{ cv = "hs2_key_pill_e", def = KEY_E, ctx = "pill", group = 4, pill = true, ru = "Способность [E]", en = "Ability [E]", pt = "Habilidade [E]", es = "Habilidad [E]" },
+	{ cv = "hs2_key_pill_r", def = KEY_R, ctx = "pill", group = 4, pill = true, ru = "Способность [R]", en = "Ability [R]", pt = "Habilidade [R]", es = "Habilidad [R]" },
+	{ cv = "hs2_key_pill_t", def = KEY_T, ctx = "pill", group = 4, pill = true, ru = "Способность [T]", en = "Ability [T]", pt = "Habilidade [T]", es = "Habilidad [T]" },
 
-	{ cv = "hs2_key_ed_place", def = KEY_E, ctx = "editor", group = 5, admin = true, ru = "Редактор: поставить точку", en = "Editor: place point", pt = "Editor: colocar ponto" },
-	{ cv = "hs2_key_ed_remove", def = KEY_R, ctx = "editor", group = 5, admin = true, ru = "Редактор: убрать точку", en = "Editor: remove point", pt = "Editor: remover ponto" },
+	{ cv = "hs2_key_ed_place", def = KEY_E, ctx = "editor", group = 5, admin = true, ru = "Редактор: поставить точку", en = "Editor: place point", pt = "Editor: colocar ponto", es = "Editor — colocar un punto" },
+	{ cv = "hs2_key_ed_remove", def = KEY_R, ctx = "editor", group = 5, admin = true, ru = "Редактор: убрать точку", en = "Editor: remove point", pt = "Editor: remover ponto", es = "Editor — eliminar un punto" },
 }
 
 -- что делает бинд (вторая строка во вкладке «Бинды»)
 local DESC = {
-	hs2_key_menu = { "Профиль, игроки, персонажи, магазин, настройки", "Profile, players, characters, shop, settings", "Perfil, jogadores, personagens, loja, configurações" },
-	hs2_key_admin = { "Настройки сервера, раунды, деньги (только админ)", "Server settings, rounds, money (admins only)", "Configurações do servidor, rodadas, dinheiro (apenas admins)" },
-	hs2_key_qmenu = { "Спавн пропов и инструментов (только админ)", "Props and tools spawn menu (admins only)", "Menu de spawn de props e ferramentas (apenas admins)" },
-	hs2_key_emote = { "Открыть колесо танцев; ещё раз — прекратить танец", "Open the dance wheel; press again to stop", "Abrir rodado de dançar; pressione novamente para parar" },
-	hs2_key_tp = { "Переключить третье лицо; у Майкла — первое/третье лицо", "Toggle third person; for Michael, switch first/third person", "Alternar terceira pessoa; para Michael, alternar primeira/terceira pessoa" },
-	hs2_key_cam_lock = { "Связать камеру и разворот персонажа (shift-lock); работает только в третьем лице", "Lock camera and character facing together (shift-lock); third person only", "Travar câmera e orientação do personagem juntas (shift-lock); somente em terceira pessoa" },
-	hs2_key_tp_swap = { "Перекинуть камеру на другое плечо", "Move the camera to the other shoulder", "Mover a câmera para o outro ombro" },
-	hs2_key_voice = { "Включить/выключить микрофон (держать — если в настройках выключено «переключение»)", "Toggle the mic (hold to talk if toggle mode is off in settings)", "Ativar/desativar microfone (segurar para falar se alternância estiver desligada)" },
-	hs2_key_radio = { "Говорить по рации: слышит только твоя команда, с помехами (держать/переключать — как голос)", "Talk on the radio: only your team hears you, with static (hold/toggle like voice)", "Falar pelo rádio: só sua equipe ouve, com estática (segurar/alternar como voz)" },
-	hs2_key_flash = { "Выжившему — фонарик, киллеру — ночное зрение; в мониторе Night-Guard — переключение ночного видения камер", "Survivor flashlight, killer night vision; toggles camera night vision in the Night-Guard monitor", "Sobrevivente — lanterna, assassino — visão noturna; no monitor Night-Guard — alternar visão noturna da câmera" },
-	hs2_key_pill_pickup = { "Нажать: поднять/отпустить тело Бона.", "Press: pick up/drop Bon's body.", "Pressione: pegar/soltar o corpo de Bon." },
-	hs2_key_ed_place = { "Поставить точку спавна там, куда смотришь", "Place a spawn point where you look", "Colocar ponto de spawn onde você olhar" },
-	hs2_key_ed_remove = { "Убрать ближайшую точку спавна", "Remove the nearest spawn point", "Remover o ponto de spawn mais próximo" },
+	hs2_key_menu = { "Профиль, игроки, персонажи, магазин, настройки", "Profile, players, characters, shop, settings", "Perfil, jogadores, personagens, loja, configurações", "Perfil, jugadores, personajes, tienda y ajustes" },
+	hs2_key_admin = { "Настройки сервера, раунды, деньги (только админ)", "Server settings, rounds, money (admins only)", "Configurações do servidor, rodadas, dinheiro (apenas admins)", "Ajustes del servidor, rondas y dinero (solo administradores)" },
+	hs2_key_qmenu = { "Спавн пропов и инструментов (только админ)", "Props and tools spawn menu (admins only)", "Menu de spawn de props e ferramentas (apenas admins)", "Menú de objetos y herramientas (solo administradores)" },
+	hs2_key_emote = { "Открыть колесо танцев; ещё раз — прекратить танец", "Open the dance wheel; press again to stop", "Abre a roda de gestos. Pressione novamente para parar.", "Abre la rueda de gestos. Vuelve a pulsar para detener el gesto." },
+	hs2_key_tp = { "Переключить третье лицо; у Майкла — первое/третье лицо", "Toggle third person; for Michael, switch first/third person", "Alternar terceira pessoa; para Michael, alternar primeira/terceira pessoa", "Alterna la tercera persona. Con Michael, alterna entre primera y tercera persona." },
+	hs2_key_cam_lock = { "Связать камеру и разворот персонажа (shift-lock); работает только в третьем лице", "Lock camera and character facing together (shift-lock); third person only", "Travar câmera e orientação do personagem juntas (shift-lock); somente em terceira pessoa", "Vincula la cámara y la orientación del personaje en tercera persona." },
+	hs2_key_tp_swap = { "Перекинуть камеру на другое плечо", "Move the camera to the other shoulder", "Mover a câmera para o outro ombro", "Cambia la cámara al otro hombro." },
+	hs2_key_voice = { "Включить/выключить микрофон (держать — если в настройках выключено «переключение»)", "Toggle the mic (hold to talk if toggle mode is off in settings)", "Ativar/desativar microfone (segurar para falar se alternância estiver desligada)", "Activa o desactiva el micrófono. Si la alternancia está desactivada, mantén pulsado para hablar." },
+	hs2_key_radio = { "Говорить по рации: слышит только твоя команда, с помехами (держать/переключать — как голос)", "Talk on the radio: only your team hears you, with static (hold/toggle like voice)", "Falar pelo rádio: só sua equipe ouve, com estática (segurar/alternar como voz)", "La radio solo se oye en tu equipo e incluye ruido de estática. Funciona como el chat de voz." },
+	hs2_key_flash = { "Выжившему — фонарик, киллеру — ночное зрение; в мониторе Night-Guard — переключение ночного видения камер", "Survivor flashlight, killer night vision; toggles camera night vision in the Night-Guard monitor", "Sobrevivente — lanterna, assassino — visão noturna; no monitor Night-Guard — alternar visão noturna da câmera", "Linterna para el superviviente y visión nocturna para el asesino. En el monitor de Night-Guard, alterna la visión nocturna." },
+	hs2_key_pill_pickup = { "Нажать: поднять/отпустить тело Бона.", "Press: pick up/drop Bon's body.", "Pressione: pegar/soltar o corpo de Bon.", "Recoge o suelta el cuerpo de Bon." },
+	hs2_key_ed_place = { "Поставить точку спавна там, куда смотришь", "Place a spawn point where you look", "Colocar ponto de spawn onde você olhar", "Coloca un punto de aparición donde miras." },
+	hs2_key_ed_remove = { "Убрать ближайшую точку спавна", "Remove the nearest spawn point", "Remover o ponto de spawn mais próximo", "Elimina el punto de aparición más cercano." },
 }
 for _, b in ipairs(HS2_BINDS) do
 	local d = DESC[b.cv]
 	if d then
-		b.desc_ru, b.desc_en = d[1], d[2]
+		b.desc_ru, b.desc_en, b.desc_pt, b.desc_es = d[1], d[2], d[3], d[4]
 	elseif b.pill then
 		local k = string.match(b.ru, "%[(.-)%]") or "?"
 		b.desc_ru = "Умение киллера в слоте [" .. k .. "] — см. карточку персонажа"
 		b.desc_en = "Killer ability in slot [" .. k .. "], see the character card"
+		b.desc_pt = "Habilidade do assassino no espaço [" .. k .. "]. Veja a ficha do personagem."
+		b.desc_es = "Habilidad del asesino en la ranura [" .. k .. "]. Consulta la ficha del personaje."
 	end
 end
 
 HS2_BIND_GROUPS = {
-	{ ru = "Меню", en = "Menus", pt = "Menus" },
-	{ ru = "Эмоции и камера", en = "Emotes & camera", pt = "Emotes e câmera" },
-	{ ru = "Раунд", en = "Round", pt = "Rodada" },
-	{ ru = "Способности пилла (киллер)", en = "Pill abilities (killer)", pt = "Habilidades da pílula (assassino)" },
-	{ ru = "Редактор спавнов (админ)", en = "Spawn editor (admin)", pt = "Editor de spawn (admin)" },
+	{ ru = "Меню", en = "Menus", pt = "Menus", es = "Menús" },
+	{ ru = "Эмоции и камера", en = "Emotes & camera", pt = "Emotes e câmera", es = "Gestos y cámara" },
+	{ ru = "Раунд", en = "Round", pt = "Rodada", es = "Ronda" },
+	{ ru = "Способности пилла (киллер)", en = "Pill abilities (killer)", pt = "Habilidades da pílula (assassino)", es = "Habilidades del disfraz (asesino)" },
+	{ ru = "Редактор спавнов (админ)", en = "Spawn editor (admin)", pt = "Editor de spawn (admin)", es = "Editor de puntos de aparición (administración)" },
 }
 
 -- какие контексты пересекаются (одна клавиша в двух пересекающихся = конфликт)
@@ -240,20 +242,20 @@ timer.Create("HS2_PillKeyWrap", 5, 0, WrapPillHooks)
 
 if not CLIENT then return end
 
-local function L(ru, en, pt)
-	return HS2_TR(ru, en, pt)
+local function L(ru, en, pt, es)
+	return HS2_TR(ru, en, pt, es)
 end
 
 local MOUSE_NAMES = {
-	[MOUSE_LEFT] = { "ЛКМ", "LMB", "M1" }, [MOUSE_RIGHT] = { "ПКМ", "RMB", "M2" }, [MOUSE_MIDDLE] = { "СКМ", "MMB", "M3" },
-	[MOUSE_4] = { "Мышь 4", "Mouse 4", "Mouse 4" }, [MOUSE_5] = { "Мышь 5", "Mouse 5", "Mouse 5" },
+	[MOUSE_LEFT] = { "ЛКМ", "LMB", "M1", "Clic izq." }, [MOUSE_RIGHT] = { "ПКМ", "RMB", "M2", "Clic der." }, [MOUSE_MIDDLE] = { "СКМ", "MMB", "M3", "Clic central" },
+	[MOUSE_4] = { "Мышь 4", "Mouse 4", "Mouse 4", "Botón 4" }, [MOUSE_5] = { "Мышь 5", "Mouse 5", "Mouse 5", "Botón 5" },
 }
 
 function HS2_KeyName(code)
 	code = tonumber(code) or 0
 	if code <= 0 then return "—" end
 	local m = MOUSE_NAMES[code]
-	if m then return L(m[1], m[2], m[3]) end
+	if m then return L(m[1], m[2], m[3], m[4]) end
 	local n = input.GetKeyName(code)
 	return n and string.upper(n) or ("#" .. code)
 end
@@ -425,7 +427,7 @@ function HS2_BuildBindsTab(parent)
 			gh:SetTall(40)
 			gh:DockMargin(0, 8, 0, 0)
 			gh.Paint = function(s, w, h)
-				HS2_PastelChip(L(g.ru, g.en), "HS2_CM_Mid", 12, 4, ICE, 255, 0, 900 + gi)
+				HS2_PastelChip(L(g.ru, g.en, g.pt, g.es), "HS2_CM_Mid", 12, 4, ICE, 255, 0, 900 + gi)
 			end
 
 			for _, b in ipairs(HS2_BINDS) do
@@ -437,9 +439,9 @@ function HS2_BuildBindsTab(parent)
 					row.Paint = function(s, w, h)
 						local warn, hard = HS2_BindWarnings(b)
 						NavyPlate(8, 5, w - 330, h - 14, NAVY2, 600 + #b.cv, warn and (hard and WARN_HARD or WARN_SOFT) or STEEL)
-						local desc = b.desc_ru and L(b.desc_ru, b.desc_en)
+						local desc = b.desc_ru and L(b.desc_ru, b.desc_en, b.desc_pt, b.desc_es)
 						local ny = desc and 22 or (warn and 18 or h / 2 - 3)
-						draw.SimpleText(L(b.ru, b.en), "HS2_CM_Mid", 22, ny, ICE, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+						draw.SimpleText(L(b.ru, b.en, b.pt, b.es), "HS2_CM_Mid", 22, ny, ICE, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 						if desc then draw.SimpleText(desc, "HS2_CM_Small", 22, 44, ICE_DIM, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER) end
 						if warn then
 							draw.SimpleText(warn, "HS2_CM_Small", 22, desc and 62 or 40, hard and WARN_HARD or WARN_SOFT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
@@ -471,7 +473,9 @@ function HS2_BuildBindsTab(parent)
 	note:SetText(L("Движение, прыжок, атаки (ЛКМ/ПКМ), присед и чат — это обычные бинды GMod (Настройки → Клавиатура). "
 		.. "Цифры 1–8 в колесе эмоций выбирают слот; в колесе выход — G или клавиша прыжка.",
 		"Movement, jump, attacks (LMB/RMB), crouch and chat are regular GMod binds (Options → Keyboard). "
-		.. "Numbers 1–8 pick a wheel slot; the wheel closes with G or your jump key."))
+		.. "Numbers 1–8 pick a wheel slot; the wheel closes with G or your jump key.",
+		"Movimento, salto, ataques, agachamento e chat usam os atalhos do GMod (Opções → Teclado). Pressione 1–8 para escolher um gesto. G ou a tecla de pulo fecha a roda.",
+		"El movimiento, el salto, los ataques, agacharse y el chat usan los controles de GMod (Opciones → Teclado). Pulsa 1–8 para elegir un gesto. G o la tecla de salto cierra la rueda."))
 
 	return scroll
 end

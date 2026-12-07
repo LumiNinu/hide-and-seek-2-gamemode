@@ -221,7 +221,12 @@ if SERVER then
 	util.AddNetworkString("HS2_NGMark")
 	util.AddNetworkString("HS2_NGReveal")
 
-	local function Say(p, ru, en) if IsValid(p) then if HS2_Toast then HS2_Toast(p, HS2_TR(p, ru, en), 0) else p:PrintMessage(HUD_PRINTCENTER, HS2_TR(p, ru, en)) end end end
+	local function Say(p, ru, en, pt, es, ...)
+		if not IsValid(p) then return end
+		local text = HS2_TR(p, ru, en, pt, es)
+		if select("#", ...) > 0 then text = string.format(text, ...) end
+		if HS2_Toast then HS2_Toast(p, text, 0) else p:PrintMessage(HUD_PRINTCENTER, text) end
+	end
 	local function StillNG(p)
 		return IsValid(p) and p:Alive() and HS2.GetState() == HS2.State.ACTIVE and HS2_KitOf(p) == KIT
 	end
@@ -306,7 +311,7 @@ if SERVER then
 		SendCams(p)
 		HS2_KitAction(p, 9, 0.8)
 		p:EmitSound(SND.camsw, 60, 115, 0.8)
-		Say(p, string.format("Камера %d / %d поставлена", #cams, max), string.format("Camera %d / %d placed", #cams, max))
+		Say(p, "Камера %d / %d установлена", "Camera %d / %d placed", "Câmera %d / %d instalada", "Cámara %d / %d instalada", #cams, max)
 	end
 
 	-- op 0 выйти из монитора, 1 следующая камера (Q), 2 предыдущая камера (E), 3 поставить камеру
@@ -551,8 +556,14 @@ if SERVER then
 			if HS2_KitReward then HS2_KitReward(p, "hit", "tz" .. k:EntIndex()) end
 			sound.Play(SND.zap, KillerPos(k), 85, 90 + stage * 5, 1)
 			FX(2, k, KillerPos(k), vector_origin, true)
-			Say(p, string.format("Попал! Ступень %d — киллер на проводе", stage), string.format("Hit! Stage %d — the killer is on the wire", stage))
-			Say(k, stage == 3 and "Тебя ударило током! Ноги путаются..." or "Тебя ударило током!", stage == 3 and "You got tased! Your legs are confused..." or "You got tased!")
+			Say(p, "Попадание! Ступень %d — киллер на проводе", "Hit! Level %d — the killer is tethered",
+				"Acertou! Nível %d — o assassino está preso pelo cabo", "¡Impacto! Nivel %d — el asesino está sujeto al cable", stage)
+			if stage == 3 then
+				Say(k, "Тебя ударило током! Движение вперёд и назад перепутано.", "You got tased! Forward and backward are reversed.",
+					"Você levou um choque! Frente e trás estão invertidos.", "¡Has recibido una descarga! Avance y retroceso están invertidos.")
+			else
+				Say(k, "Тебя ударило током!", "You got tased!", "Você levou um choque!", "¡Has recibido una descarga!")
+			end
 		end)
 	end
 
@@ -1384,7 +1395,10 @@ hook.Add("PostRenderVGUI", "HS2_NGMonitor", function()
 	end
 	draw.SimpleText(HS2_TR("РЕК", "REC", "REC"), "HS2_NGMono", 68, 34 + 50, Color(220, 235, 220, 230), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	local nightVision = CV("hs2_ng_cam_nightvision", 1) ~= 0 and camNightVision:GetBool()
-	draw.SimpleText(HS2_TR(nightVision and "ВИДЕНИЕ НОЧНОЕ ВКЛ · F ПЕРЕКЛЮЧ." or "ВИДЕНИЕ НОЧНОЕ ВЫКЛ · F ПЕРЕКЛЮЧ.", nightVision and "NIGHT VISION ON · F TOGGLE" or "NIGHT VISION OFF · F TOGGLE", nightVision and "VISÃO NOTURNA LIGADA · F ALTERNA" or "VISÃO NOTURNA DESLIGADA · F ALTERNA"), "HS2_NGMonoS", 40, 34 + 82,
+	local visionLabel = nightVision
+		and HS2_TR("НОЧНОЕ ВИДЕНИЕ ВКЛ. · F — ПЕРЕКЛЮЧИТЬ", "NIGHT VISION ON · F TOGGLE", "VISÃO NOTURNA LIGADA · F ALTERNA", "VISIÓN NOCTURNA ACTIVADA · F PARA CAMBIAR")
+		or HS2_TR("НОЧНОЕ ВИДЕНИЕ ВЫКЛ. · F — ПЕРЕКЛЮЧИТЬ", "NIGHT VISION OFF · F TOGGLE", "VISÃO NOTURNA DESLIGADA · F ALTERNA", "VISIÓN NOCTURNA DESACTIVADA · F PARA CAMBIAR")
+	draw.SimpleText(visionLabel, "HS2_NGMonoS", 40, 34 + 82,
 		nightVision and Color(120, 255, 150, 235) or Color(180, 180, 180, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	-- таймер сеанса
 	local forsaken = GetConVarString("hs2_hud_skin") == "forsaken"

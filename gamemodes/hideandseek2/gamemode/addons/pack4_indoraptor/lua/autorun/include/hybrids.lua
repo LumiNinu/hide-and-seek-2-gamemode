@@ -4930,7 +4930,9 @@ noragdoll=true,
         local endTime = CurTime() + cooldownTime
         local timeLeft = ent:GetNWFloat("IndoraptorRoarCooldown", 0) - CurTime()
         if timeLeft > 0 then
-            ply:custommessage(HS2_TR and HS2_TR("Эхо рыка перезаряжается: " .. math.ceil(timeLeft) .. " с", "Echoing Roar cooldown: " .. math.ceil(timeLeft) .. " s") or "Echoing Roar cooldown")
+            local label = HS2_TR and HS2_TR(ply, "Эхо рыка перезаряжается: %d с", "Echoing Roar cooldown: %d s",
+                "Recarga do eco de rugido: %d s", "Recarga del eco de rugido: %d s") or "Echoing Roar cooldown: %d s"
+            ply:custommessage(string.format(label, math.ceil(timeLeft)))
             return
         end
 

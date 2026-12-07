@@ -129,7 +129,7 @@ function HS2_AbilIcon(key, x, y, s, seed, grey)
 	end
 end
 
-local cv = CreateClientConVar("hs2_cl_abilhud", "1", true, false, "Killer ability list on the HUD")
+local cv = CreateClientConVar("hs2_cl_abilhud", "1", true, false, "Survivor ability list on the HUD")
 local PAPER, SHADOW, INK = Color(236, 226, 204), Color(40, 90, 210), Color(34, 26, 22)
 
 local cache = { key = nil, rows = {}, w = 0 }
@@ -142,7 +142,7 @@ end)
 
 local function CharacterFor(ply, role)
 	local id = ply:GetNWString("HS2_CharID", "")
-	local char = HS2_CHARACTERS and HS2_CHARACTERS[id]
+	local char = HS2_FindCharacter(id)
 	if char and char.role == role then return char end
 
 	local name = ply:GetNWString("HS2_CharName", "")

@@ -454,30 +454,40 @@ if CLIENT then
 		if HS2_CharMenu and IsValid(HS2_CharMenu.frame) and HS2_CharMenuRequest then HS2_CharMenuRequest() end
 	end)
 
-	local TIP_SHOP = HS2_TR("Запретить пилл: персонажа с ним нельзя купить, выбрать и использовать.\n"
-		.. "Всем, кто его купил, сразу вернётся полная цена (%s монет) — и тем, кто сейчас не в сети.\n"
-		.. "Персонаж у них пропадёт. Киллер в этом пилле прямо в раунде станет киллером по умолчанию.\n"
-		.. "Снятие запрета персонажа не возвращает и деньги не забирает.",
-		"Ban pill: character with it cannot be bought, picked or used.\n"
-		.. "Everyone who bought it immediately gets full price back (%s coins) — including those offline.\n"
-		.. "The character is gone from them. Killer in this pill right in the round becomes the default killer.\n"
-		.. "Removing the ban does not return money.",
-		"Proibir pílula: personagem com ela não pode ser comprado, escolhido ou usado.\n"
-		.. "Todo mundo que comprou recebe o preço completo de volta (%s moedas) — inclusive quem está offline.\n"
-		.. "O personagem é removido deles. Assassino nesta pílula no round vira assassino padrão.\n"
-		.. "Remover a proibição não devolve dinheiro e não cobra de novo.")
-	local TIP_PACK = HS2_TR("Запретить пилл: его нельзя применить ни через режим, ни через спавн-меню.\n"
-		.. "Кто сейчас в этом пилле — выйдет из него. Пилла нет в магазине, возвращать нечего.",
-		"Ban pill: it cannot be used via the mode or the spawn menu.\n"
-		.. "Whoever is currently in this pill will exit it. The pill is not in the shop, nothing to return.",
-		"Proibir pílula: não pode ser usada nem pelo modo nem pelo menu de spawn.\n"
-		.. "Quem está nesta pílula sairá dela. A pílula não está na loja, não há o que devolver.")
-	local TIP_LOCKED = HS2_TR("Пилл киллера по умолчанию запретить нельзя:\nбез него киллер не сможет ловить выживших.",
-		"Default killer pill cannot be banned:\nwithout it the killer cannot catch survivors.",
-		"Пилл киллера по умолчанию não pode ser proibido:\nsem ele o assassino não consegue caçar sobreviventes.")
-
 	-- вкладка P-меню; оформление как у «Настроек сервера»
 	function HS2_BuildPillBanTab(scroll)
+		local TIP_SHOP = HS2_TR(
+			"Запретить пилл: персонажа с ним нельзя купить, выбрать и использовать.\n"
+			.. "Всем, кто его купил, сразу вернётся полная цена (%s монет) — и тем, кто сейчас не в сети.\n"
+			.. "Персонаж у них пропадёт. Киллер в этом пилле прямо в раунде станет киллером по умолчанию.\n"
+			.. "Снятие запрета персонажа не возвращает и деньги не забирает.",
+			"Ban this pill to prevent players from buying, selecting or using its character.\n"
+			.. "All owners immediately get the full price back (%s coins), including offline players.\n"
+			.. "Owners lose the character. Any killer using it switches to the default killer during the round.\n"
+			.. "Lifting the ban keeps the refund and does not restore the character.",
+			"Proíba esta pílula para impedir que os jogadores comprem, selecionem ou usem o personagem.\n"
+			.. "Todos os donos recebem o preço integral de volta (%s moedas), mesmo que estejam offline.\n"
+			.. "Os donos perdem o personagem. Quem estiver usando esta pílula muda para o assassino padrão durante a rodada.\n"
+			.. "Suspender a proibição mantém o reembolso e não devolve o personagem.",
+			"Prohíbe esta píldora para impedir que se compre, elija o use su personaje.\n"
+			.. "Todos sus propietarios reciben de inmediato el precio íntegro (%s monedas), incluso si están desconectados.\n"
+			.. "Los propietarios pierden el personaje. Si un asesino lo está usando, pasa al asesino predeterminado durante la ronda.\n"
+			.. "Al levantar la prohibición, se conserva el reembolso y el personaje sigue sin estar disponible para su anterior dueño.")
+		local TIP_PACK = HS2_TR(
+			"Запретить пилл: его нельзя применить ни через режим, ни через спавн-меню.\n"
+			.. "Кто сейчас в этом пилле — выйдет из него. Пилла нет в магазине, возвращать нечего.",
+			"Prohibits this pill in the mode and in the spawn menu.\n"
+			.. "Anyone using it will leave it. This pill is unavailable in the shop, so there is no refund.",
+			"Proíbe esta pílula no modo e no menu de criação.\n"
+			.. "Quem estiver usando esta pílula sai dela. Como ela não está na loja, não há reembolso.",
+			"Prohíbe esta píldora en el modo y en el menú de creación.\n"
+			.. "Quien la esté usando sale de ella. Como la píldora no está en la tienda, no hay reembolso.")
+		local TIP_LOCKED = HS2_TR(
+			"Пилл киллера по умолчанию запретить нельзя:\nбез него киллер не сможет ловить выживших.",
+			"The default killer pill cannot be banned.\nThe killer needs it to catch survivors.",
+			"A pílula do assassino padrão não pode ser proibida.\nO assassino precisa dela para capturar sobreviventes.",
+			"La píldora del asesino predeterminado no se puede prohibir.\nEl asesino la necesita para atrapar a los supervivientes.")
+
 		HS2_PillBanRows = {}
 
 		local head = vgui.Create("DPanel", scroll)
@@ -567,7 +577,8 @@ if CLIENT then
 					Derma_Query(string.format(HS2_TR(
 							"Запретить «%s» (%s)?\nВсем владельцам вернётся %s монет, персонаж у них пропадёт.",
 							"Ban \"%s\" (%s)?\nAll owners get back %s coins, they lose the character.",
-							"Proibir «%s» (%s)?\nTodos os donos recebem %s moedas de volta, eles perdem o personagem."
+							"Proibir «%s» (%s)?\nOs donos perdem o personagem e recebem %s moedas de volta.",
+							"¿Prohibir «%s» (%s)?\nLos propietarios pierden el personaje y reciben %s monedas."
 						), e.name, e.pill, e.price),
 						HS2_TR("Запрет пилла", "Pill ban", "Proibição de pílula"),
 						HS2_TR("Запретить", "Ban", "Proibir"), function() Send(e.pill, true) end,

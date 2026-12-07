@@ -2057,7 +2057,7 @@ function HS2_OpenAdminMenu()
 			b:Dock(FILL)
 			b:DockMargin(8, 4, 8, 4)
 			b:SetText(HS2_TR("Сбросить выносливость к рекомендуемым значениям", "Reset stamina to recommended values"))
-			b:SetTooltip("Возвращает все настройки выносливости к значениям по умолчанию (своим из вкладки «По умолчанию», иначе из shared.lua)")
+			b:SetTooltip(HS2_TR("Возвращает все настройки выносливости к значениям по умолчанию (своим из вкладки «По умолчанию», иначе из shared.lua)", "Reset all stamina settings to their defaults. Uses your saved defaults, or the built-in values if none are saved.", "Restaura todas as configurações de vigor aos valores padrão salvos ou aos valores internos quando não houver um padrão salvo.", "Restablece todos los ajustes de resistencia a los valores predeterminados guardados o integrados si no hay ninguno guardado."))
 			b.DoClick = function()
 				HS2_PlayUISound("click")
 				HS2_AdminSend("stamina_defaults")
@@ -2464,11 +2464,13 @@ function HS2_OpenAdminMenu()
 		Group(HS2_TR("Night-Guard: скорость на проводе по ступеням", "Night-Guard: tether speeds by stage"))
 		for stage = 1, 3 do
 			for _, side in ipairs({
-				{ key = "guard", name = HS2_TR("охранник", "guard") },
-				{ key = "killer", name = HS2_TR("киллер", "killer") },
+				{ key = "guard", name = HS2_TR("охранник", "guard", "guarda", "guardia") },
+				{ key = "killer", name = HS2_TR("киллер", "killer", "assassino", "asesino") },
 			}) do
 				local cvar = "hs2_ng_tether_s" .. stage .. "_" .. side.key .. "_kmh"
-				Tip(Num(HS2_TR("Провод: ступень " .. stage .. ", " .. side.name .. ", км/ч", "Tether: stage " .. stage .. ", " .. side.name .. ", km/h"), cvar, 0, 40, 1),
+				local label = HS2_TR("Провод: ступень %d, %s, км/ч", "Tether: level %d, %s, km/h",
+					"Cabo: nível %d, %s, km/h", "Cable: nivel %d, %s, km/h")
+				Tip(Num(string.format(label, stage, side.name), cvar, 0, 40, 1),
 					HS2_TR("Максимальная скорость персонажа этой стороны, пока Night-Guard удерживает её проводом на этой ступени.", "Speed cap for this side while Night-Guard's tether holds at this stage."))
 			end
 		end
@@ -2549,14 +2551,14 @@ function HS2_OpenAdminMenu()
 		end
 		table.sort(chars, function(a, b) return (HS2_CHARACTERS[a].name or a) < (HS2_CHARACTERS[b].name or b) end)
 		for _, id in ipairs(chars) do
-			Tip(Num("Цена: " .. (HS2_CHARACTERS[id].name or id), HS2_PriceCV(id), 0, 20000),
-				"Сколько монет стоит персонаж в O-меню (вкладки «Персонажи» и «Магазин»). 0 — бесплатно (выдаётся по кнопке). Уже купленный остаётся у игрока; при запрете пилла возвращается текущая цена")
+			Tip(Num("Цена: " .. HS2_CharName(HS2_CHARACTERS[id]), HS2_PriceCV(id), 0, 20000),
+				HS2_TR("Сколько монет стоит персонаж в O-меню (вкладки «Персонажи» и «Магазин»). 0 — бесплатно (выдаётся по кнопке). Уже купленный остаётся у игрока; при запрете пилла возвращается текущая цена", "Character price in coins in the Characters and Shop tabs. At 0, the character is free to claim. Owners keep the character. If its pill is banned, they receive the current price back.", "Preço do personagem em moedas nas abas Personagens e Loja. Com 0, o personagem pode ser resgatado de graça. Quem já comprou fica com o personagem. Se a pílula for proibida, o valor atual é devolvido.", "Precio en monedas del personaje en las pestañas Personajes y Tienda. Con 0, el personaje se obtiene gratis. Los propietarios conservan el personaje. Si se prohíbe su píldora, reciben el precio actual."))
 		end
 
 		Group("Цены: эмоции")
 		for _, e in ipairs(HS2_EMOTES or {}) do
-			Tip(Num("Цена: " .. (e.ru or e.id), HS2_PriceCV(e.id), 0, 10000),
-				"Сколько монет стоит эмоция в O-меню → иконка «Эмоции». 0 — есть у всех бесплатно")
+			Tip(Num("Цена: " .. HS2_EmoteName(e), HS2_PriceCV(e.id), 0, 10000),
+				HS2_TR("Сколько монет стоит эмоция в O-меню → иконка «Эмоции». 0 — есть у всех бесплатно", "Emote price in coins in the Emotes tab. At 0, everyone gets it for free.", "Preço do gesto em moedas na aba Gestos. Com 0, todos recebem o gesto de graça.", "Precio del gesto en monedas en la pestaña Gestos. Con 0, todos reciben el gesto gratis."))
 		end
 
 		-- вкладка «По умолчанию»: у каждой настройки — текущее значение и умолчание.
@@ -2606,7 +2608,7 @@ function HS2_OpenAdminMenu()
 				b:DockMargin(0, 3, 6, 3)
 				b:SetWide(70)
 				b:SetText(HS2_TR("Сброс", "Reset"))
-				b:SetTooltip("Вернуть настройку к её умолчанию")
+				b:SetTooltip(HS2_TR("Вернуть настройку к её умолчанию", "Reset this setting to its default.", "Restaura o valor padrão desta configuração.", "Restablece este ajuste a su valor predeterminado."))
 				b.DoClick = function()
 					HS2_PlayUISound("click")
 					HS2_AdminSend("setconvar", r.cvar, DefOf(r.cvar))
@@ -2616,7 +2618,7 @@ function HS2_OpenAdminMenu()
 				clr:DockMargin(0, 3, 4, 3)
 				clr:SetWide(26)
 				clr:SetText("×")
-				clr:SetTooltip("Забыть своё умолчание этой настройки (вернуть встроенное из shared.lua)")
+				clr:SetTooltip(HS2_TR("Забыть своё умолчание этой настройки (вернуть встроенное из shared.lua)", "Remove your saved default and restore the built-in default.", "Remove seu padrão salvo e restaura o valor padrão interno.", "Elimina tu valor predeterminado guardado y restaura el valor integrado."))
 				clr.DoClick = function()
 					HS2_PlayUISound("click")
 					HS2_AdminSend("set_default", r.cvar, "")
@@ -2626,7 +2628,7 @@ function HS2_OpenAdminMenu()
 				cur:DockMargin(0, 3, 4, 3)
 				cur:SetWide(84)
 				cur:SetText(HS2_TR("= текущее", "= current"))
-				cur:SetTooltip("Сделать текущее значение умолчанием этой настройки")
+				cur:SetTooltip(HS2_TR("Сделать текущее значение умолчанием этой настройки", "Save the current value as the default.", "Salva o valor atual como padrão.", "Guarda el valor actual como predeterminado."))
 				cur.DoClick = function()
 					HS2_PlayUISound("click")
 					local cv = GetConVar(r.cvar)
@@ -2638,7 +2640,7 @@ function HS2_OpenAdminMenu()
 				ent:SetWide(64)
 				ent:SetNumeric(true)
 				ent:SetUpdateOnType(false)
-				ent:SetTooltip("Своё умолчание: впишите число и нажмите Enter")
+				ent:SetTooltip(HS2_TR("Своё умолчание: впишите число и нажмите Enter", "Enter a number and press Enter to save your default.", "Digite um número e pressione Enter para salvar o padrão.", "Escribe un número y pulsa Intro para guardar el valor predeterminado."))
 				ent.OnEnter = function(self)
 					local v = self:GetValue()
 					if tonumber(v) then
@@ -3969,20 +3971,9 @@ function HS2_OpenProfile(sid)
 	local white, ink = Color(240, 244, 250), Color(5, 1, 7, 220)
 
 	-- текст, ужатый по ширине (многоточие), с чёрной обводкой как в арт-HUD
-	local function Fit(txt, font, maxW)
-		txt = tostring(txt or "")
-		surface.SetFont(font)
-		if surface.GetTextSize(txt) <= maxW then return txt end
-		local len = utf8.len(txt) or #txt
-		while len > 1 and surface.GetTextSize(txt .. "...") > maxW do
-			txt = utf8.sub(txt, 1, len - 1)
-			len = len - 1
-		end
-		return txt .. "..."
-	end
 
 	local function T(txt, font, x, y, col, ax, maxW)
-		if maxW then txt = Fit(txt, font, maxW) end
+		if maxW then txt = HS2_FitText(txt, font, maxW) end
 		draw.SimpleTextOutlined(txt, font, x, y, col, ax or TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, ink)
 	end
 
@@ -4013,7 +4004,7 @@ function HS2_OpenProfile(sid)
 		T(HS2_T("prof_time", HS2_FormatTime(row.playtime)), "HS2_ScoreSmall", lx, S(208), white, TEXT_ALIGN_LEFT, lw)
 		T(HS2_T("prof_kd", row.kills or 0, row.deaths or 0), "HS2_ScoreSmall", lx, S(248), white, TEXT_ALIGN_LEFT, lw)
 		T(HS2_T("prof_money", row.money or 0), "HS2_ScoreSmall", lx, S(288), HS2_ART.gold, TEXT_ALIGN_LEFT, lw)
-		T(skin and HS2_T("prof_survivor", skin.name) or HS2_T("prof_no_skin"), "HS2_ScoreSmall", lx, S(328), Color(190, 220, 200), TEXT_ALIGN_LEFT, lw)
+		T(skin and HS2_T("prof_survivor", HS2_CharName(skin)) or HS2_T("prof_no_skin"), "HS2_ScoreSmall", lx, S(328), Color(190, 220, 200), TEXT_ALIGN_LEFT, lw)
 
 		-- шары арта: зелёный = выживший, красный = киллер
 		Orb(833, 205, mSurv, survChar and survChar.name or "-")
@@ -4590,15 +4581,9 @@ hook.Add("HUDPaint", "HS2_LobbyHints", function()
 end)
 
 --[[ ЯЗЫК: автоопределение по gmod_language ]]
--- Пока игрок сам не выбрал язык в O → Настройки, берём язык клиента Garry's Mod:
--- ru/uk/be → русский, всё остальное → английский. Ручной выбор запоминается в cookie.
-
+-- Ручной выбор в меню настроек запоминается в cookie.
 function HS2_DetectLanguage()
-	local gl = string.lower(GetConVarString("gmod_language") or "")
-	if gl == "ru" or gl == "uk" or gl == "be" then return "ru" end
-	if gl == "pt" or gl == "br" or gl == "pt-br" or gl == "pt_br" or gl == "pt-pt" or gl == "brazilian" or gl == "portuguese" or string.sub(gl, 1, 3) == "pt-" then return "pt" end
-	if gl == "es" or gl == "spanish" or gl == "es-es" or gl == "es-mx" or gl == "es-ar" or string.sub(gl, 1, 3) == "es-" then return "es" end
-	return "en"
+	return HS2_LangNorm(GetConVarString("gmod_language")) or "en"
 end
 
 function HS2_SetLanguage(lang)

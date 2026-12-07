@@ -18,13 +18,12 @@ local function Norm(s)
 end
 
 function HS2_LangNorm(l)
-	l = Norm(l):lower()
-	if l == "" then return nil end
-	if l == "ru" or l == "uk" or l == "be" or l == "russian" or l == "ukrainian" then return "ru" end
-	if l == "pt" or l == "br" or l == "pt-br" or l == "pt_br" or l == "pt-pt" or l == "brazilian" or l == "portuguese" or string.sub(l, 1, 3) == "pt-" then return "pt" end
-	if l == "es" or l == "spanish" or l == "es-es" or l == "es-mx" or l == "es-ar" or string.sub(l, 1, 3) == "es-" then return "es" end
-	if l == "en" or l == "english" then return "en" end
-	return nil
+	l = Norm(l):lower():gsub("_", "-")
+	local base = l:match("^(%a%a)%-") or l
+	if base == "ru" or base == "uk" or base == "be" or l == "russian" or l == "ukrainian" then return "ru" end
+	if base == "pt" or l == "br" or l == "brazilian" or l == "portuguese" then return "pt" end
+	if base == "es" or l == "spanish" then return "es" end
+	if base == "en" or l == "english" then return "en" end
 end
 
 function HS2_LangOf(ply)
@@ -86,9 +85,9 @@ local function Fmt(s, ...)
 end
 
 -- HS2_T com suporte a PT: HS2_T("chave", ...) ou HS2_T(ply, "chave", ...)
-function HS2_T(a, b, ...)
+function HS2_T(a, ...)
 	local ply, key
-	if isstring(a) then key = a else ply, key = a, b end
+	if isstring(a) then key = a else ply, key = a, ... end
 	if not isstring(key) then return "" end
 	local lang = HS2_LangOf(ply)
 	local L, custom = HS2_LANG[lang] or HS2_LANG.en, HS2_CUSTOM[lang]
@@ -98,8 +97,8 @@ function HS2_T(a, b, ...)
 		s = (custom and custom[k2]) or L[k2] or HS2_LANG.en[k2] or HS2_LANG.ru[k2] or k2
 		if lang == "pt" then HS2_PT_MarkMissing("key: " .. k2) end
 	end
-	if isstring(a) then return Fmt(s, b, ...) end
-	return Fmt(s, ...)
+	if isstring(a) then return Fmt(s, ...) end
+	return Fmt(s, select(2, ...))
 end
 
 -- HS2_TR com suporte a PT: HS2_TR(ru, en, pt) ou HS2_TR(ply, ru, en, pt)
@@ -2626,7 +2625,7 @@ for k, v in pairs({
 	["FIXED — Character menus and task panels no longer overlap."] = "CORRIGIDO — Os menus de personagens e os painéis de tarefas não se sobrepõem mais.",
 	["New Survivors"] = "Novos sobreviventes",
 	["ADDED — Survivor Luck: luck charges, pistol and speed boost."] = "ADICIONADO — Sobrevivente Luck: cargas de sorte, pistola e aumento de velocidade.",
-	["ADDED — Survivor Trapper: tripwires, mines and trap removal."] = "ADICIONADO — Sobrevivente Trapper: arame farpado, minas e remoção de armadilhas.",
+	["ADDED — Survivor Trapper: tripwires, mines and trap removal."] = "ADICIONADO — Sobrevivente Trapper: armadilhas de fio, minas e remoção de armadilhas.",
 	["ADDED — Survivor Night-Guard: taser, cameras and flash."] = "ADICIONADO — Sobrevivente Night-Guard: taser, câmeras e flash.",
 	["FIXED — Ability keys no longer switch weapons."] = "CORRIGIDO — As teclas de habilidades não trocam mais de arma.",
 	["CHANGED — Ability descriptions show current values."] = "ALTERADO — As descrições das habilidades mostram os valores atuais.",
@@ -2658,6 +2657,99 @@ for k, v in pairs({
 	["CHANGED — Menus and settings are more compact."] = "ALTERADO — Os menus e as configurações estão mais compactos.",
 	["ADDED — Double Trouble and voice features."] = "ADICIONADO — Double Trouble e recursos de voz.",
 }) do HS2_PT_INLINE[k] = v end
+
+-- Text used by the HS2 HUD, round screens, menus and notifications.
+for key, value in pairs({
+	[" · also on:"] = " · também em:",
+	["%s revived %s"] = "%s reviveu %s",
+	[")  — LMB: mute/unmute, RMB: profile"] = ") — Clique esquerdo: silenciar ou reativar. Clique direito: perfil",
+	["+ another killer: "] = "+ outro assassino: ",
+	["...not this time"] = "…desta vez, não",
+	["A killer hit your tripwire!"] = "Um assassino acionou sua armadilha de fio!",
+	["Active"] = "Ativa",
+	["Blinded!"] = "Alvo ofuscado!",
+	["Block unavailable: no survivors nearby"] = "Bloqueio indisponível. Não há sobreviventes por perto.",
+	["Bon's shield absorbed the taser"] = "O escudo de Bon absorveu o choque",
+	["Cameras are disabled during LMS"] = "As câmeras ficam desativadas durante o LMS",
+	["Can't place a camera here (get closer to a wall/ceiling)"] = "Não dá para instalar a câmera aqui. Aproxime-se de uma parede ou do teto.",
+	["changed"] = "alterados",
+	["Changed only"] = "Só alterados",
+	["Clear search"] = "Limpar busca",
+	["Click to bind, Esc cancels, RMB clears"] = "Clique para atribuir. Esc cancela e o clique direito limpa a tecla.",
+	["Conflict: "] = "Conflito: ",
+	["Couldn't join the emote"] = "Não foi possível participar do gesto",
+	["Default: "] = "Padrão: ",
+	["Descriptions"] = "Descrições",
+	["DOUBLE TROUBLE"] = "AMEAÇA DUPLA",
+	["Double Trouble caught everyone"] = "A dupla de assassinos capturou todos",
+	["End A set — now place end B"] = "Ponta A colocada. Agora coloque a ponta B.",
+	["Find a clear spot near the player"] = "Procure um espaço livre perto do jogador",
+	["Found on this tab: "] = "Encontrados nesta aba: ",
+	["G/Space close"] = "G ou Espaço para fechar",
+	["GMod bind: "] = "Tecla no GMod: ",
+	["Goal: find and catch the survivors (%d)"] = "Encontre e capture os sobreviventes (%d)",
+	["Hide and stay unseen — survive until the timer ends"] = "Esconda-se e evite ser visto até o tempo acabar",
+	["Hit... but no luck"] = "Acertou… mas faltou sorte",
+	["Join emote"] = "Participar do gesto",
+	["KILLER WINS"] = "O ASSASSINO VENCEU",
+	["Killer: "] = "Assassino: ",
+	["KILLERS WIN"] = "OS ASSASSINOS VENCERAM",
+	["Killers: "] = "Assassinos: ",
+	["LMB play · RMB preview"] = "Clique esquerdo — usar · Clique direito — ouvir",
+	["LMB to join"] = "Clique esquerdo para participar",
+	["LMB to play"] = "Clique esquerdo para usar",
+	["Loops until cancelled or timed out"] = "Repete até você cancelar ou o tempo acabar",
+	["Missed!"] = "Errou!",
+	["Missed..."] = "Errou…",
+	["Nobody caught"] = "Você não atingiu ninguém",
+	["Nobody made it out"] = "Ninguém escapou",
+	["Not everyone made it — rewards are shared"] = "Nem todos sobreviveram. A recompensa foi dividida.",
+	["Nothing found on this tab"] = "Nenhum resultado nesta aba",
+	["One against all — and still standing"] = "Um contra todos e ainda de pé",
+	["PARTIAL VICTORY"] = "VITÓRIA PARCIAL",
+	["partner: "] = "parceiro: ",
+	["played by: "] = "jogado por: ",
+	["Plays once"] = "É reproduzido uma vez",
+	["press a key…"] = "pressione uma tecla…",
+	["Preview sound"] = "Ouvir o som",
+	["reset"] = "restaurar",
+	["Reset all"] = "Restaurar tudo",
+	["reset to default  ·  hover a setting for a hint"] = "Restaure o valor padrão. Passe o cursor sobre o ajuste para ver a descrição.",
+	["Reset to default: "] = "Restaurar valor padrão: ",
+	["RMB to stop"] = "Clique direito para parar",
+	["s"] = "s",
+	["Screen "] = "Tela ",
+	["Search all tabs: name, description or convar"] = "Buscar em todas as abas por nome, descrição ou convar",
+	["Settings are still loading. Retry after initialization."] = "Os ajustes ainda estão carregando. Tente de novo depois do carregamento.",
+	["Show only settings that differ from the default (on all tabs)"] = "Mostra apenas os ajustes que diferem do padrão em todas as abas",
+	["Show the description right under each setting (otherwise only on hover)"] = "Mostra a descrição abaixo de cada ajuste. Se desativado, ela aparece ao passar o cursor.",
+	["Stand still to start a paired emote"] = "Fique parado para iniciar um gesto em dupla",
+	["Stop preview"] = "Parar a prévia",
+	["Sure? Click again"] = "Tem certeza? Clique novamente",
+	["SURVIVE"] = "SOBREVIVA",
+	["Survived: "] = "Sobreviveram: ",
+	["SURVIVORS WIN"] = "OS SOBREVIVENTES VENCERAM",
+	["Survivors: %d     ·     space / LMB — skip"] = "Sobreviventes: %d     ·     Espaço ou clique esquerdo para pular",
+	["Taser not charged yet"] = "O taser ainda não carregou",
+	["THE LAST ONE FELL"] = "O ÚLTIMO CAIU",
+	["THE LAST ONE SURVIVED!"] = "O ÚLTIMO SOBREVIVEU!",
+	["The number on the right — how many settings on the tab differ from defaults; while searching — how many were found."] = "O número à direita indica quantos ajustes diferem do padrão ou, durante uma busca, quantos foram encontrados.",
+	["The ritual is bringing you back"] = "O ritual está trazendo você de volta",
+	["The target blocked the stun"] = "O alvo bloqueou o atordoamento",
+	["THERE ARE TWO OF YOU — DOUBLE TROUBLE"] = "VOCÊS SÃO DOIS — AMEAÇA DUPLA",
+	["Time ran out — the survivors held on"] = "O tempo acabou e os sobreviventes resistiram",
+	["Traps revealed"] = "Armadilhas reveladas",
+	["Tripwire! You are slowed"] = "Armadilha de fio! Você ficou mais lento.",
+	["Waiting for a partner"] = "Aguardando um parceiro",
+	["WH"] = "VISÃO",
+	["Winners: "] = "Venceram: ",
+	["YOU ARE A SURVIVOR"] = "VOCÊ É SOBREVIVENTE",
+	["YOU ARE AFK"] = "VOCÊ ESTÁ AFK",
+	["You are spectating and won't take part in rounds. To return: type !afk or Esc → \"Back from AFK\""] = "Você está como espectador e não participa das rodadas. Para voltar, digite !afk ou pressione Esc e selecione «Voltar do AFK».",
+	["YOU ARE THE KILLER"] = "VOCÊ É O ASSASSINO",
+	["Your mine went off!"] = "Sua mina explodiu!",
+	["Your partner looks at you and selects Join emote in their wheel."] = "Seu parceiro deve olhar para você e escolher «Participar do gesto» na roda.",
+}) do HS2_PT_INLINE[key] = value end
 
 if HS2_PT_Reindex then HS2_PT_Reindex() end
 

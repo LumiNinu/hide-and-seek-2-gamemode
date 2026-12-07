@@ -54,7 +54,7 @@ KIT.State[1] = function(p)
 end
 KIT.State[2] = function(p)
 	if LMSOff() then return HS2_TR("не в LMS", "off in LMS") end
-	if Charges(p) < GunCost() then return HS2_TR("нужно " .. GunCost(), "need " .. GunCost()) end
+	if Charges(p) < GunCost() then return string.format(HS2_TR("нужно %d", "need %d", "requer %d", "requiere %d"), GunCost()) end
 end
 KIT.State[3] = function(p)
 	if LMSOff() then return HS2_TR("не в LMS", "off in LMS") end
@@ -73,7 +73,12 @@ if SERVER then
 		net.Broadcast()
 	end
 
-	local function Say(p, ru, en) if IsValid(p) then if HS2_Toast then HS2_Toast(p, HS2_TR(p, ru, en), 0) else p:PrintMessage(HUD_PRINTCENTER, HS2_TR(p, ru, en)) end end end
+	local function Say(p, ru, en, pt, es, ...)
+		if not IsValid(p) then return end
+		local text = HS2_TR(p, ru, en, pt, es)
+		if select("#", ...) > 0 then text = string.format(text, ...) end
+		if HS2_Toast then HS2_Toast(p, text, 0) else p:PrintMessage(HUD_PRINTCENTER, text) end
+	end
 	local function StillLuck(p)
 		return IsValid(p) and p:Alive() and HS2.GetState() == HS2.State.ACTIVE and HS2_KitOf(p) == KIT
 	end
@@ -178,8 +183,8 @@ if SERVER then
 		end
 		sound.Play(SND.stun, k:WorldSpaceCenter(), 85, 100, 1)
 		FX(3, k, sec)
-		Say(p, "Оглушил на " .. sec .. " сек!", "Stunned for " .. sec .. " s!")
-		Say(k, "Тебя оглушили на " .. sec .. " сек", "You are stunned for " .. sec .. " s")
+		Say(p, "Оглушение на %s сек!", "Stunned for %s s!", "Atordoado por %s s!", "¡Aturdido durante %s s!", tostring(sec))
+		Say(k, "Тебя оглушили на %s сек", "You are stunned for %s s", "Você ficou atordoado por %s s", "Te han aturdido durante %s s", tostring(sec))
 	end
 
 	KIT.Use[2] = function(p)
@@ -214,7 +219,8 @@ if SERVER then
 			HS2_KitSetActive(p, 3, t)
 			p:EmitSound(SND.hellyea, 85, 100, 1)
 			FX(4, p, 1)
-			Say(p, string.format("HELL YEA! %d км/ч · шаг %d", kmh, kmh - 20), string.format("HELL YEA! %d km/h · walk %d", kmh, kmh - 20))
+			Say(p, "HELL YEA! %d км/ч · шаг %d", "HELL YEA! %d km/h · walk %d",
+				"HELL YEA! %d km/h · caminhada %d", "HELL YEA! %d km/h · marcha %d", kmh, kmh - 20)
 		else
 			p:EmitSound(SND.lose, 75, 100, 1)
 			FX(4, p, 0)
@@ -480,7 +486,7 @@ net.Receive("HS2_LuckFX", function()
 			Banner(HS2_TR("НЕ ПОВЕЗЛО", "UNLUCKY"), RED)
 		end
 	elseif kind == 3 and IsValid(ent) then
-		if ent == me and GetConVarString("hs2_hud_skin") ~= "forsaken" then Banner(HS2_TR("ОГЛУШЁН: " .. val .. " сек", "STUNNED: " .. val .. " s"), GOLD) end
+		if ent == me and GetConVarString("hs2_hud_skin") ~= "forsaken" then Banner(string.format(HS2_TR("ОГЛУШЕНИЕ: %s сек", "STUNNED: %s s", "ATORDOAMENTO: %s s", "ATURDIMIENTO: %s s"), tostring(val)), GOLD) end
 	elseif kind == 4 and ent == me then
 		if val == 1 then Banner("HELL YEA!", GOLD) else Banner(HS2_TR("НЕ ПОВЕЗЛО", "UNLUCKY"), RED) end
 	elseif kind == 5 and ent == me then

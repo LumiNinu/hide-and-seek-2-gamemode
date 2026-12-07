@@ -680,7 +680,17 @@ function HS2_TR(a, b, c, d, e)
 	return ru
 end
 
--- имя персонажа на языке игрока (name_en в characters.lua; нет — из id)
+function HS2_FindCharacter(id)
+	if not isstring(id) or id == "" then return nil, id end
+	local characters = HS2_CHARACTERS or {}
+	if characters[id] then return characters[id], id end
+	for key, char in pairs(characters) do
+		if istable(char) and char.id == id then return char, key end
+	end
+	return nil, id
+end
+
+-- Отображаемое имя персонажа или предмета на языке игрока.
 function HS2_CharName(char, ply)
 	if not istable(char) then return "?" end
 	local lang = HS2_LangOf and HS2_LangOf(ply) or "en"
@@ -690,10 +700,10 @@ function HS2_CharName(char, ply)
 	if lang == "pt" then
 		return char.name_pt or char.name_en or char.name or (char.id and string.gsub(char.id, "_", " ")) or "?"
 	end
-	if HS2_IsEN(ply) then
-		return char.name_en or (char.id and (string.gsub(char.id, "_", " "))) or char.name or "?"
+	if lang == "en" then
+		return char.name_en or char.name or (char.id and string.gsub(char.id, "_", " ")) or "?"
 	end
-	return char.name or char.name_en or "?"
+	return char.name_ru or char.name or char.name_en or "?"
 end
 
 -- ВЕРХНИЙ РЕГИСТР с кириллицей (string.upper меняет только латиницу)
@@ -2204,21 +2214,16 @@ hook.Add("HUDPaint", "HS2_PlayersPanel", function()
 	local dim = Color(78, 64, 56, 230 * fa)
 	local tx, tw = x + 56, w - 66
 
-	local function Fit(txt, font, maxW)
-		surface.SetFont(font)
-		if surface.GetTextSize(txt) <= maxW then return txt end
-		while #txt > 1 and surface.GetTextSize(txt .. "…") > maxW do txt = string.sub(txt, 1, #txt - 1) end
-		return txt .. "…"
-	end
 
 	local t = me:Team()
 	local role = (not me:Alive()) and HS2_T("ov_role_dead") or (t == TEAM_HS_KILLER and HS2_T("ov_role_kill") or HS2_T("ov_role_surv"))
-	local char = me:GetNWString("HS2_CharName", "")
+	local character = HS2_FindCharacter(me:GetNWString("HS2_CharID", ""))
+	local char = character and HS2_CharName(character) or me:GetNWString("HS2_CharName", "")
 
-	draw.SimpleText(Fit(me:Nick(), HS2_UI.fontSmall, tw), HS2_UI.fontSmall, tx, y + 17, paper, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-	draw.SimpleText(Fit(role .. (char ~= "" and (" · " .. char) or ""), "HS2_ScoreSmall", tw), "HS2_ScoreSmall", tx, y + 34, dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	draw.SimpleText(HS2_FitText(me:Nick(), HS2_UI.fontSmall, tw), HS2_UI.fontSmall, tx, y + 17, paper, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	draw.SimpleText(HS2_FitText(role .. (char ~= "" and (" · " .. char) or ""), "HS2_ScoreSmall", tw), "HS2_ScoreSmall", tx, y + 34, dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	local kt = HS2_T("ov_kill", #killers) .. (#killers > 0 and (" (" .. table.concat(killers, ", ") .. ")") or "")
-	draw.SimpleText(Fit(kt, "HS2_ScoreSmall", tw), "HS2_ScoreSmall", tx, y + 51, Color(150, 34, 40, 235 * fa), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	draw.SimpleText(HS2_FitText(kt, "HS2_ScoreSmall", tw), "HS2_ScoreSmall", tx, y + 51, Color(150, 34, 40, 235 * fa), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
 	-- плашка «Выживших: N»: синяя тень, чернильный обод, мятная заливка, тёмный текст
 	local st = HS2_T("ov_surv", aliveS)
@@ -2271,7 +2276,7 @@ hook.Add("HUDPaint", "HS2_PlayersPanel", function()
 				av:PaintManual()
 			end
 
-			local nick = Fit(r.nick or "?", "HS2_ScoreSmall", rw - avatarSize - 22)
+			local nick = HS2_FitText(r.nick or "?", "HS2_ScoreSmall", rw - avatarSize - 22)
 			local col = r.dead and Color(120, 24, 28, 240 * ra) or Color(30, 22, 20, 240 * ra)
 			draw.SimpleText(nick, "HS2_ScoreSmall", rx + 10 + avatarSize + 4, yy + rh / 2, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 			if r.dead then
@@ -2383,7 +2388,7 @@ local function HS2_ModelCatalog()
 	end
 
 	for _, skin in pairs(HS2_SKINS or {}) do
-		Add(skin.name, skin.model)
+		Add(HS2_CharName(skin), skin.model)
 	end
 
 	table.sort(out, function(a, b)

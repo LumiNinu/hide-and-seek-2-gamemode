@@ -227,7 +227,9 @@ local function Classify(s, t)
 	elseif num then
 		s.cd = math.max(s.cd or 0, num)
 	else
-		s.hint = (HS2_LangOf and HS2_LangOf(LocalPlayer()) == "pt" and HS2_PT_Lookup and HS2_PT_Lookup(txt)) or txt
+		local lang = HS2_LangOf()
+		local lookup = lang == "pt" and HS2_PT_Lookup or (lang == "es" and HS2_ES_Lookup)
+		s.hint = lookup and lookup(txt) or txt
 	end
 end
 

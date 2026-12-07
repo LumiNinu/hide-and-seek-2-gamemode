@@ -20,7 +20,7 @@ local cv = CreateClientConVar("hs2_cl_welcome", "1", true, false, "HS2: show the
 local W = { open = false, closing = false, t0 = 0, tipIdx = 1, tipT = 0, confirm = false }
 HS2_Welcome = W
 
-local function L(t) if not istable(t) then return tostring(t or "") end return HS2_TR(t.ru or t.en or "", t.en or t.ru or "", t.pt or t.en or t.ru or "", t.es or t.en or t.ru or "") end
+local function L(t) if not istable(t) then return tostring(t or "") end return HS2_TR(t.ru or t.en or "", t.en or t.ru or "", t.pt, t.es) end
 local function Ease(x) x = math.Clamp(x, 0, 1) return 1 - (1 - x) ^ 3 end
 local function Alpha()
 	local t = (RealTime() - W.t0) / 0.35

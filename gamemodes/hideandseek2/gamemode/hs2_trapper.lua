@@ -77,13 +77,19 @@ if SERVER then
 	local mines = {} -- [ent] = owner
 	local wireId = 0
 
-	local function Say(p, ru, en) if IsValid(p) then if HS2_Toast then HS2_Toast(p, HS2_TR(p, ru, en), 0) else p:PrintMessage(HUD_PRINTCENTER, HS2_TR(p, ru, en)) end end end
+	local function Say(p, ru, en, pt, es, ...)
+		if not IsValid(p) then return end
+		local text = HS2_TR(p, ru, en, pt, es)
+		if select("#", ...) > 0 then text = string.format(text, ...) end
+		if HS2_Toast then HS2_Toast(p, text, 0) else p:PrintMessage(HUD_PRINTCENTER, text) end
+	end
 
 	local function TrapAura(p)
 		if not IsValid(p) or not p:Alive() or p:Team() ~= TEAM_HS_SURVIVOR or GetGlobalInt("HS2_State", 0) ~= 1 then return end
 		local now = CurTime()
 		if (p.HS2_TrapAuraNext or 0) > now then
-			Say(p, "Аура ловушек будет готова через " .. math.ceil(p.HS2_TrapAuraNext - now) .. " с", "Trap aura ready in " .. math.ceil(p.HS2_TrapAuraNext - now) .. " s")
+			Say(p, "Аура ловушек будет готова через %d с", "Trap aura ready in %d s",
+				"A aura das armadilhas estará pronta em %d s", "El aura de las trampas estará lista en %d s", math.ceil(p.HS2_TrapAuraNext - now))
 			return
 		end
 		p.HS2_TrapAuraNext = now + math.max(0, CV("hs2_trap_aura_cd", 30))
