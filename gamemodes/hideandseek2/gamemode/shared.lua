@@ -124,7 +124,7 @@ HS2_DEFAULTS = {
 	hs2_luck_gun_cost = "3", -- Luck: сколько зарядов удачи стоит пистолет (из 3)
 	hs2_luck_stun3_chance = "50", -- Luck: шанс оглушения на 3 сек, %
 	hs2_luck_stun5_chance = "40", -- Luck: шанс оглушения на 5 сек, %
-	hs2_luck_stun7_chance = "30", -- Luck: шанс оглушения на 7 сек, %
+	hs2_luck_stun7_chance = "10", -- Luck: шанс оглушения на 7 сек, %
 	hs2_luck_hellyea_chance = "50", -- Luck: шанс HELL YEA, %
 	hs2_luck_hellyea_time = "2.5", -- Luck: длительность HELL YEA, сек
 	hs2_luck_hellyea_kmh_min = "41", -- Luck: HELL YEA мин. скорость, км/ч
@@ -322,7 +322,8 @@ do
 	CreateConVar("hs2_lms_wh_pulse_killer", "5", flags, "LMS: pulse duration for killers")
 	CreateConVar("hs2_lms_wh_pulse_surv", "3", flags, "LMS: pulse duration for the survivor")
 	CreateConVar("hs2_lms_music_volume", "0.8", flags, "Default LMS music volume")
-	CreateConVar("hs2_lms_default_duration", "100", flags, "Fallback LMS duration")
+	CreateConVar("hs2_lms_default_duration", "100", flags, "LMS duration in seconds", 20, 600)
+	CreateConVar("hs2_lms_use_track_duration", "0", flags, "Use the server-declared track duration for LMS", 0, 1)
 	CreateConVar("hs2_lms_show_lyrics", "1", flags, "Show lyrics")
 	CreateConVar("hs2_lms_visual_effects", "1", flags, "Show visual effects")
 	CreateConVar("hs2_lms_mode", "1", flags, "LMS track pick: 1 = character priority, 0 = random")

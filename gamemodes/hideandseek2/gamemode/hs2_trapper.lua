@@ -204,14 +204,20 @@ if SERVER then
 		local total = math.max(0.5, blur)
 		if math.random(1, 100) <= CV("hs2_trap_boost_chance", 100) then
 			local kid = "HS2_TrapBoost" .. k:EntIndex()
+			local life = k:GetNWInt("HS2_WHLife", 0)
 			timer.Create(kid, math.max(0.5, blur), 1, function()
-				if IsValid(k) and k:Alive() and HS2.GetState() == HS2.State.ACTIVE then
+				if HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(k, TEAM_HS_KILLER)
+					and k:GetNWInt("HS2_WHLife", 0) == life then
 					HS2_KitSpeedFx(k, "set", HS2_KmhToU(CV("hs2_trap_boost_kmh", 45)), CV("hs2_trap_boost_time", 2) * math.max(mul, 0.5))
 				end
 			end)
 			total = total + CV("hs2_trap_boost_time", 2) * math.max(mul, 0.5)
 		end
 		return total
+	end
+
+	local function MineReaches(pos, target, radiusSqr)
+		return pos:DistToSqr(target) <= radiusSqr and HS2_AbilityClearLine(pos, target)
 	end
 
 	local function Pop(pos)
@@ -282,15 +288,16 @@ if SERVER then
 		HS2_KitAction(p, 3, 0.6)
 		p:EmitSound(SND.recall, 75, 100, 1)
 		local mul, r = math.Clamp(CV("hs2_trap_recall_mul", 0.35), 0, 1), CV("hs2_trap_recall_radius", 250)
+		local radiusSqr = r * r
 		local hit = {}
 		for _, pos in ipairs(popped) do
 			Pop(pos)
 			if mul > 0 then
 				for _, k in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-					if k:Alive() and not hit[k] then
+					if not hit[k] and HS2_WH_IsRoundPlayer(k, TEAM_HS_KILLER) then
 						local pill = HS2.GetPillEnt and HS2.GetPillEnt(k)
 						local c = IsValid(pill) and pill:WorldSpaceCenter() or k:WorldSpaceCenter()
-						if c:Distance(pos) <= r then
+						if MineReaches(pos, c, radiusSqr) then
 							hit[k] = true
 							Disorient(k, mul, p)
 						end
@@ -339,7 +346,7 @@ if SERVER then
 		if #wires == 0 and next(mines) == nil then return end
 		local changed = false
 		for _, k in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-			if k:Alive() then
+			if HS2_WH_IsRoundPlayer(k, TEAM_HS_KILLER) then
 				local pos, z0, z1 = KillerBox(k)
 				local prev = k.HS2_TrapPrev or pos
 				if prev:DistToSqr(pos) > 250 * 250 then prev = pos end -- телепорт/возрождение — не «пересечение»
@@ -367,21 +374,25 @@ if SERVER then
 					end
 				end
 				local r = CV("hs2_trap_mine_radius", 150)
+				local radiusSqr = r * r
 				local c = pos + Vector(0, 0, (z1 - z0) / 2)
 				for m, o in pairs(mines) do
+					local mp
 					if not IsValid(m) then
 						mines[m] = nil
-					elseif m:GetNWBool("HS2_TrapArmed", false) and m:WorldSpaceCenter():Distance(c) <= r then
-						local mp = m:WorldSpaceCenter()
+					elseif m:GetNWBool("HS2_TrapArmed", false) then
+						mp = m:WorldSpaceCenter()
+					end
+					if mp and MineReaches(mp, c, radiusSqr) then
 						mines[m] = nil
 						m:Remove()
 						Pop(mp)
 						Recount(o)
 						-- всем киллерам в радиусе (Double Trouble — каждому своё)
 						for _, k2 in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-							if k2:Alive() then
+							if HS2_WH_IsRoundPlayer(k2, TEAM_HS_KILLER) then
 								local p2, a2, b2 = KillerBox(k2)
-								if (p2 + Vector(0, 0, (b2 - a2) / 2)):Distance(mp) <= r then
+								if k2 == k or MineReaches(mp, p2 + Vector(0, 0, (b2 - a2) / 2), radiusSqr) then
 									local fx = Disorient(k2, 1, o) or 3
 									-- r22: киллер подсвечен для всех, пока на нём эффекты мины (клиент: HS2_TrapReveal)
 									k2:SetNWFloat("HS2_TrapRevealLen", fx)

@@ -76,17 +76,17 @@ function HS2_IsStunned(ply)
 end
 
 function HS2_ControlEffectScale(source)
-	if not IsValid(source) or source:Team() ~= TEAM_HS_SURVIVOR or GetGlobalInt("HS2_State", 0) ~= 1 then return 1 end
+	if not HS2_WH_RoundActive() or not HS2_WH_IsLiveSurvivor(source) then return 1 end
 	local killerCount = 0
 	for _, killer in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
-		if IsValid(killer) then killerCount = killerCount + 1 end
+		if HS2_WH_IsRoundPlayer(killer, TEAM_HS_KILLER) then killerCount = killerCount + 1 end
 	end
 	if killerCount >= 2 then return 1 end
 	local charID = source:GetNWString("HS2_CharID", "")
 	if charID == "" then return 1 end
 	local copies = 0
 	for _, survivor in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-		if survivor:GetNWString("HS2_CharID", "") == charID then copies = copies + 1 end
+		if HS2_WH_IsLiveSurvivor(survivor) and survivor:GetNWString("HS2_CharID", "") == charID then copies = copies + 1 end
 	end
 	return copies > 1 and math.max(0.5, 1 - 0.25 * (copies - 1)) or 1
 end
@@ -199,7 +199,7 @@ if SERVER then
 	end
 
 	function HS2_KitStun(ply, sec, source)
-		if not IsValid(ply) then return 0 end
+		if not IsValid(ply) or sec <= 0 then return 0 end
 		if HS2_BonShieldBlocks and HS2_BonShieldBlocks(ply, source) then return 0 end
 		if IsValid(source) and ply:Team() == TEAM_HS_KILLER then sec = sec * HS2_ControlEffectScale(source) end
 		local now = CurTime()

@@ -39,7 +39,6 @@ util.AddNetworkString("HS2_LMS_Music")
 util.AddNetworkString("HS2_UnstuckReq")
 util.AddNetworkString("HS2_LMS_WH")
 util.AddNetworkString("HS2_LMS_End")
-util.AddNetworkString("HS2_LMS_Duration")
 util.AddNetworkString("HS2_MenuRequest")
 util.AddNetworkString("HS2_MenuData")
 util.AddNetworkString("HS2_Reward")
@@ -2323,7 +2322,6 @@ function HS2.StartRound(forcedKiller)
 	HS2.KillGraceUntil = 0
 	HS2.LMS_Survivor = nil
 	HS2.AutoStartAt = 0
-	HS2.LMS_DurationReceived = false
 
 	local typePool = { "code", "calib", "tune", "wires" }
 	if GetConVar("hs2_task_type_order"):GetBool() then typePool[#typePool + 1] = "order" end
@@ -2715,6 +2713,14 @@ local function HS2_SendLMSWH(listeners, target, duration, color, interval)
 	for _, viewer in ipairs(recipients) do hook.Run("HS2_AI_LMSReveal", viewer, target, duration) end
 end
 
+local function HS2_ResolveLMSDuration(track)
+	local fallback = GetConVar("hs2_lms_default_duration"):GetFloat()
+	if not GetConVar("hs2_lms_use_track_duration"):GetBool() then return fallback end
+	local duration = track and tonumber(track.duration)
+	if duration and duration >= 20 and duration <= 600 then return duration end
+	return fallback
+end
+
 function HS2.StartLMS(lastSurvivor, killer)
 	if HS2.IsLMSActive() then return end
 	if not IsValid(lastSurvivor) then return end
@@ -2730,11 +2736,10 @@ function HS2.StartLMS(lastSurvivor, killer)
 	net.WriteString("")
 	net.Broadcast()
 
-	HS2.LMS_DurationReceived = false
 	HS2.LMS_Survivor = lastSurvivor
 
 	local track = HS2.PickLMSTrack(lastSurvivor, killer)
-	local duration = 0
+	local duration = HS2_ResolveLMSDuration(track)
 
 	-- для плашки LMS: название трека и «киллер(ы) VS выживший»
 	local kNames = {}
@@ -2745,25 +2750,15 @@ function HS2.StartLMS(lastSurvivor, killer)
 	SetGlobalString("HS2_LMS_Killer", table.concat(kNames, " & "))
 	SetGlobalString("HS2_LMS_Track", track and (track.name or string.GetFileFromFilename(track.file or "")) or "")
 
-	if track and track.duration then
-		duration = track.duration
-		HS2.LMS_DurationReceived = true -- длина известна серверу: отчёт клиента не принимаем
-	end
-
-	if duration <= 0 then
-		duration = GetConVar("hs2_lms_default_duration"):GetFloat()
-	end
-
-	SetGlobalFloat("HS2_LMS_EndTime", CurTime() + duration)
-	-- r51: таймер раунда ведём по LMS, чтобы не было двух расходящихся значений
-	if duration and duration > 0 then
-		SetGlobalFloat("HS2_EndTime", CurTime() + duration)
-	end
+	local ends = CurTime() + duration
+	SetGlobalFloat("HS2_LMS_EndTime", ends)
+	SetGlobalFloat("HS2_EndTime", ends)
 
 	if track then
 		net.Start("HS2_LMS_Music")
 		net.WriteUInt(HS2_LMS_TrackIndex(track), 8)
 		net.WriteFloat(track.volume or GetConVar("hs2_lms_music_volume"):GetFloat())
+		net.WriteFloat(duration)
 		net.Broadcast()
 	end
 
@@ -3798,20 +3793,6 @@ net.Receive("HS2_MyersPrefs", function(_, ply)
 	ply:SetNW2Bool("HS2_MyersAllowCrouch", allowCrouch)
 end)
 
-HS2.NetReceive("HS2_LMS_Duration", 1, 2, function(len, ply)
-	if not HS2.IsLMSActive() then return end
-	if HS2.LMS_DurationReceived then return end
-
-	local d = net.ReadFloat()
-
-	-- длину шлёт клиент: отсекаем NaN/inf и подмену (1 с = мгновенная победа выжившего, 1e9 = бесконечный LMS)
-	if d and d == d and d >= 30 and d <= 600 then
-		HS2.LMS_DurationReceived = true
-		SetGlobalFloat("HS2_LMS_EndTime", CurTime() + d)
-		SetGlobalFloat("HS2_EndTime", CurTime() + d)
-	end
-end)
-
 HS2.NetReceive("HS2_MenuRequest", 1, 3, function(len, ply)
 	local data = {}
 
@@ -4183,7 +4164,7 @@ HS2_AdminConVars = {
 	hs2_chase_z = true, hs2_chase_hysteresis = true,
 	hs2_lms_enabled = true, hs2_lms_mode = true, hs2_lms_wh_interval = true,
 	hs2_lms_wh_pulse_killer = true, hs2_lms_wh_pulse_surv = true, hs2_lms_music_volume = true,
-	hs2_lms_default_duration = true, hs2_lms_visual_effects = true,
+	hs2_lms_default_duration = true, hs2_lms_use_track_duration = true, hs2_lms_visual_effects = true,
 	hs2_killer_speed_kmh = true, hs2_killer_boost_kmh = true, hs2_killer_boost_time = true,
 	hs2_sv_walk_kmh = true, hs2_sv_run_kmh = true, hs2_sv_crouch_kmh = true,
 	hs2_runner_shove_cd = true, hs2_runner_shove_range = true, hs2_runner_shove_width = true,

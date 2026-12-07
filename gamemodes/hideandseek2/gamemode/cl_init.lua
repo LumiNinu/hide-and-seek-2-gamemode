@@ -172,6 +172,7 @@ net.Receive("HS2_LMS_Music", function()
 	local token=lmsLoadToken
 	local index = net.ReadUInt(8)
 	local volume = net.ReadFloat()
+	local duration = net.ReadFloat()
 	local track = HS2_LMS_TRACKS[index]
 
 	if HS2_LMS_Music then
@@ -200,6 +201,8 @@ net.Receive("HS2_LMS_Music", function()
 
 			HS2_LMS_BaseVol = volume
 			channel:SetVolume(volume * HS2_Vol("lms"))
+			local length = channel:GetLength()
+			channel:EnableLooping(length > 0 and length + 0.25 < duration)
 			channel:Play()
 
 			HS2_LMS_Music = channel
@@ -210,9 +213,6 @@ net.Receive("HS2_LMS_Music", function()
 				HS2_TriggerEffect({ type = "start" })
 			end
 
-			net.Start("HS2_LMS_Duration")
-			net.WriteFloat(channel:GetLength())
-			net.SendToServer()
 		end)
 	end
 
@@ -2218,8 +2218,12 @@ function HS2_OpenAdminMenu()
 		Page("admin_tab_set_misc")
 		Group(HS2_T("admin_grp_other"))
 		Num("Радиус звука двери", "hs2_door_sound_radius", 100, 3000)
-		Tip(Num("Запасная длина LMS, сек", "hs2_lms_default_duration", 20, 600),
-			"Длина последнего выжившего, если длину mp3 трека LMS не удалось прочитать. Рекомендуется 100")
+		Tip(Num(HS2_TR("Длительность LMS, сек", "LMS duration, s", "Duração da LMS, s", "Duración de LMS, s"), "hs2_lms_default_duration", 20, 600),
+			HS2_TR("Длительность с общим таймером. При привязке к музыке используется для треков без заданной длины.",
+				"Fixed match duration. With track timing enabled, it is used for tracks without a declared duration.",
+				"Duração fixa da partida. Com a duração pela faixa ativada, vale para faixas sem duração declarada.",
+				"Duración fija de la partida. Con la opción musical activada, se usa para pistas sin duración declarada."))
+		Check(HS2_TR("Длительность LMS по треку", "LMS duration follows music", "Duração da LMS pela faixa", "Duración de LMS según la pista"), "hs2_lms_use_track_duration")
 		Check(HS2_T("srv_door"), "hs2_door_bust")
 		Check(HS2_T("srv_door_glass"), "hs2_door_bust_glass")
 		Check(HS2_T("srv_spawnmenu"), "hs2_spawnmenu_in_round")

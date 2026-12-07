@@ -927,7 +927,8 @@ hs2_lms_wh_interval            сек, период ВХ от момента в�
 hs2_lms_wh_pulse_surv          сек, сколько выживший видит киллера
 hs2_lms_wh_pulse_killer        сек, сколько киллер видит выжившего
 hs2_lms_music_volume          громкость по умолчанию
-hs2_lms_default_duration      запасная длина, если mp3 не читается
+hs2_lms_default_duration      длительность LMS в секундах, по умолчанию 100
+hs2_lms_use_track_duration    1 = использовать duration из таблицы треков на сервере
 hs2_lms_show_lyrics           1/0 — показывать слова
 hs2_lms_visual_effects        1/0 — показывать эффекты
 

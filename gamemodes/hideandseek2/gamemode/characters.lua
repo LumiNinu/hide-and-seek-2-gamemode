@@ -471,12 +471,36 @@ local function FmtNum(v)
 	return string.format("%.1f", v)
 end
 
+local LuckChanceNames = { "hs2_luck_stun3_chance", "hs2_luck_stun5_chance", "hs2_luck_stun7_chance" }
+local LuckChanceIndex = {}
+for i, key in ipairs(LuckChanceNames) do LuckChanceIndex[key] = i end
+
+function HS2_LuckStunOdds()
+	local odds, remaining = {}, 100
+	local defaults = { 50, 40, 10 }
+	for i, key in ipairs(LuckChanceNames) do
+		local cv = GetConVar(key)
+		odds[i] = math.Clamp(cv and cv:GetFloat() or defaults[i], 0, remaining)
+		remaining = remaining - odds[i]
+	end
+	return odds
+end
+
 function HS2_LiveText(str)
 	if not isstring(str) or not string.find(str, "{", 1, true) then return str end
+	local luckOdds
 	return (string.gsub(str, "{([%w_]+)([/%*]?)(%d*)}", function(name, op, num)
-		local cv = GetConVar(name)
-		if not cv then return nil end
-		local v, k = cv:GetFloat(), tonumber(num)
+		local v
+		local oddsIndex = LuckChanceIndex[name]
+		if oddsIndex then
+			luckOdds = luckOdds or HS2_LuckStunOdds()
+			v = luckOdds[oddsIndex]
+		else
+			local cv = GetConVar(name)
+			if not cv then return nil end
+			v = cv:GetFloat()
+		end
+		local k = tonumber(num)
 		if op == "/" and k and k ~= 0 then v = v / k elseif op == "*" and k then v = v * k end
 		return FmtNum(v)
 	end))

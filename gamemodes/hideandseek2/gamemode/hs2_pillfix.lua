@@ -51,6 +51,17 @@ function HS2_WH_RoundActive()
 	return GetGlobalInt("HS2_State", 0) == HS2.State.ACTIVE
 end
 
+local function HS2_AbilityObstacle(ent)
+	if ent:IsPlayer() or ent.HS2_TrapMine then return false end
+	local class = ent:GetClass()
+	return class ~= "pill_ent_phys" and class ~= "pill_ent_costume" and class ~= "pill_puppet" and class ~= "pill_attachment"
+end
+
+function HS2_AbilityClearLine(origin, target)
+	local trace = util.TraceLine({ start = origin, endpos = target, filter = HS2_AbilityObstacle, mask = MASK_SOLID })
+	return not trace.StartSolid and not trace.Hit
+end
+
 function HS2_WH_NoseyActive(ply, pill, now)
 	return HS2_WH_RoundActive() and HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
 		and IsValid(pill) and pill:GetPillForm() == "pill_gentoi_nosey"

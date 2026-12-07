@@ -161,9 +161,9 @@ if SERVER then
 			Say(p, "Мимо...", "Missed...")
 			return
 		end
-		local c3, c5, c7 = CV("hs2_luck_stun3_chance", 50), CV("hs2_luck_stun5_chance", 40), CV("hs2_luck_stun7_chance", 25)
+		local odds = HS2_LuckStunOdds()
 		local r, sec = math.random() * 100, 0
-		if r < c3 then sec = 3 elseif r < c3 + c5 then sec = 5 elseif r < c3 + c5 + c7 then sec = 7 end
+		if r < odds[1] then sec = 3 elseif r < odds[1] + odds[2] then sec = 5 elseif r < odds[1] + odds[2] + odds[3] then sec = 7 end
 		if sec <= 0 then
 			p:EmitSound(SND.dud, 70, 100, 1)
 			FX(5, p, 1)
@@ -171,6 +171,11 @@ if SERVER then
 			return
 		end
 		sec = HS2_KitStun(k, sec, p)
+		if sec <= 0 then
+			p:EmitSound(SND.dud, 70, 100, 1)
+			Say(p, "Цель заблокировала оглушение", "The target blocked the stun")
+			return
+		end
 		sound.Play(SND.stun, k:WorldSpaceCenter(), 85, 100, 1)
 		FX(3, k, sec)
 		Say(p, "Оглушил на " .. sec .. " сек!", "Stunned for " .. sec .. " s!")
