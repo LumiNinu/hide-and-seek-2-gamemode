@@ -67,8 +67,9 @@ HS2_EMBEDDED_ADDONS = {
 	-- Pack 2: только модели/материалы/звуки; NPC Lua требует DrGBase и не превращает их в пиллы HS2.
 	{ id = "pack2_pillarchase1", name = "Pillar Chase Part 1 assets (Pack 2)", contentOnly = true },
 	-- Pack 3: HS2 keeps its own G-key emote wheel; ActMod's HUD, menu and key hooks are not loaded.
-	-- wOS (Animation Extension / DynaBase / Legacy) ПОЛНОСТЬЮ УБРАН по просьбе пользователя.
-	{ id = "pack3_am4_assets", name = "AM4 emote assets (Pack 3)", contentOnly = true },
+	-- wOS DynaBase stays external; HS2 registers AM4 in hs2_am4_dynabase.lua.
+	{ id = "2916561591", name = "wOS DynaBase (Workshop dependency)", contentOnly = true },
+	{ id = "pack3_am4_assets", name = "AM4 emote assets (Pack 3)", workshopId = "3856615652", contentOnly = true },
 	-- Pack 4: only the requested Herobrine and Indoraptor forms are registered.
 	{ id = "pack4_herobrine", dir = "pack4_herobrine/lua", name = "[PILL PACK] Herobrine (Pack 4)",
 		guard = "autorun/redimated_pill_init.lua", form = "rpp_herobrine", forceEmbedded = true },

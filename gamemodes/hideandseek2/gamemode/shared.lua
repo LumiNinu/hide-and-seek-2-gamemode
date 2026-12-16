@@ -9,6 +9,7 @@ TEAM_HS_SURVIVOR = 101
 TEAM_HS_KILLER = 102
 
 HS2 = HS2 or {}
+include("hs2_am4_dynabase.lua")
 HS2.State = HS2.State or { WAITING = 0, ACTIVE = 1, ENDED = 2 }
 
 -- Track configs historically used content/sound/hs2/... or music/...
@@ -590,6 +591,7 @@ do
 		AddCSLuaFile("hs2_luck.lua")
 		AddCSLuaFile("hs2_trapper.lua")
 		AddCSLuaFile("hs2_nightguard.lua")
+		AddCSLuaFile("hs2_am4_dynabase.lua")
 		AddCSLuaFile("hs2_emotes.lua")
 		AddCSLuaFile("hs2_emote_sndlen.lua")
 		AddCSLuaFile("hs2_charmenu.lua")
