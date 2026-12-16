@@ -735,11 +735,11 @@ if SERVER then
         timer.Simple(0.1,function()
         if not SameCostume() then return end
             AdvancedPillSound({
-                stringe = "redrawn/bendy/Redrawn_inkportalexit.wav",
+                stringe = "redrawn/bendy/redrawn_inkportalexit.wav",
                 soundLevel = 79
             }, costume)
             AdvancedPillSound({
-                stringe = "redrawn/bendy/Redrawn_idleloop.wav",
+                stringe = "redrawn/bendy/redrawn_idleloop.wav",
                 soundLevel = 67
             }, costume)
         end)
@@ -880,7 +880,7 @@ else
 
     local preservedmats = {
         [0] = Material("icons/redrawn/inkbuttonicon.png"),
-        [1] = Material("icons/redrawn/Inkoverlay.png"),
+        [1] = Material("icons/redrawn/inkoverlay.png"),
         [2] = Material("icons/redrawn/imag2icon.png"),
         [3] = Material("icons/redrawn/imag1icon.png"),
         [4] = Material("icons/redrawn/imag3icon.png")
@@ -1073,7 +1073,7 @@ else
             end
         end)
 
-        loopSound = CreateSound(LocalPlayer(), "redrawn/bendy/Redrawn_inkportalloop.wav")
+        loopSound = CreateSound(LocalPlayer(), "redrawn/bendy/redrawn_inkportalloop.wav")
 
         if loopSound then
             loopSound:Play()
@@ -1184,7 +1184,7 @@ local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
             end
             
             jumpscare_entity:AddFlags(FL_NOTARGET)
-            ent:StopSound("redrawn/bendy/Redrawn_idleloop.wav")
+            ent:StopSound("redrawn/bendy/redrawn_idleloop.wav")
             ent:CallOnRemove("RachelJumpscare"..ent:EntIndex(), function()
                 if !IsValid(jumpscare_entity) then return end
 
@@ -1213,13 +1213,13 @@ local function racheljackietien_jumpscare(ply, ent, duration, customanimstuff)
     end
 end
 
-pk_pills.packStart("Redrawn Bend-O-Tron", "AnalogHorrorPills_gentio_rachel", "pills/PIll_rachel_ah.png")
+pk_pills.packStart("Redrawn Bend-O-Tron", "AnalogHorrorPills_gentio_bendy", "pills/pill_redrawnbendy_ah.png")
 
 pk_pills.register('PIll_redrawnBendy_ah', {
 
     printName='Redrawn Bend-O-Tron',
         
-    model="models/gentoi/anologhorror/Redrawn_bendy.mdl",
+    model="models/gentoi/anologhorror/redrawn_bendy.mdl",
     
     modelScale='1',
 
@@ -1444,7 +1444,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                 -- create prop thing, idk
                 local fakecardpaord = ents.Create("prop_dynamic")
                 local cam = puppet:GetAttachment(puppet:LookupAttachment('normalcam'))
-                fakecardpaord:SetModel("models/Gentoi/anologhorror/FakeCardboard_redrawn.mdl")
+                fakecardpaord:SetModel("models/gentoi/anologhorror/fakecardboard_redrawn.mdl")
                 fakecardpaord:SetPos(cam.Pos)
                 fakecardpaord:SetAngles(cam.Ang)
 
@@ -1481,7 +1481,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                 local cardpaord = (not HS2_BendyCanPlace or HS2_BendyCanPlace(ent)) and ents.Create("prop_physics") or NULL
                 if IsValid(cardpaord) then
 
-                    cardpaord:SetModel("models/Gentoi/anologhorror/Cardboard_redrawn.mdl")
+                    cardpaord:SetModel("models/gentoi/anologhorror/cardboard_redrawn.mdl")
                     cardpaord:SetPos(puppet:GetForward() * 60 + puppet:GetPos())
                     cardpaord:SetAngles(puppet:GetAngles())
                     cardpaord:Spawn()
@@ -1807,21 +1807,21 @@ pk_pills.register('PIll_redrawnBendy_ah', {
             if ent:GetPuppet():GetSequenceName(ent:GetPuppet():GetSequence()) == "run" then
                 AdvancedPillSound({
                     stringe = {
-                        "redrawn/bendy/Redrawn_steprunning1.wav",
-                        "redrawn/bendy/Redrawn_steprunning2.wav",
-                        "redrawn/bendy/Redrawn_steprunning3.wav",
-                        "redrawn/bendy/Redrawn_steprunning4.wav"
+                        "redrawn/bendy/redrawn_steprunning1.wav",
+                        "redrawn/bendy/redrawn_steprunning2.wav",
+                        "redrawn/bendy/redrawn_steprunning3.wav",
+                        "redrawn/bendy/redrawn_steprunning4.wav"
                     },
                     soundLevel = 79
                 }, ent)
             else
                 AdvancedPillSound({
                     stringe = {
-                        "redrawn/bendy/Redrawn_step1.wav",
-                        "redrawn/bendy/Redrawn_step2.wav",
-                        "redrawn/bendy/Redrawn_step3.wav",
-                        "redrawn/bendy/Redrawn_step4.wav",
-                        "redrawn/bendy/Redrawn_step5.wav"
+                        "redrawn/bendy/redrawn_step1.wav",
+                        "redrawn/bendy/redrawn_step2.wav",
+                        "redrawn/bendy/redrawn_step3.wav",
+                        "redrawn/bendy/redrawn_step4.wav",
+                        "redrawn/bendy/redrawn_step5.wav"
                     },
                     soundLevel = 79
                 }, ent)
@@ -1858,7 +1858,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                     end
                     ent:RemoveCallOnRemove("RachelJumpscare"..ent:EntIndex())
                     AdvancedPillSound({
-                        stringe = "redrawn/bendy/Redrawn_idleloop.wav",
+                        stringe = "redrawn/bendy/redrawn_idleloop.wav",
                         soundLevel = 67
                     }, ent)
                 end)
@@ -2013,7 +2013,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
     noodles_redrawn_gentoi_initialize=function(initializetable,initializetable2,initializetable3)
         if SERVER then
             AdvancedPillSound({
-                stringe = "redrawn/bendy/Redrawn_idleloop.wav",
+                stringe = "redrawn/bendy/redrawn_idleloop.wav",
                 soundLevel = 59
             }, initializetable2["entity"])
 
@@ -2023,7 +2023,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
         end
     end,
     noodles_redrawn_gentoi_OnRemove=function(initializetable,initializetable2,initializetable3)
-        initializetable2["entity"]:StopSound("redrawn/bendy/Redrawn_idleloop.wav")
+        initializetable2["entity"]:StopSound("redrawn/bendy/redrawn_idleloop.wav")
         if !IsValid(initializetable2["player"]) then return end
         initializetable2["player"]:SetMoveType(MOVETYPE_WALK)
     end,
@@ -2213,7 +2213,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                 if ent:GetNWInt("Ability3_cooldown") > CurTime() then return end
                 
                 AdvancedPillSound({
-                    stringe = "redrawn/bendy/Redrawn_grasp.wav",
+                    stringe = "redrawn/bendy/redrawn_grasp.wav",
                     soundLevel = 79
                 }, ent)
                 local dur = ent:GetPuppet():SequenceDuration(ent:GetPuppet():LookupSequence("grasp2"))
@@ -2248,7 +2248,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                 ent:SetNWInt("Ability2_cooldown", 3
                 + dur +CurTime() )
                 AdvancedPillSound({
-                    stringe = "redrawn/bendy/Redrawn_cardboardplacement.wav",
+                    stringe = "redrawn/bendy/redrawn_cardboardplacement.wav",
                     soundLevel = 79
                 }, ent)
             end
@@ -2291,12 +2291,12 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                             local dynamic = ents.Create("prop_dynamic")
                             if IsValid(dynamic) then
                                 
-                                dynamic:SetModel("models/gentoi/anologhorror/InkPuddle.mdl")
+                                dynamic:SetModel("models/gentoi/anologhorror/inkpuddle.mdl")
                                 dynamic:SetPos(backTrace.HitPos + backTrace.HitNormal * -13)
 
 
                                 AdvancedPillSound({
-                                    stringe = "redrawn/bendy/Redrawn_inkportalsummon.wav",
+                                    stringe = "redrawn/bendy/redrawn_inkportalsummon.wav",
                                     soundLevel = 79
                                 }, ent)
                                 
@@ -2422,10 +2422,10 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                         ply.pk_pill_ent.locked = true
 
                         AdvancedPillSound({
-                            stringe = "redrawn/bendy/Redrawn_inkportalenter.wav",
+                            stringe = "redrawn/bendy/redrawn_inkportalenter.wav",
                             soundLevel = 67
                         }, ent)
-                        ent:StopSound("redrawn/bendy/Redrawn_idleloop.wav")
+                        ent:StopSound("redrawn/bendy/redrawn_idleloop.wav")
                         break
                     end
                 end
@@ -2447,7 +2447,7 @@ pk_pills.register('PIll_redrawnBendy_ah', {
                 function()
 
                     AdvancedPillSound({
-                        stringe = "redrawn/bendy/Redrawn_killanim.wav",
+                        stringe = "redrawn/bendy/redrawn_killanim.wav",
                         soundLevel = 79
                     }, ent)
 

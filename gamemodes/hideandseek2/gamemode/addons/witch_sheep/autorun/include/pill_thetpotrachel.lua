@@ -740,13 +740,13 @@ hook.Add("SetupMove", "DisablePlayerMovement_rachel", function(ply, mv, cmd)
     end
 end)
 
-pk_pills.packStart("Rachel-a-tron", "AnalogHorrorPills_gentio_rachel", "pills/PIll_rachel_ah.png")
+pk_pills.packStart("Rachel-a-tron", "AnalogHorrorPills_gentio_rachel", "pills/pill_rachel_ah.png")
 
 pk_pills.register('PIll_rachel_ah', {
 
     printName='Rachel',
         
-    model="models/gentoi/anologhorror/Rachel.mdl",
+    model="models/gentoi/anologhorror/rachel.mdl",
         
     modelScale='1.0',
         
@@ -786,7 +786,7 @@ pk_pills.register('PIll_rachel_ah', {
     },
         
     sounds={
-        jumpscare = "gentoi/anologhorror/rachel/WitchKill.wav"
+        jumpscare = "gentoi/anologhorror/rachel/witchkill.wav"
     },
 
     type='ply',

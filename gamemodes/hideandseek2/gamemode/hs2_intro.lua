@@ -9,6 +9,28 @@
      (1 = эта заставка, 0 = простая надпись). Игрок может выключить у себя (O-меню → настройки)
      или пропустить пробелом / ЛКМ. ]]
 
+-- оформление под каждого киллера (ключ = id из characters.lua): tag — фраза, bg/accent — цвета,
+-- side — сторона модели, voice — фирменный звук киллера из его пака (r16: играет поверх стингера,
+-- у выживших тише)
+HS2_INTRO_VARIANTS = {
+	killer_pumpkin_rabbit = { tag = "Тыквенный сезон открыт", tag_en = "Pumpkin season is open", tag_pt = "Temporada de abóboras aberta", tag_es = "Empieza la temporada de calabazas", bg = Color(38, 16, 6), accent = Color(240, 130, 30), side = 1, voice = "dark/pr/laugh1.mp3" },
+	killer_nosey = { tag = "Он слышит каждый твой вдох", tag_en = "He hears every breath you take", tag_pt = "Ele ouve cada respiração sua", tag_es = "Oye cada una de tus respiraciones", bg = Color(12, 20, 24), accent = Color(150, 214, 200), side = -1, voice = "nosey/echolocation.wav" },
+	killer_bendy_redrawn = { tag = "Чернила уже на полу", tag_en = "The ink is already on the floor", tag_pt = "A tinta já está no chão", tag_es = "Ya hay tinta en el suelo", bg = Color(22, 15, 8), accent = Color(228, 192, 92), side = 1, voice = "redrawn/bendy/redrawn_inkportalsummon.wav" },
+	killer_locust = { tag = "Время повернулось вспять", tag_en = "Time has turned back", tag_pt = "O tempo voltou atrás", tag_es = "El tiempo ha retrocedido", bg = Color(18, 22, 10), accent = Color(172, 204, 72), side = -1, voice = "gentoi/anologhorror/locust/locust_speech1.wav" },
+	killer_rachel = { tag = "Не смотри ей в глаза", tag_en = "Don't look into her eyes", tag_pt = "Não olhe nos olhos dela", tag_es = "No la mires a los ojos", bg = Color(24, 10, 30), accent = Color(204, 124, 232), side = 1, voice = "gentoi/anologhorror/rachel/witchkill.wav" },
+	killer_bon_withered = { tag = "Он вернулся за остальными", tag_en = "He came back for the rest", tag_pt = "Ele voltou pelos outros", tag_es = "Ha vuelto a por los demás", bg = Color(10, 14, 32), accent = Color(112, 152, 242), side = -1, voice = "gentoi/witheredbon/bonlaughnew.wav" },
+	killer_aka_manto = { tag = "Красный плащ или синий?", tag_en = "Red cloak or blue?", tag_pt = "Capa vermelha ou azul?", tag_es = "¿Capa roja o azul?", bg = Color(30, 6, 8), accent = Color(222, 42, 52), side = 1, voice = "slender/aka_manto/laugh.wav" },
+	killer_Ao_Oni = { tag = "Он прячется совсем рядом", tag_en = "He's hiding very close", tag_pt = "Ele está se escondendo muito perto", tag_es = "Se esconde muy cerca", bg = Color(8, 10, 38), accent = Color(92, 122, 255), side = -1, voice = "oni/onitransform.wav" },
+	killer_Sonic_EXE = { tag = "Хочешь поиграть?", tag_en = "Wanna play?", tag_pt = "Quer brincar?", tag_es = "¿Quieres jugar?", bg = Color(26, 4, 6), accent = Color(232, 32, 42), side = 1, voice = "dark/exe/tooslow.wav" },
+	killer_EYX = { tag = "Конец уже написан", tag_en = "The ending is already written", tag_pt = "O final já está escrito", tag_es = "El final ya está escrito", bg = Color(8, 8, 12), accent = Color(236, 236, 240), side = -1, voice = "dark/eyxnew/eyx_laugh.mp3" },
+	killer_ignited_bonnie = { tag = "Глаза мигают — он рядом", tag_en = "The eyes flicker — he's close", tag_pt = "Os olhos piscam — ele está perto", tag_es = "Sus ojos parpadean. Está cerca", bg = Color(30, 12, 6), accent = Color(255, 120, 40), side = 1, voice = "gentoi/anologhorror/ignitedones/glitchout.wav" },
+	killer_herobrine = { tag = "Белые глаза в тумане", tag_en = "White eyes in the fog", tag_pt = "Olhos brancos na névoa", tag_es = "Ojos blancos en la niebla", bg = Color(12, 22, 23), accent = Color(181, 222, 216), side = -1, voice = "redimated/herobrine/cave1.wav" },
+	killer_indoraptor = { tag = "Следы ведут прямо к тебе", tag_en = "The tracks lead straight to you", tag_pt = "Os rastros levam até você", tag_es = "Las huellas llevan hasta ti", bg = Color(27, 21, 14), accent = Color(237, 177, 69), side = 1, voice = "nexus/indoraptor/indosniff.mp3" },
+	killer_default = { tag = "Он уже за дверью", tag_en = "He's already behind the door", tag_pt = "Ele já está atrás da porta", tag_es = "Ya está detrás de la puerta", bg = Color(12, 14, 34), accent = Color(120, 160, 245), side = 1, voice = "dark/bon/bonsound1.mp3" },
+	killer_michael_myers = { tag = "Тень ждёт за окном", tag_en = "The Shape waits outside", tag_pt = "A Forma espera lá fora", tag_es = "La Forma aguarda fuera", bg = Color(24, 19, 13), accent = Color(224, 196, 159), side = 1, voice = "halloween/breath_in1.wav" },
+}
+HS2_INTRO_VARIANTS.killer_bon = HS2_INTRO_VARIANTS.killer_default
+
 if SERVER then
 	util.AddNetworkString("HS2_RoundIntro")
 	local pending
@@ -48,28 +70,6 @@ if SERVER then
 end
 
 local Profiles, DrawScenes = include("hs2_intro_scenes.lua")
-
--- оформление под каждого киллера (ключ = id из characters.lua): tag — фраза, bg/accent — цвета,
--- side — сторона модели, voice — фирменный звук киллера из его пака (r16: играет поверх стингера,
--- у выживших тише)
-HS2_INTRO_VARIANTS = {
-	killer_pumpkin_rabbit = { tag = "Тыквенный сезон открыт", tag_en = "Pumpkin season is open", tag_pt = "Temporada de abóboras aberta", tag_es = "Empieza la temporada de calabazas", bg = Color(38, 16, 6), accent = Color(240, 130, 30), side = 1, voice = "dark/pr/laugh1.mp3" },
-	killer_nosey = { tag = "Он слышит каждый твой вдох", tag_en = "He hears every breath you take", tag_pt = "Ele ouve cada respiração sua", tag_es = "Oye cada una de tus respiraciones", bg = Color(12, 20, 24), accent = Color(150, 214, 200), side = -1, voice = "nosey/echolocation.wav" },
-	killer_bendy_redrawn = { tag = "Чернила уже на полу", tag_en = "The ink is already on the floor", tag_pt = "A tinta já está no chão", tag_es = "Ya hay tinta en el suelo", bg = Color(22, 15, 8), accent = Color(228, 192, 92), side = 1, voice = "redrawn/bendy/redrawn_inkportalsummon.wav" },
-	killer_locust = { tag = "Время повернулось вспять", tag_en = "Time has turned back", tag_pt = "O tempo voltou atrás", tag_es = "El tiempo ha retrocedido", bg = Color(18, 22, 10), accent = Color(172, 204, 72), side = -1, voice = "gentoi/anologhorror/locust/locust_speech1.wav" },
-	killer_rachel = { tag = "Не смотри ей в глаза", tag_en = "Don't look into her eyes", tag_pt = "Não olhe nos olhos dela", tag_es = "No la mires a los ojos", bg = Color(24, 10, 30), accent = Color(204, 124, 232), side = 1, voice = "gentoi/anologhorror/rachel/witchkill.wav" },
-	killer_bon_withered = { tag = "Он вернулся за остальными", tag_en = "He came back for the rest", tag_pt = "Ele voltou pelos outros", tag_es = "Ha vuelto a por los demás", bg = Color(10, 14, 32), accent = Color(112, 152, 242), side = -1, voice = "gentoi/witheredbon/bonlaughnew.wav" },
-	killer_aka_manto = { tag = "Красный плащ или синий?", tag_en = "Red cloak or blue?", tag_pt = "Capa vermelha ou azul?", tag_es = "¿Capa roja o azul?", bg = Color(30, 6, 8), accent = Color(222, 42, 52), side = 1, voice = "slender/aka_manto/laugh.wav" },
-	killer_Ao_Oni = { tag = "Он прячется совсем рядом", tag_en = "He's hiding very close", tag_pt = "Ele está se escondendo muito perto", tag_es = "Se esconde muy cerca", bg = Color(8, 10, 38), accent = Color(92, 122, 255), side = -1, voice = "oni/onitransform.wav" },
-	killer_Sonic_EXE = { tag = "Хочешь поиграть?", tag_en = "Wanna play?", tag_pt = "Quer brincar?", tag_es = "¿Quieres jugar?", bg = Color(26, 4, 6), accent = Color(232, 32, 42), side = 1, voice = "dark/exe/tooslow.wav" },
-	killer_EYX = { tag = "Конец уже написан", tag_en = "The ending is already written", tag_pt = "O final já está escrito", tag_es = "El final ya está escrito", bg = Color(8, 8, 12), accent = Color(236, 236, 240), side = -1, voice = "dark/eyxnew/eyx_laugh.mp3" },
-	killer_ignited_bonnie = { tag = "Глаза мигают — он рядом", tag_en = "The eyes flicker — he's close", tag_pt = "Os olhos piscam — ele está perto", tag_es = "Sus ojos parpadean. Está cerca", bg = Color(30, 12, 6), accent = Color(255, 120, 40), side = 1, voice = "gentoi/anologhorror/ignitedones/glitchout.wav" },
-	killer_herobrine = { tag = "Белые глаза в тумане", tag_en = "White eyes in the fog", tag_pt = "Olhos brancos na névoa", tag_es = "Ojos blancos en la niebla", bg = Color(12, 22, 23), accent = Color(181, 222, 216), side = -1, voice = "redimated/herobrine/cave1.wav" },
-	killer_indoraptor = { tag = "Следы ведут прямо к тебе", tag_en = "The tracks lead straight to you", tag_pt = "Os rastros levam até você", tag_es = "Las huellas llevan hasta ti", bg = Color(27, 21, 14), accent = Color(237, 177, 69), side = 1, voice = "nexus/indoraptor/indosniff.mp3" },
-	killer_default = { tag = "Он уже за дверью", tag_en = "He's already behind the door", tag_pt = "Ele já está atrás da porta", tag_es = "Ya está detrás de la puerta", bg = Color(12, 14, 34), accent = Color(120, 160, 245), side = 1, voice = "dark/bon/bonsound1.mp3" },
-	killer_michael_myers = { tag = "Тень ждёт за окном", tag_en = "The Shape waits outside", tag_pt = "A Forma espera lá fora", tag_es = "La Forma aguarda fuera", bg = Color(24, 19, 13), accent = Color(224, 196, 159), side = 1, voice = "halloween/breath_in1.wav" },
-}
-HS2_INTRO_VARIANTS.killer_bon = HS2_INTRO_VARIANTS.killer_default
 
 local FALLBACK = HS2_INTRO_VARIANTS.killer_default
 local PAPER, SHADOW = Color(236, 226, 204), Color(40, 90, 210)
@@ -118,8 +118,8 @@ function HS2_IntroFancyEnabled()
 end
 
 local function Snd(path, fallback)
-	if path and file.Exists("sound/" .. path, "GAME") then return path end
-	if fallback and file.Exists("sound/" .. fallback, "GAME") then return fallback end
+	if path and HS2.Content.FileStatus("sound/" .. path) == "present" then return path end
+	if fallback and HS2.Content.FileStatus("sound/" .. fallback) == "present" then return fallback end
 end
 
 -- r22: модель персонажа для заставки. Порядок: модель пилла из его таблицы (с учётом «родителя» пилла

@@ -32,15 +32,17 @@ if SERVER then
     util.AddNetworkString("GCAL_Stop")
     util.AddNetworkString("VManip_SimplePlay")
     util.AddNetworkString("VManip_StopHold")
+end
 
-    local downloads = GetConVar("hs2_addons_fastdl")
-    if downloads and downloads:GetBool() then
-        for _, name in ipairs({"logo", "pridelogo", "squarelogo"}) do
-            resource.AddFile("materials/gcal/" .. name .. ".vmt")
-        end
-        for _, name in ipairs({"c_cusvmanipgrenade", "c_vmanip", "c_vmanipgrenade", "c_vmanipinteract", "c_vmaniplegs", "c_vmanipvault", "old/c_vmanip"}) do
-            resource.AddFile("models/" .. name .. ".mdl")
-        end
+local downloads = SERVER and HS2.Content.Enabled("hs2_addons_fastdl")
+for _, name in ipairs({"logo", "pridelogo", "squarelogo"}) do
+    HS2.Content.Register("materials/gcal/" .. name .. ".vmt", "gcal", downloads)
+    HS2.Content.Register("materials/gcal/" .. name .. ".vtf", "gcal", false)
+end
+for _, name in ipairs({"c_cusvmanipgrenade", "c_vmanip", "c_vmanipgrenade", "c_vmanipinteract", "c_vmaniplegs", "c_vmanipvault", "old/c_vmanip"}) do
+    for _, suffix in ipairs({".mdl", ".vvd", ".dx80.vtx", ".dx90.vtx"}) do
+        -- AddFile автоматически добавляет зависимости MDL.
+        HS2.Content.Register("models/" .. name .. suffix, "gcal", downloads and suffix == ".mdl")
     end
 end
 

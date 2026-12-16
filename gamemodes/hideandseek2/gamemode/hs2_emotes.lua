@@ -658,7 +658,7 @@ function Preview.Toggle(owner, e)
 	if wasPlaying or not (e and (e.snd or e.snd0)) or not IsValid(owner) then return end
 	local tracks = {}
 	for _, path in ipairs({e.snd0 or e.snd, e.snd0 and e.snd}) do
-		if path and path ~= tracks[1] and file.Exists("sound/" .. path, "GAME") then
+		if path and path ~= tracks[1] and HS2.Content.FileStatus("sound/" .. path) == "present" then
 			tracks[#tracks + 1] = path
 		end
 	end
@@ -1432,7 +1432,7 @@ if CLIENT then
 	local FEMALE = { "female", "alyx", "mossman", "chell", "/f_", "_f." }
 	local sources = {m = {}, f = {}}
 	local function OpenAnimator(path, sequence)
-		if not file.Exists(path, "GAME") then return end
+		if HS2.Content.FileStatus(path) ~= "present" then return end
 		local animator = ClientsideModel(path, RENDERGROUP_OPAQUE)
 		if not IsValid(animator) then return end
 		local id = animator:LookupSequence(sequence)

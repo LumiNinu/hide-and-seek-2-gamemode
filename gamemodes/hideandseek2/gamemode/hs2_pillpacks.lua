@@ -78,7 +78,7 @@ local function Media(pack, path, required)
 	local folder = path:match("^([^/]+)/")
 	Need(folder == "models" or folder == "materials" or folder == "sound" or folder == "particles",
 		"resource outside supported content folders: " .. path)
-	if file.Exists(path, "GAME") then
+	if HS2.Content.FileStatus(path) == "present" then
 		pack.media[path] = true
 		return true
 	end
@@ -348,20 +348,21 @@ return function(legacyBase)
 		end
 		record.warnings = pack.warnings
 		Registry.order[#Registry.order + 1] = pack
-		if SERVER then
-			local sent, issue = pcall(function()
+		local sent, issue = pcall(function()
+			local content = HS2.Content
+			local group = "pack/" .. id
+			if SERVER then
 				for path in SortedPairs(pack.files) do AddCSLuaFile(path) end
-				if GetConVar("hs2_addons_workshop_dl"):GetBool() then
-					for _, item in ipairs(pack.workshop) do resource.AddWorkshop(item) end
-				end
-				if GetConVar("hs2_addons_fastdl"):GetBool() then
-					for path in SortedPairs(pack.media) do resource.AddFile(path) end
-				end
-			end)
-			if not sent then
-				record.deliveryError = tostring(issue)
-				Report(id, "client delivery: " .. record.deliveryError)
 			end
+			local workshop = SERVER and content.Enabled("hs2_addons_workshop_dl")
+			local fastdl = SERVER and content.Enabled("hs2_addons_fastdl")
+			for _, item in ipairs(pack.workshop) do content.Workshop(item, workshop) end
+			for path in SortedPairs(pack.media) do content.Register(path, group, fastdl) end
+			for path in SortedPairs(pack.warnings) do content.Register(path, group, false) end
+		end)
+		if not sent then
+			record.deliveryError = tostring(issue)
+			Report(id, "client delivery: " .. record.deliveryError)
 		end
 		return true
 	end

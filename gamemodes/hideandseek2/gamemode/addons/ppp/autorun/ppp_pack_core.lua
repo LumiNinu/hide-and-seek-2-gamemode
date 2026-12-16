@@ -7,9 +7,11 @@ if SERVER then
     include("ppp_include/drivemodes.lua")
 end
 
-game.AddParticles("particles/Vortigaunt_FX.pcf")
-PrecacheParticleSystem("vortigaunt_beam")
-PrecacheParticleSystem("vortigaunt_beam_b")
+if HS2.Content.FileStatus("particles/Vortigaunt_FX.pcf") == "present" then
+    game.AddParticles("particles/Vortigaunt_FX.pcf")
+    PrecacheParticleSystem("vortigaunt_beam")
+    PrecacheParticleSystem("vortigaunt_beam_b")
+end
 
 include("ppp_include/vox_lists.lua")
 

@@ -968,7 +968,7 @@ hook.Add("SetupMove", "DisablePlayerMovement_bon", function(ply, mv, cmd)
     end
 end)
 
-pk_pills.packStart("Walten files", "PIll_bon_ds", "pills/PIll_bon_ds.png")
+pk_pills.packStart("Walten files", "PIll_bon_ds", "pills/pill_bon_ds.png")
 
 pk_pills.register('PIll_bon_ds', {
 
@@ -1151,9 +1151,9 @@ pk_pills.register('PIll_bon_ds', {
             end
 
             local soundgo = {
-                [0] = "dark/bon/BONsound1.mp3",
-                [1] = "dark/bon/BONsound2.mp3",
-                [2] = "dark/bon/BONsound3.mp3"
+                [0] = "dark/bon/bonsound1.mp3",
+                [1] = "dark/bon/bonsound2.mp3",
+                [2] = "dark/bon/bonsound3.mp3"
             }
 
             local key = math.random(0,2)

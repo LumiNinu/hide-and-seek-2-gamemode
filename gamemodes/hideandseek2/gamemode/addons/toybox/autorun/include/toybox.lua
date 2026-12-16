@@ -32,17 +32,17 @@ pk_pills.register("pill_exetoybox",{
     },
 	
     sounds={
-		melee="dark/EXE/kill.wav",
+		melee="dark/exe/kill.wav",
         sound1="dark/EXE/g2.wav",
         sound2="dark/EXE/h2.wav",
-		jumpscare="dark/EXE/kill.wav",
-		charge="dark/EXE/tooslow.wav",
-		chargehit="dark/EXE/grab.wav",
+		jumpscare="dark/exe/kill.wav",
+		charge="dark/exe/tooslow.wav",
+		chargehit="dark/exe/grab.wav",
 		missattack="dark/EXE/missattack.wav",
-		placetrap="dark/EXE/placetrap.wav",
-		trap="dark/EXE/trap.wav",
-		detect="dark/EXE/detect.wav",
-        trap="dark/EXE/trap.wav",
+		placetrap="dark/exe/placetrap.wav",
+		trap="dark/exe/trap.wav",
+		detect="dark/exe/detect.wav",
+        trap="dark/exe/trap.wav",
     },
 	
 
@@ -1020,7 +1020,7 @@ reload = function(ply, ent)
                         timer.Create("TrapDamage_" .. v:EntIndex(), 0.5, 3, function()
                             if IsValid(v) then
                                 v:TakeDamage(7, ply)
-                                v:EmitSound("dark/EXE/trapgrabbing.wav", 110, 100)
+                                v:EmitSound("dark/exe/trapgrabbing.wav", 110, 100)
                             end
                         end)
 
@@ -1093,14 +1093,14 @@ pk_pills.register("pill_EYXtoybox",{
     },
 	
     sounds={
-		melee="dark/EYXnew/kill.mp3",
-		jumpscare="dark/EYXnew/kill.mp3",
+		melee="dark/eyxnew/kill.mp3",
+		jumpscare="dark/eyxnew/kill.mp3",
 		loop_stare="dark/EYXnew/idle.mp3",
-		leap="dark/EYXnew/leap.mp3",
-		appear2="dark/EYXnew/appear2.mp3",
-		phase="dark/EYXnew/phase.mp3",
+		leap="dark/eyxnew/leap.mp3",
+		appear2="dark/eyxnew/appear2.mp3",
+		phase="dark/eyxnew/phase.mp3",
 		missattack="dark/EYXnew/missattack.mp3",
-        land="dark/EYXnew/land.mp3",
+        land="dark/eyxnew/land.mp3",
     },
 	
 
@@ -1519,7 +1519,7 @@ pk_pills.register('pill_vitamimictoybox',{
     },
 	
     sounds={
-        jumpscare='VITA/Jumpscares/Mimic_kill.wav',
+        jumpscare='vita/jumpscares/mimic_kill.wav',
     },
 	
 
@@ -1837,7 +1837,7 @@ pk_pills.register('pill_eldermimictoybox',{
     },
 	
     sounds={
-        jumpscare='VITA/Jumpscares/ElderMimic-kill.wav',
+        jumpscare='vita/jumpscares/eldermimic-kill.wav',
     },
 	
 

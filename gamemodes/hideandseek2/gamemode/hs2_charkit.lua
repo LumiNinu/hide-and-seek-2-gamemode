@@ -3,7 +3,7 @@
      (пример — hs2_angel.lua). Поля kit (всё необязательно):
        team       — TEAM_HS_SURVIVOR / TEAM_HS_KILLER: в какой команде умения работают;
        takeSlots  — true: клавиши слотов (1-6, колесо мыши) не переключают оружие, их забирают умения;
-       sounds     — { имя = "hs2/.../файл.ogg" }: прекеш + раздача по FastDL (папку добавь в HS2_AddMaterials);
+       sounds     — { имя = "hs2/.../файл.ogg" }: прекеш + раздача через HS2.Content;
        slots      — { [n] = { bind = "hs2_key_pill_1", cd0 = function() return сек end, uses = -1|N } }
                     cd0 — откат от НАЧАЛА раунда, uses — сколько раз за раунд (-1 = без ограничения);
        Use[n](ply, arg)        — сервер: умение нажато; вернуть true (+ сек отката) если сработало,
@@ -26,7 +26,9 @@ HS2_KITS = HS2_KITS or {}
 function HS2_RegisterKit(id, kit)
 	HS2_KITS[id] = kit
 	if SERVER then
-		for _, s in pairs(kit.sounds or {}) do util.PrecacheSound(s) end
+		for _, s in pairs(kit.sounds or {}) do
+			if HS2.Content.Register("sound/" .. s, "kits", true) then util.PrecacheSound(s) end
+		end
 	end
 end
 

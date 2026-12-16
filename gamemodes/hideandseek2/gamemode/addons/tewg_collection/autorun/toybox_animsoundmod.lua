@@ -99,8 +99,8 @@ sound.Add({
 	channel = CHAN_STATIC, 
 	volume = 1.0, 
 	sound = {
-		"VITA/Footsteps/WalkStep1.wav",
-		"VITA/Footsteps/WalkStep2.wav"	
+		"vita/footsteps/walkstep1.wav",
+		"vita/footsteps/walkstep2.wav"
 	}
 })
 
@@ -110,7 +110,7 @@ sound.Add({
 	channel = CHAN_STATIC, 
 	volume = 1.6, 
 	sound = {
-		"VITA/Footsteps/RunStep1.wav",
-		"VITA/Footsteps/RunStep2.wav"	
+		"vita/footsteps/runstep1.wav",
+		"vita/footsteps/runstep2.wav"
 	}
 }) 

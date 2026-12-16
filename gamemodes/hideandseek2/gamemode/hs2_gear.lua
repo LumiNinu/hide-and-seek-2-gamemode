@@ -40,48 +40,35 @@ function HS2_FlashAllowed(ply)
 end
 
 
-if SERVER then
-	-- util.IsValidModel on clients requires a server-precached model. Resource.AddFile alone does not precache.
-	if file.Exists(HS2_FLASH_MODEL, "GAME") then util.PrecacheModel(HS2_FLASH_MODEL) end
-	--[[ ---------- раздача контента клиентам (dedicated) ---------- ]]
-	for _, f in ipairs({
-		"models/weapons/c_arms_apex.mdl",
-		"models/shaky/weapons/flashlight/vmanip_flashlight.mdl",
-		"materials/models/shaky/fleshlight/flashlight.vmt",
-		"materials/models/shaky/fleshlight/flashlight.vtf",
-		"materials/models/shaky/fleshlight/flashlight001.vtf",
-		"materials/models/shaky/fleshlight/flashlight_ao.vtf",
-		"materials/models/shaky/fleshlight/flashlight_n.vtf",
-		"materials/models/shaky/fleshlight/glass.vmt",
-		"materials/models/shaky/fleshlight/lightoff.vmt",
-		"materials/models/shaky/fleshlight/lightwarp_metallic.vtf",
-		"materials/models/shaky/fleshlight/light_off.vtf",
-		"materials/models/shaky/fleshlight/phongwarp_metal.vtf",
-		"sound/shaky_flashlight/flashlight_toggle.wav",
-		"models/weapons/c_slog_vm_flashlight.mdl",
-		"materials/effects/vmanip_flashlight.vmt",
-		"materials/effects/vmanip_flashlight.vtf",
-		"materials/models/weapons/v_models/arc_vm_flashlight/flashlight_ultrafire_wf-501b_lod0.vmt",
-		"materials/models/weapons/v_models/arc_vm_flashlight/flashlight_ultrafire_wf-501b_lod0_diff.vtf",
-		"materials/models/weapons/v_models/arc_vm_flashlight/flashlight_ultrafire_wf-501b_lod0_nrm.vtf",
-		"materials/models/weapons/v_models/arc_vm_flashlight/flashlight_ultrafire_wf-501b_lod0_gloss.vtf",
-		"sound/wbk/flashlight_enable.wav",
-		"materials/hs2/hud/lms_start.png",
-		"materials/hs2/hud/lms_start_1.png",
-		"materials/hs2/hud/lms_start_2.png",
-		"materials/hs2/hud/lms_start_3.png",
-		"materials/hs2/hud/lms_start_4.png",
-		"materials/hs2/hud/lms_start_5.png",
-		"materials/hs2/hud/lms_start_6.png",
-		"materials/hs2/hud/voice_plate.png",
-	}) do
-		if file.Exists(f, "GAME") then
-			resource.AddFile(f) -- для .mdl движок сам добавляет .vvd/.vtx
-		else
-			print("[HS2 GEAR] нет файла на сервере: " .. f)
-		end
-	end
+for _, f in ipairs({
+	"models/weapons/c_arms_apex.mdl",
+	"models/shaky/weapons/flashlight/vmanip_flashlight.mdl",
+	"materials/models/shaky/fleshlight/flashlight.vmt",
+	"materials/models/shaky/fleshlight/flashlight.vtf",
+	"materials/models/shaky/fleshlight/flashlight001.vtf",
+	"materials/models/shaky/fleshlight/flashlight_ao.vtf",
+	"materials/models/shaky/fleshlight/flashlight_n.vtf",
+	"materials/models/shaky/fleshlight/glass.vmt",
+	"materials/models/shaky/fleshlight/lightoff.vmt",
+	"materials/models/shaky/fleshlight/lightwarp_metallic.vtf",
+	"materials/models/shaky/fleshlight/light_off.vtf",
+	"materials/models/shaky/fleshlight/phongwarp_metal.vtf",
+	"sound/shaky_flashlight/flashlight_toggle.wav",
+	"sound/wbk/flashlight_enable.wav",
+	"materials/hs2/hud/lms_start.png",
+	"materials/hs2/hud/lms_start_1.png",
+	"materials/hs2/hud/lms_start_2.png",
+	"materials/hs2/hud/lms_start_3.png",
+	"materials/hs2/hud/lms_start_4.png",
+	"materials/hs2/hud/lms_start_5.png",
+	"materials/hs2/hud/lms_start_6.png",
+	"materials/hs2/hud/voice_plate.png",
+}) do
+	HS2.Content.Register(f, "gear", SERVER)
+end
 
+if SERVER then
+	if HS2.Content.FileStatus(HS2_FLASH_MODEL) == "present" then util.PrecacheModel(HS2_FLASH_MODEL) end
 	--[[ ---------- руки: всегда по ТЕКУЩЕЙ модели игрока ----------
 	     Sandbox берёт руки из cl_playermodel (модель, выбранная до захода на сервер), поэтому
 	     после смены модели режимом (персонаж, косметика, роль) руки оставались старыми.
@@ -209,8 +196,8 @@ if SERVER then
 		if ply:GetNW2Bool("HS2_FlashOn", false) == on then return end
 		ply:SetNW2Bool("HS2_FlashOn", on)
 		if not silent then
-			local snd = file.Exists("sound/shaky_flashlight/flashlight_toggle.wav", "GAME") and "shaky_flashlight/flashlight_toggle.wav" or "wbk/flashlight_enable.wav"
-			ply:EmitSound(snd, 60, on and 100 or 92, 0.8)
+			local snd = HS2.Content.FileStatus("sound/shaky_flashlight/flashlight_toggle.wav") == "present" and "shaky_flashlight/flashlight_toggle.wav" or "wbk/flashlight_enable.wav"
+			if HS2.Content.FileStatus("sound/" .. snd) == "present" then ply:EmitSound(snd, 60, on and 100 or 92, 0.8) end
 		end
 	end
 

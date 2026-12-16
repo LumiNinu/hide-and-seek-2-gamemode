@@ -486,7 +486,7 @@ else
         if not HS2_WH_RoundActive() or not HS2_WH_IsRoundPlayer(ply, TEAM_HS_KILLER)
             or not IsValid(pill) or HS2.GetPillEnt(ply) ~= pill
             or pill:GetPillForm() ~= "pill_gentoi_nosey" then return end
-        ply:EmitSound("nosey/Echolocation.wav", 75, 100, 1, CHAN_AUTO)
+        ply:EmitSound("nosey/echolocation.wav", 75, 100, 1, CHAN_AUTO)
     end)
 
     local preservedmats = {
@@ -752,7 +752,7 @@ pk_pills.register('pill_gentoi_nosey', {
     },
         
     sounds={
-        kill = "nosey/NoseyExecution.wav",
+        kill = "nosey/noseyexecution.wav",
     },
 
     type='ply',

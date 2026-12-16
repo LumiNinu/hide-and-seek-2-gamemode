@@ -180,14 +180,18 @@ local function LoadAddon(a)
 		-- Резолвим префикс wos/ против корня аддона (include) и полного пути gamemode (fs).
 		local realInclude, realAddCS = include, AddCSLuaFile
 		local realFind, realExists = file.Find, file.Exists
-		local realAddFile, realAddWorkshop = resource.AddFile, resource.AddWorkshop
-		resource.AddFile = function(path, ...)
-			local cv = GetConVar("hs2_addons_fastdl")
-			if cv and cv:GetBool() and realAddFile then return realAddFile(path, ...) end
-		end
-		resource.AddWorkshop = function(id, ...)
-			local cv = GetConVar("hs2_addons_workshop_dl")
-			if cv and cv:GetBool() and realAddWorkshop then return realAddWorkshop(id, ...) end
+		local oldENT, oldSWEP, oldEFFECT = ENT, SWEP, EFFECT
+		local realAddFile, realAddWorkshop
+		if SERVER then
+			realAddFile, realAddWorkshop = resource.AddFile, resource.AddWorkshop
+			-- Отложить раздачу до успешной регистрации модуля и его формы.
+			a.files, a.workshopIDs = {}, {}
+			resource.AddFile = function(path)
+				if isstring(path) then a.files[path] = true end
+			end
+			resource.AddWorkshop = function(id)
+				if id then a.workshopIDs[tostring(id)] = true end
+			end
 		end
 		if a.rootIncludes then
 			local function rooted(p)
@@ -257,7 +261,8 @@ local function LoadAddon(a)
 			include, AddCSLuaFile = realInclude, realAddCS
 			file.Find, file.Exists = realFind, realExists
 		end
-		resource.AddFile, resource.AddWorkshop = realAddFile, realAddWorkshop
+		if SERVER then resource.AddFile, resource.AddWorkshop = realAddFile, realAddWorkshop end
+		ENT, SWEP, EFFECT = oldENT, oldSWEP, oldEFFECT
 		if originalRegister then pk_pills.register = originalRegister end
 		if not ok then
 			for name, snap in pairs(moduleSnapshot) do
@@ -536,13 +541,15 @@ for _, a in ipairs(HS2_EMBEDDED_ADDONS) do
 		-- такой аддон установлен на сервере отдельно и работает -> работает он
 		a.skipped = true
 	elseif a.form and not PillBaseReady() then
+		a.error = "pill base unavailable"
 		ErrorNoHalt("[HS2] " .. a.name .. " пропущен: база пиллов не готова\n")
 	elseif file.Exists(ROOT .. a.dir .. "/" .. a.guard, "LUA") then
 		if SERVER then SendTree(a.dir .. "/") end
-		if SERVER and a.forceEmbedded then
+		if SERVER and a.forceEmbedded and file.Exists(a.guard, "LUA") then
 			print("[HS2] встроенная версия " .. a.name .. " заменяет установленную Workshop-версию")
 		end
 
+		local oldBase, oldLoaded, oldMarked = pk_pills, package.loaded.pk_pills, HS2_EMBEDDED_MODULES.pk_pills
 		local ok, err = pcall(LoadAddon, a)
 		if ok and a.id == "3651773302" and not PillBaseReady() then
 			ok, err = false, "pk_pills API is incomplete after load"
@@ -554,9 +561,7 @@ for _, a in ipairs(HS2_EMBEDDED_ADDONS) do
 			HS2_EMBEDDED_LOADED[a.id] = true
 		else
 			if a.id == "3651773302" then
-				package.loaded.pk_pills = nil
-				pk_pills = nil
-				HS2_EMBEDDED_MODULES.pk_pills = nil
+				pk_pills, package.loaded.pk_pills, HS2_EMBEDDED_MODULES.pk_pills = oldBase, oldLoaded, oldMarked
 			end
 			a.error = tostring(err)
 			ErrorNoHalt("[HS2] встроенный аддон " .. a.name .. " не загрузился: " .. a.error .. "\n")
@@ -640,24 +645,27 @@ if CLIENT then
 end
 
 if SERVER then
-	-- addons/manifest.lua (генерируется при сборке): HS2_EMBEDDED_CONTENT[id] = { файлы content/ }
-	include("addons/manifest.lua")
-
-	local manifest = HS2_EMBEDDED_CONTENT or {}
-
+	local content = HS2.Content
+	local manifest = content.Manifest()
+	local fastdl = content.Enabled("hs2_addons_fastdl")
+	local workshop = content.Enabled("hs2_addons_workshop_dl")
+	if content.errors["addons/manifest.lua"] then
+		ErrorNoHalt("[HS2] addons/manifest.lua: " .. content.errors["addons/manifest.lua"] .. "\n")
+	end
 	for _, a in ipairs(HS2_EMBEDDED_ADDONS) do
-		if HS2_EMBEDDED_LOADED[a.id] then
-			local workshopId = a.workshopId or tonumber(a.id)
-			if a.workshop == true and not workshopId then workshopId = a.id end
-			if workshopId and GetConVar("hs2_addons_workshop_dl"):GetBool() then
-				resource.AddWorkshop(workshopId)
-			end
-
-			if GetConVar("hs2_addons_fastdl"):GetBool() then
-				for _, f in ipairs(manifest[a.id] or {}) do resource.AddFile(f) end
-			elseif not workshopId and manifest[a.id] and #manifest[a.id] > 0 then
-				ErrorNoHalt("[HS2] " .. a.name .. ": нет Workshop ID, для контента требуется hs2_addons_fastdl 1\n")
-			end
+		local ready = HS2_EMBEDDED_LOADED[a.id] or a.skipped
+		local id = a.workshopId or (tonumber(a.id) and a.id)
+		if id then content.Workshop(id, ready and workshop) end
+		for wsid in pairs(a.workshopIDs or {}) do content.Workshop(wsid, ready and workshop) end
+		for path in pairs(a.files or {}) do content.Register(path, a.id, ready and fastdl) end
+		for _, path in ipairs(manifest[a.id] or {}) do
+			-- Стандартные m/f/z_anm есть даже в чистой игре. Их наличие не означает установку AM4.
+			local base = a.id == "pack3_am4_assets" and path:match("^models/[mfz]_anm%.")
+			local send = ready and fastdl and (not base or content.FileStatus("models/player/ani_am4/ani_base.mdl") == "present")
+			content.Register(path, a.id, send)
+		end
+		if ready and not fastdl and not (workshop and (id or next(a.workshopIDs or {}))) and #(manifest[a.id] or {}) > 0 then
+			print("[HS2] " .. a.name .. ": раздача контента отключена, проверьте установку у клиентов")
 		end
 	end
 

@@ -618,10 +618,11 @@ local function Open(withMusic)
 		end
 		mus = (isHallow and CFG.musicBySeason.halloween) or CFG.musicBySeason.normal or mus
 	end
-	if W.music and isstring(mus) and mus ~= "" and file.Exists("sound/" .. mus, "GAME") then
+	mus = HS2.Content.WelcomeMusic(mus) or HS2.Content.WelcomeMusic(CFG.music)
+	if W.music and mus then
 		sound.PlayFile("sound/" .. mus, "noplay", function(ch)
 			if not IsValid(ch) then return end
-			if not W.open then ch:Stop() return end
+			if not W.open or W.closing or W.frame ~= f or not IsValid(f) or GetGlobalInt("HS2_State", 0) == 1 then ch:Stop() return end
 			ch:EnableLooping(true)
 			ch:SetVolume(0)
 			ch:Play()

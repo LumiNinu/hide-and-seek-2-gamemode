@@ -32,12 +32,13 @@ local cachedparts = {}
 
 function TFA.Particles.Initialize()
 	for k, v in pairs(TFA.Particles.PCFParticles) do
-		if not addedparts[v] then
-			game.AddParticles("particles/" .. v .. ".pcf")
-			addedparts[v] = true
+		if addedparts[v] == nil then
+			local path = "particles/" .. v .. ".pcf"
+			addedparts[v] = file.Exists(path, "GAME") and file.Size(path, "GAME") ~= 0
+			if addedparts[v] then game.AddParticles(path) end
 		end
 
-		if not cachedparts[k] and not string.find(k, "DUMMY") then
+		if addedparts[v] and not cachedparts[k] and not string.find(k, "DUMMY") then
 			PrecacheParticleSystem(k)
 			cachedparts[k] = true
 		end

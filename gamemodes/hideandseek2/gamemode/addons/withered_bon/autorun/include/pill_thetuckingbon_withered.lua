@@ -981,10 +981,10 @@ local function bonjackietien_jumpscare(ply, ent, duration, customanimstuff)
 
             AdvancedPillSound({
                 stringe = {
-                    "gentoi/witheredbon/WITHEREDBONVOICELINE1.wav",
-                    "gentoi/witheredbon/WITHEREDBONVOICELINE2.wav",
-                    "gentoi/witheredbon/WITHEREDBONVOICELINE3.wav",
-                    "gentoi/witheredbon/WITHEREDBONVOICELINE4.wav"
+                    "gentoi/witheredbon/witheredbonvoiceline1.wav",
+                    "gentoi/witheredbon/witheredbonvoiceline2.wav",
+                    "gentoi/witheredbon/witheredbonvoiceline3.wav",
+                    "gentoi/witheredbon/witheredbonvoiceline4.wav"
                 },
                 pitchPercent = 100,
                 soundLevel = 67
@@ -1028,7 +1028,7 @@ if CLIENT then
                 ang:RotateAroundAxis(ang:Up(), -90)
                 ang:RotateAroundAxis(ang:Forward(), 90)
                 cam.Start3D2D(pos, ang, 0.1)
-                    surface.SetMaterial(Material("gentoi/witheredbon/Full_Body_Bon_Infobox.png"))
+                    surface.SetMaterial(Material("gentoi/witheredbon/full_body_bon_infobox.png"))
                     local size = 1000
                     surface.SetDrawColor(255, 255, 255, 255)
                     surface.DrawTexturedRect(0 - size * 0.5 / 3, -size * 0.85, size * 0.5, size + 300)
@@ -1051,7 +1051,7 @@ WitheredBonStepSound = function(ent, running)
 end
 
 
-pk_pills.packStart("Walten files 2", "PIll_bon_ds_withered", "pills/WITHEREDBONWORKSHOPICON.png")
+pk_pills.packStart("Walten files 2", "PIll_bon_ds_withered", "pills/witheredbonworkshopicon.png")
 
 pk_pills.register('PIll_bon_ds_withered', {
 
@@ -1136,7 +1136,7 @@ pk_pills.register('PIll_bon_ds_withered', {
     end,
         
     sounds={
-        jumpscares = "gentoi/witheredbon/WITHEREDBONKILLSFX.wav"
+        jumpscares = "gentoi/witheredbon/witheredbonkillsfx.wav"
     },
 	
 	talk = {
@@ -1285,7 +1285,7 @@ pk_pills.register('PIll_bon_ds_withered', {
                     local entity = ent.jumpscare_entity
                     if entity:LookupBone("ValveBiped.Bip01_Pelvis") then
                         local JumpscareAnimEntity = ents.Create('prop_dynamic')
-                        JumpscareAnimEntity:SetModel('models/Gentoi/walterfiles/bon/killanim.mdl')
+                        JumpscareAnimEntity:SetModel('models/gentoi/walterfiles/bon/killanim.mdl')
                         JumpscareAnimEntity:SetPos(ent:GetPuppet():GetPos()+ent:GetPuppet():GetForward()*3+ent:GetPuppet():GetUp()*5)
                         JumpscareAnimEntity:SetAngles(ent:GetPuppet():GetAngles()+Angle(0,180,0))
                         JumpscareAnimEntity:SetParent(ent:GetPuppet())
@@ -1476,9 +1476,9 @@ pk_pills.register('PIll_bon_ds_withered', {
             end
 
             local soundgo = {
-                [0] = "dark/bon/BONsound1.mp3",
-                [1] = "dark/bon/BONsound2.mp3",
-                [2] = "gentoi/witheredbon/BonLaughNew.wav"
+                [0] = "dark/bon/bonsound1.mp3",
+                [1] = "dark/bon/bonsound2.mp3",
+                [2] = "gentoi/witheredbon/bonlaughnew.wav"
             }
 
             local key = math.random(0,2)

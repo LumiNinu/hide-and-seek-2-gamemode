@@ -44,7 +44,7 @@ function HS2.MusicPaths(value)
 end
 function HS2.ResolveMusicPath(value)
 	for _,path in ipairs(HS2.MusicPaths(value)) do
-		if file.Exists(path,"GAME") then return path end
+		if file.Exists(path,"GAME") and file.Size(path,"GAME") ~= 0 then return path end
 	end
 	return nil
 end
@@ -583,7 +583,7 @@ do
 		AddCSLuaFile("hs2_pillfix.lua")
 		AddCSLuaFile("hs2_pilltweaks.lua")
 		AddCSLuaFile("hs2_chatcmds.lua")
-		AddCSLuaFile("hs2_pillban.lua")
+		AddCSLuaFile("hs2_content.lua")
 		AddCSLuaFile("hs2_binds.lua")
 		AddCSLuaFile("hs2_charkit.lua")
 		AddCSLuaFile("hs2_angel.lua")
@@ -838,6 +838,21 @@ team.SetUp(TEAM_HS_WAITING, "Waiting", Color(180, 180, 180), false)
 team.SetUp(TEAM_HS_SURVIVOR, "Survivor", Color(80, 180, 80), false)
 team.SetUp(TEAM_HS_KILLER, "Killer", Color(220, 60, 60), false)
 
+HS2_UI = HS2_UI or {}
+-- звуки интерфейса: Kenney «Interface Sounds» / «UI Audio» (CC0), лежат в content/sound/hs2/ui (FastDL)
+HS2_UI.sounds = {
+	click = "hs2/ui/click.wav",
+	hover = "hs2/ui/hover.wav",
+	equip = "hs2/ui/equip.wav",
+	buy = "hs2/ui/buy.wav",
+	error = "hs2/ui/error.wav",
+	open = "hs2/ui/open.wav",
+	close = "hs2/ui/close.wav",
+	tab = "hs2/ui/tab.wav",
+	toggle = "hs2/ui/toggle.wav",
+}
+
+include("hs2_content.lua")
 -- запрет пилл паков из P-меню: бан-лист, возвраты, блок применения
 include("hs2_pillban.lua")
 -- аддоны коллекции Workshop, встроенные в режим (пиллы и т.д.): до pillfix/pillban
@@ -1308,7 +1323,6 @@ if file.Exists("hideandseek2/gamemode/hud_skins/forsaken.lua", "LUA") then
 	include("hud_skins/forsaken.lua")
 end
 
-HS2_UI = HS2_UI or {}
 HS2_UI.fontLarge = "HS2_HUDLarge"
 HS2_UI.fontSmall = "HS2_HUDSmall"
 
@@ -1341,19 +1355,6 @@ HS2_UI.levelColor = HS2_UI.levelColor or Color(120, 255, 120)
 HS2_UI.xpColor = HS2_UI.xpColor or Color(120, 200, 255)
 HS2_UI.staminaBar = HS2_UI.staminaBar or Color(80, 180, 255)
 HS2_UI.hudText = HS2_UI.hudText or Color(255, 255, 255)
-
--- звуки интерфейса: Kenney «Interface Sounds» / «UI Audio» (CC0), лежат в content/sound/hs2/ui (FastDL)
-HS2_UI.sounds = {
-	click = "hs2/ui/click.wav",
-	hover = "hs2/ui/hover.wav",
-	equip = "hs2/ui/equip.wav",
-	buy = "hs2/ui/buy.wav",
-	error = "hs2/ui/error.wav",
-	open = "hs2/ui/open.wav",
-	close = "hs2/ui/close.wav",
-	tab = "hs2/ui/tab.wav",
-	toggle = "hs2/ui/toggle.wav",
-}
 
 --[[ CLIENT CONVARS ]]
 

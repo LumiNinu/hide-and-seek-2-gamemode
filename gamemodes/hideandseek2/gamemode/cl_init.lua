@@ -100,10 +100,22 @@ function HS2_ClNum(name, def)
 	return cv:GetFloat()
 end
 
+HS2_SoundCache = {}
+
+function HS2_HasCustomSound(path)
+	if HS2_SoundCache[path] ~= nil then return HS2_SoundCache[path] end
+
+	local ok = HS2.Content.FileStatus("sound/" .. path) == "present"
+
+	HS2_SoundCache[path] = ok
+
+	return ok
+end
+
 function HS2_PlayUISound(kind)
 	local s = HS2_UI.sounds[kind]
 
-	if s and IsValid(LocalPlayer()) then
+	if s and IsValid(LocalPlayer()) and HS2_HasCustomSound(s) then
 		LocalPlayer():EmitSound(s, 50, 100, HS2_Vol("ui"))
 	end
 end
@@ -4327,18 +4339,6 @@ HS2_SoundMap = {
 	fx_nv_on = "hs2/fx/nv_on.wav",
 	fx_nv_off = "hs2/fx/nv_off.wav"
 }
-
-HS2_SoundCache = {}
-
-function HS2_HasCustomSound(path)
-	if HS2_SoundCache[path] ~= nil then return HS2_SoundCache[path] end
-
-	local ok = file.Exists("sound/" .. path, "GAME")
-
-	HS2_SoundCache[path] = ok
-
-	return ok
-end
 
 function HS2_PlayCustom(key, fallback)
 	local path = HS2_SoundMap[key]

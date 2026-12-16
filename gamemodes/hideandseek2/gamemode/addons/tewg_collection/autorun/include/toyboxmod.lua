@@ -22,7 +22,7 @@ else
     end)
 end
 
-resource.AddFile("particles/MusicboxGlow.pcf")
+if SERVER then resource.AddFile("particles/MusicboxGlow.pcf") end
 
 hook.Add("PlayerSetModel", "BlockModelOverride", function(ply)
     if ply:GetNWBool("OniShapeshifted") then
@@ -550,7 +550,7 @@ local storedmaterial = {
     [3] = Material("icon/aooni/onivisionicon.png"),
     [4] = Material("icon/aooni/onivisiontext.png"),
     [5] = Material("icon/aooni/shapeshifticon.png"),
-    [6] = Material("icon/aooni/ShapeshiftText.png"),
+    [6] = Material("icon/aooni/shapeshifttext.png"),
 }
 
 hook.Add("HUDPaint","AoOniHud", function()
@@ -979,10 +979,10 @@ hook.Add("Think", "circleThink", function()
     end
 end)
 
-local matBase      = Material("icon/circleRage/rageCircleMeter.png")
-local matBack      = Material("icon/circleRage/rageCircleMeterBack.png")
-local matBar       = Material("icon/circleRage/rageCircleMeterBar.png")
-local matBar2      = Material("icon/circleRage/rageCircleMeterBar2.png")
+local matBase      = Material("icon/circlerage/ragecirclemeter.png")
+local matBack      = Material("icon/circlerage/ragecirclemeterback.png")
+local matBar       = Material("icon/circlerage/ragecirclemeterbar.png")
+local matBar2      = Material("icon/circlerage/ragecirclemeterbar2.png")
 
 hook.Add("HUDPaint", "rage_hud", function()
     local ply = LocalPlayer()
@@ -1368,8 +1368,8 @@ end)
 --EXE
 
     local preservedmatsEXE = {
-        [0] = Material("icon/exe/TooSlow.png"),
-        [1] = Material("icon/exe/ThornyGrave.png")
+        [0] = Material("icon/exe/tooslow.png"),
+        [1] = Material("icon/exe/thornygrave.png")
     }
 
     hook.Add("HUDPaint", "exe_hudpaint", function()
@@ -1518,8 +1518,8 @@ end)
     --Vita
 
     local preservedmatsVita = {
-        [0] = Material("icon/vita/Vanish.png"),
-        [1] = Material("icon/vita/Instinct.png")
+        [0] = Material("icon/vita/vanish.png"),
+        [1] = Material("icon/vita/instinct.png")
     }
 
     hook.Add("OnEntityCreated", "Vita_initialize", function(ent)
@@ -1889,7 +1889,7 @@ else
 
 
     local preservedmats = {
-        [0] = Material("icons/Locust_tv_icon.png"),
+        [0] = Material("icons/locust_tv_icon.png"),
         [1] = Material("effects/tvscreen_noise002a"),
         [2] = Material("icons/deploytv_locus.png"),
         [3] = Material("icons/locuststalking_gen.png")
@@ -2451,17 +2451,17 @@ pk_pills.register("pill_exemod",{
     },
 	
     sounds={
-		melee="dark/EXE/kill.wav",
+		melee="dark/exe/kill.wav",
         sound1="dark/EXE/g2.wav",
         sound2="dark/EXE/h2.wav",
-		jumpscare="dark/EXE/kill.wav",
-		charge="dark/EXE/tooslow.wav",
-		chargehit="dark/EXE/grab.wav",
+		jumpscare="dark/exe/kill.wav",
+		charge="dark/exe/tooslow.wav",
+		chargehit="dark/exe/grab.wav",
 		missattack="dark/EXE/missattack.wav",
-		placetrap="dark/EXE/placetrap.wav",
-		trap="dark/EXE/trap.wav",
-		detect="dark/EXE/detect.wav",
-        trap="dark/EXE/trap.wav",
+		placetrap="dark/exe/placetrap.wav",
+		trap="dark/exe/trap.wav",
+		detect="dark/exe/detect.wav",
+        trap="dark/exe/trap.wav",
     },
 	
 
@@ -3399,7 +3399,7 @@ pk_pills.register("pill_exemod",{
                         timer.Create("TrapDamage_" .. v:EntIndex(), 0.5, 3, function()
                             if IsValid(v) then
                                 v:TakeDamage(7, ply)
-                                v:EmitSound("dark/EXE/trapgrabbing.wav", 110, 100)
+                                v:EmitSound("dark/exe/trapgrabbing.wav", 110, 100)
                             end
                         end)
 
@@ -3479,14 +3479,14 @@ pk_pills.register("pill_EYXmod",{
     },
 	
     sounds={
-		melee="dark/EYXnew/kill.mp3",
-		jumpscare="dark/EYXnew/kill.mp3",
+		melee="dark/eyxnew/kill.mp3",
+		jumpscare="dark/eyxnew/kill.mp3",
 		loop_stare="dark/EYXnew/idle.mp3",
-		leap="dark/EYXnew/leap.mp3",
-		appear2="dark/EYXnew/appear2.mp3",
-		phase="dark/EYXnew/phase.mp3",
+		leap="dark/eyxnew/leap.mp3",
+		appear2="dark/eyxnew/appear2.mp3",
+		phase="dark/eyxnew/phase.mp3",
 		missattack="dark/EYXnew/missattack.mp3",
-        land="dark/EYXnew/land.mp3",
+        land="dark/eyxnew/land.mp3",
     },
 	
 
@@ -3852,10 +3852,10 @@ pk_pills.register('pill_vitamimicmod',{
     },
 	
     sounds={
-        jumpscare='VITA/Jumpscares/Mimic_kill.wav',
-        ascension='vita/Mimic_ascension.wav',
-        descension='vita/Mimic_descension.wav',
-        instinct='vita/Mimic_instinct.wav',
+        jumpscare='vita/jumpscares/mimic_kill.wav',
+        ascension='vita/mimic_ascension.wav',
+        descension='vita/mimic_descension.wav',
+        instinct='vita/mimic_instinct.wav',
     },
 	
 
@@ -4226,10 +4226,10 @@ pk_pills.register('pill_eldermimicmod',{
     },
 	
     sounds={
-        jumpscare='VITA/Jumpscares/ElderMimic-kill.wav',
-        ascension='vita/Mimic_ascension.wav',
-        descension='vita/Mimic_descension.wav',
-        instinct='vita/Mimic_instinct.wav',
+        jumpscare='vita/jumpscares/eldermimic-kill.wav',
+        ascension='vita/mimic_ascension.wav',
+        descension='vita/mimic_descension.wav',
+        instinct='vita/mimic_instinct.wav',
     },
 	
 
@@ -5254,11 +5254,11 @@ pk_pills.register("pill_onimod",{
     },
 	
     sounds={
-		melee="ONI/onikill.wav",
-		jumpscare="ONI/onikill.wav",
+		melee="oni/onikill.wav",
+		jumpscare="oni/onikill.wav",
         missattack="ONI/missattack.wav",
-        exit="ONI/exit.wav",
-        transform="ONI/onitransform.wav",
+        exit="oni/exit.wav",
+        transform="oni/onitransform.wav",
     },
 	
 
@@ -5679,9 +5679,9 @@ pk_pills.register('pill_bonmod', {
         end
 
         local soundgo = {
-            [0] = "dark/bon/BONsound1.mp3",
-            [1] = "dark/bon/BONsound2.mp3",
-            [2] = "dark/bon/BONsound3.mp3"
+            [0] = "dark/bon/bonsound1.mp3",
+            [1] = "dark/bon/bonsound2.mp3",
+            [2] = "dark/bon/bonsound3.mp3"
         }
 
         local key = math.random(0,2)
@@ -5764,7 +5764,7 @@ pk_pills.register("pill_pumpkinrabbitmod",{
 
     printName="Pumpkin Rabbit",
 	
-    model="models/birdlecandles/PumpkinRabbit.mdl",
+    model="models/birdlecandles/pumpkinrabbit.mdl",
 	
 	modelScale="10",
 
@@ -5788,9 +5788,9 @@ pk_pills.register("pill_pumpkinrabbitmod",{
     },
 	
     sounds={
-		melee="dark/PR/kill.mp3",
-		jumpscare="dark/PR/kill.mp3",
-		loop_stare="dark/PR/idle.wav",
+		melee="dark/pr/kill.mp3",
+		jumpscare="dark/pr/kill.mp3",
+		loop_stare="dark/pr/idle.wav",
         killvoice = pk_pills.helpers.makeList("dark/PR/killvoice#.mp3", 3),
         highlight = pk_pills.helpers.makeList("dark/PR/highlight#.mp3", 3),
         laugh = pk_pills.helpers.makeList("dark/PR/laugh#.mp3", 3),
@@ -5824,7 +5824,7 @@ init = function(ply, ent)
 
     if not SERVER then return end
     local timerName = "CheckPlaySoundPR" .. ent:EntIndex()
-    local idle = CreateSound(ent, "dark/PR/idle.wav")
+    local idle = CreateSound(ent, "dark/pr/idle.wav")
     if not idle then return end
     idle:PlayEx(0, 100)
 

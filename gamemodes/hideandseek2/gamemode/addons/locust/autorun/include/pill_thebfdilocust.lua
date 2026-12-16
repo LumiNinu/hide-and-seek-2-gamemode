@@ -669,7 +669,7 @@ hook.Add("SetupMove", "DisablePlayerMovement_locust", function(ply, mv, cmd)
     end
 end)
 
-pk_pills.packStart("Analog Horror", "AnalogHorrorPills_gentio", "pills/PIll_locust_ah.png")
+pk_pills.packStart("Analog Horror", "AnalogHorrorPills_gentio", "pills/pill_locust_ah.png")
 
 pk_pills.register('PIll_locust_ah', {
 

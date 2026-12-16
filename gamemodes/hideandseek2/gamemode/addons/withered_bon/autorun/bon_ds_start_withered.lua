@@ -125,7 +125,7 @@ if CLIENT then
 
                 if not pillentity.PlayRatSound_1 then
                     pillentity.PlayRatSound_1 = true
-                    sound.PlayFile("sound/gentoi/witheredbon/HELPHUDOPEN.wav", "noplay", function(station, err)
+                    sound.PlayFile("sound/gentoi/witheredbon/helphudopen.wav", "noplay", function(station, err)
                         if IsValid(station) then
                             station:SetVolume(0.3)
                             station:Play()
@@ -141,7 +141,7 @@ if CLIENT then
             pillentity.HoldingDownMenu_bon_lerp_ability = Lerp( FrameTime() * 5, pillentity.HoldingDownMenu_bon_lerp_ability, 0)
             if pillentity.PlayRatSound_1 then
                 pillentity.PlayRatSound_1 = false
-                sound.PlayFile("sound/gentoi/witheredbon/HELPHUDEXIT.wav", "noplay", function(station, err)
+                sound.PlayFile("sound/gentoi/witheredbon/helphudexit.wav", "noplay", function(station, err)
                     if IsValid(station) then
                         station:SetVolume(0.3)
                         station:Play()

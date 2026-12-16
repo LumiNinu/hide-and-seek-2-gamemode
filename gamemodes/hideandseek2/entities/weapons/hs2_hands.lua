@@ -14,7 +14,8 @@ SWEP.Spawnable = false
 SWEP.AdminOnly = true
 SWEP.UseHands = true
 
-SWEP.ViewModel = Model("models/weapons/c_arms_apex.mdl")
+local arms = "models/weapons/c_arms_apex.mdl"
+SWEP.ViewModel = file.Exists(arms, "GAME") and file.Size(arms, "GAME") ~= 0 and Model(arms) or ""
 SWEP.WorldModel = ""
 SWEP.ViewModelFOV = 64
 SWEP.BobScale = 0.45
@@ -51,6 +52,7 @@ end
 
 -- проигрывает секвенцию viewmodel; занятые анимации с большим приоритетом не перебиваются
 function SWEP:SetAnim(anim, force, prio)
+	if self.ViewModel == "" then return end
 	prio = prio or 0
 	local owner = self:GetOwner()
 	if not IsValid(owner) or not owner:IsPlayer() then return end
@@ -123,6 +125,7 @@ local function Moving(o)
 end
 
 function SWEP:Think()
+	if self.ViewModel == "" then return end
 	local o = self:GetOwner()
 	if not IsValid(o) or not o:IsPlayer() then return end
 

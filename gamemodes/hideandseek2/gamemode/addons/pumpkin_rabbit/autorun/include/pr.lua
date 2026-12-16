@@ -6,7 +6,7 @@ pk_pills.register("pill_PRtoybox",{
 
     printName="Pumpkin Rabbit",
 	
-    model="models/birdlecandles/PumpkinRabbit.mdl",
+    model="models/birdlecandles/pumpkinrabbit.mdl",
 	
 	modelScale="10",
 
@@ -30,9 +30,9 @@ pk_pills.register("pill_PRtoybox",{
     },
 	
     sounds={
-		melee="dark/PR/kill.mp3",
-		jumpscare="dark/PR/kill.mp3",
-		loop_stare="dark/PR/idle.wav",
+		melee="dark/pr/kill.mp3",
+		jumpscare="dark/pr/kill.mp3",
+		loop_stare="dark/pr/idle.wav",
         killvoice = pk_pills.helpers.makeList("dark/PR/killvoice#.mp3", 3),
         highlight = pk_pills.helpers.makeList("dark/PR/highlight#.mp3", 3),
         laugh = pk_pills.helpers.makeList("dark/PR/laugh#.mp3", 3),
@@ -65,7 +65,7 @@ init = function(ply, ent)
 
     if not SERVER then return end
     local timerName = "CheckPlaySoundPR" .. ent:EntIndex()
-    local idle = CreateSound(ent, "dark/PR/idle.wav")
+    local idle = CreateSound(ent, "dark/pr/idle.wav")
     if not idle then return end
     idle:PlayEx(0, 100)
 

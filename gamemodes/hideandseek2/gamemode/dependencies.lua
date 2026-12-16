@@ -18,6 +18,10 @@ HS2_DEPS = {
 		url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3769750508",
 		kind = "recommended",
 		check = function()
+			if not pk_pills or not isfunction(pk_pills.getPillTable) then return false end
+			for _, name in ipairs({"pill_exemod", "pill_EYXmod", "pill_onimod"}) do
+				if not pk_pills.getPillTable(name) then return false end
+			end
 			return true
 		end
 	}

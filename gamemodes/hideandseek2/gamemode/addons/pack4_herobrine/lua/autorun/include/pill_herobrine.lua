@@ -1204,7 +1204,7 @@ pk_pills.register('rpp_herobrine', {
         spectralstart = "redimated/herobrine/spectral start.mp3",
         spectralambience = "redimated/herobrine/spectral ambience.wav",
         herohit = "redimated/herobrine/hero hit.mp3",
-        kill = "redimated/herobrine/Herobrine_kill.wav",
+        kill = "redimated/herobrine/herobrine_kill.wav",
     },
     health = 10000,
 
