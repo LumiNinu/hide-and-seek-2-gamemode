@@ -185,7 +185,7 @@ local function RemoveCCTVCamera(ent)
     end
 end
 
-hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed", function(ent)
+HS2.OnCostumeCreated("bon_modifiedwalkrunspeed", function(ent)
     timer.Simple(0.01, function()
         if not IsValid(ent) then return end
 

@@ -92,7 +92,7 @@ if SERVER then
 
 		local pos = self:GetPos()
 		-- r22: забирать могут все живые игроки (выжившие и киллеры), кроме наблюдателей
-		for _, ply in ipairs(player.GetAll()) do
+		for _, ply in player.Iterator() do
 			local tm, r = ply:Team(), PICK
 			if tm == TEAM_HS_KILLER then
 				local pill = HS2 and HS2.GetPillEnt and HS2.GetPillEnt(ply)
@@ -398,19 +398,28 @@ if CLIENT then
 	hook.Add("Think", "HS2_PumpkinLights", function()
 		if not next(HS2_PUMPKINS) then return end
 		local eye = EyePos()
-		local near = {}
+		local first, second, third
+		local d1, d2, d3 = 1600 * 1600, 1600 * 1600, 1600 * 1600
 		for e in pairs(HS2_PUMPKINS) do
 			if not IsValid(e) then
 				HS2_PUMPKINS[e] = nil
 			elseif not e:IsDormant() then
 				local d = e:GetPos():DistToSqr(eye)
-				if d < 1600 * 1600 then near[#near + 1] = { e = e, d = d } end
+				if d < d1 then
+					first, second, third = e, first, second
+					d1, d2, d3 = d, d1, d2
+				elseif d < d2 then
+					second, third = e, second
+					d2, d3 = d, d2
+				elseif d < d3 then
+					third, d3 = e, d
+				end
 			end
 		end
-		table.sort(near, function(a, b) return a.d < b.d end)
 
-		for i = 1, math.min(3, #near) do
-			local e = near[i].e
+		for i = 1, 3 do
+			local e = select(i, first, second, third)
+			if not e then break end
 			local dl = DynamicLight(e:EntIndex() + 7400)
 			if dl then
 				dl.pos = e:GetPos() + Vector(0, 0, 10)

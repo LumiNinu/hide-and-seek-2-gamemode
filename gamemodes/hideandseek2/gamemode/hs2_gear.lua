@@ -192,9 +192,11 @@ if SERVER then
 	     Состояние в NW2 (часть снапшота энтити): игрок, вошедший позже или подошедший из-за
 	     пределов PVS, получает актуальное значение вместе с самой энтити. Старый NWBool шёл
 	     отдельным каналом и у «спящих» (dormant) игроков мог остаться устаревшим. ]]
+	local flashTick, flashSources
 	local function SetFlash(ply, on, silent)
 		if ply:GetNW2Bool("HS2_FlashOn", false) == on then return end
 		ply:SetNW2Bool("HS2_FlashOn", on)
+		flashTick = nil
 		if not silent then
 			local snd = HS2.Content.FileStatus("sound/shaky_flashlight/flashlight_toggle.wav") == "present" and "shaky_flashlight/flashlight_toggle.wav" or "wbk/flashlight_enable.wav"
 			if HS2.Content.FileStatus("sound/" .. snd) == "present" then ply:EmitSound(snd, 60, on and 100 or 92, 0.8) end
@@ -211,7 +213,7 @@ if SERVER then
 
 	-- гасим сам при смерти/смене роли/конце раунда/наблюдении
 	timer.Create("HS2_FlashGuard", 0.25, 0, function()
-		for _, ply in ipairs(player.GetAll()) do
+		for _, ply in player.Iterator() do
 			if ply:GetNW2Bool("HS2_FlashOn", false) and not HS2_FlashAllowed(ply) then
 				SetFlash(ply, false, true)
 			end
@@ -225,11 +227,20 @@ if SERVER then
 	-- чужой фонарь светит и туда, где самого игрока ещё не видно: включённые фонари в пределах
 	-- дальности луча добавляем в PVS смотрящего, иначе их владелец «спит» и свет не рисуется
 	hook.Add("SetupPlayerVisibility", "HS2_FlashPVS", function(viewer)
+		-- Include event lights too (e.g. Halloween spark writes NW2 directly).
+		local tick = engine.TickCount()
+		if flashTick ~= tick then
+			flashSources = {}
+			for _, p in player.Iterator() do
+				if p:GetNW2Bool("HS2_FlashOn", false) then flashSources[#flashSources + 1] = p end
+			end
+			flashTick = tick
+		end
+		if not flashSources[1] then return end
 		local reach = GetConVar("hs2_flash_distance"):GetFloat() + 1500
 		local vpos = viewer:GetPos()
-
-		for _, p in ipairs(player.GetAll()) do
-			if p ~= viewer and p:GetNW2Bool("HS2_FlashOn", false) and p:GetPos():DistToSqr(vpos) < reach * reach then
+		for _, p in ipairs(flashSources) do
+			if p ~= viewer and IsValid(p) and p:GetNW2Bool("HS2_FlashOn", false) and p:GetPos():DistToSqr(vpos) < reach * reach then
 				AddOriginToPVS(p:EyePos())
 			end
 		end
@@ -392,8 +403,8 @@ gesture.SetHoldTest(function()
 		and ply:GetNW2Bool("HS2_FlashOn", false)
 end)
 
-local function UpdateFlashGesture(ply, on, v)
-	if not FlashVisualAllowed(ply) or not HS2_FlashAllowed(ply) then
+local function UpdateFlashGesture(ply, on, v, allowed)
+	if not allowed or not FlashVisualAllowed(ply) then
 		v.status = "first-person/weapon/role restriction"
 		gesture.Stop()
 		return
@@ -428,19 +439,51 @@ hook.Add("Think", "HS2_FlashLights", function()
 		FL.vm.alpha, FL.vm.origin = 0, nil
 		return
 	end
-	local myOn = me:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(me)
+	local allowed = HS2_FlashAllowed(me)
+	local myOn = allowed and me:GetNW2Bool("HS2_FlashOn", false)
 	local v = FL.vm
-	UpdateFlashGesture(me, myOn, v)
+	UpdateFlashGesture(me, myOn, v, allowed)
 	local target = myOn and 1 or 0
-	if not HS2_FlashAllowed(me) then v.alpha = 0
+	if not allowed then v.alpha = 0
 	else v.alpha = math.Approach(v.alpha, target, FrameTime() * (myOn and 5 or 8)) end
 
 	-- свет: свой (с тенями всегда) + ближайшие чужие (с тенями, лимит)
 	local far = math.Clamp(CV("hs2_flash_distance", 900), 64, 10000)
+	local eyeMe = EyePos()
+	-- приоритет: светят на меня / в кадре / ближе. Спящих (dormant) не отбрасываем —
+	-- сервер добавляет их в PVS, а NW2 и углы глаз у них приходят
+	local others = FL.otherCache or {}
+	local reach = (far + 1500) ^ 2
+	if CurTime() >= (FL.nextOtherScan or 0) then
+		FL.nextOtherScan = CurTime() + 0.12
+		others = {}
+		local myFwd = EyeAngles():Forward()
+		for _, p in player.Iterator() do
+			if p ~= me and p:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(p) then
+				local pe = p:EyePos()
+				local dsq = pe:DistToSqr(eyeMe)
+				if dsq < reach then
+					local toMe = (eyeMe - pe):GetNormalized()
+					local score = dsq
+					if p:EyeAngles():Forward():Dot(toMe) > 0.5 then score = score * 0.25 end -- светит на меня
+					if myFwd:Dot(-toMe) < 0 then score = score * 3 end -- за спиной
+					others[#others + 1] = { p = p, s = score }
+				end
+			end
+		end
+		table.sort(others, function(a, b) return a.s < b.s end)
+		FL.otherCache = others
+	end
+
+	-- Keep the gesture, fade-out and the regular scan above active even in darkness.
+	if v.alpha <= 0 and not others[1] then
+		v.origin = nil
+		for p in pairs(FL.lights) do KillLight(p) end
+		return
+	end
 	local fov = math.Clamp(CV("hs2_flash_fov", 55), 5, 120)
 	local bright = math.Clamp(CV("hs2_flash_brightness", 1.5), 0, 10)
 	local maxOthers = math.floor(CV("hs2_flash_others_max", 4))
-	local eyeMe = EyePos()
 
 	local keep = {}
 	local noPT = NoProjected()
@@ -508,30 +551,6 @@ hook.Add("Think", "HS2_FlashLights", function()
 		v.origin = nil
 	end
 
-	-- приоритет: светят на меня / в кадре / ближе. Спящих (dormant) не отбрасываем —
-	-- сервер добавляет их в PVS, а NW2 и углы глаз у них приходят
-	local others = FL.otherCache or {}
-	local myFwd = EyeAngles():Forward()
-	local reach = (far + 1500) ^ 2
-	if CurTime() >= (FL.nextOtherScan or 0) then
-		FL.nextOtherScan = CurTime() + 0.12
-		others = {}
-	for _, p in ipairs(player.GetAll()) do
-		if p ~= me and p:GetNW2Bool("HS2_FlashOn", false) and HS2_FlashAllowed(p) then
-			local pe = p:EyePos()
-			local dsq = pe:DistToSqr(eyeMe)
-			if dsq < reach then
-				local toMe = (eyeMe - pe):GetNormalized()
-				local score = dsq
-				if p:EyeAngles():Forward():Dot(toMe) > 0.5 then score = score * 0.25 end -- светит на меня
-				if myFwd:Dot(-toMe) < 0 then score = score * 3 end -- за спиной
-				others[#others + 1] = { p = p, s = score }
-			end
-		end
-	end
-	table.sort(others, function(a, b) return a.s < b.s end)
-		FL.otherCache = others
-	end
 	local fallback = CV("hs2_flash_fallback", 1) > 0
 	maxOthers = math.Clamp(maxOthers, 0, 7) -- движок рисует не больше 8 теневых источников
 	local activeOthers = 0

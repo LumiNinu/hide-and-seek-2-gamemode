@@ -89,15 +89,16 @@ net.Receive("CreatePSludgeEffect2", function()
 
     if not IsValid(ply) then return end
 
+    local origin = ply:GetPos()
     -- Create a particle emitter at the player's position
-    local emitter = ParticleEmitter(ply:GetPos(), false)
+    local emitter = ParticleEmitter(origin, false)
 
     -- Ensure the emitter is valid
     if not emitter then return end
 
     -- Emit particles
     for i = 1, 190 do
-        local particle = emitter:Add("particle/particle_smokegrenade", ply:GetPos() + Vector(math.Rand(-30, 30), math.Rand(-30, 30), math.Rand(0, 70)))
+        local particle = emitter:Add("particle/particle_smokegrenade", origin + Vector(math.Rand(-30, 30), math.Rand(-30, 30), math.Rand(0, 70)))
 
         if particle then
             particle:SetVelocity(Vector(math.Rand(-20, 20), math.Rand(-20, 20), math.Rand(10, 30))) -- Random movement
@@ -116,12 +117,8 @@ net.Receive("CreatePSludgeEffect2", function()
         end
     end
 
-    -- Clean up the emitter after a short delay
-    timer.Simple(3, function()
-        if IsValid(emitter) then
-            emitter:Finish()
-        end
-    end)
+    -- Finish stops emission. Existing particles keep their individual lifetimes.
+    emitter:Finish()
 end)
 
 end

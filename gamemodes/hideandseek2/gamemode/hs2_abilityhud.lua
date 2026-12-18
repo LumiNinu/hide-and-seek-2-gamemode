@@ -12,11 +12,13 @@ if SERVER then return end
      HS2_AbilIcon(key, x, y, s, seed, grey) — рисует иконку s×s. ]]
 local ICON_INK, ICON_PAPER, ICON_ACC, ICON_RED = Color(24, 20, 26), Color(236, 222, 182), Color(240, 196, 60), Color(206, 62, 52)
 local IS, IX, IY, ISEED = 1, 0, 0, 1
+local GREY_PAPER, GREY_ACC = Color(196, 188, 176), Color(150, 144, 136)
+local glyphCache, commands = {}, nil
 local function IJ(i) return math.sin(ISEED * 12.9898 + i * 78.233) * 0.012 end
 local function IP(pts)
 	local o = {}
 	for i, p in ipairs(pts) do o[i] = { x = IX + (p[1] + IJ(i)) * IS, y = IY + (p[2] + IJ(i + 7)) * IS } end
-	surface.DrawPoly(o)
+	commands[#commands + 1] = o
 end
 local function IL(x1, y1, x2, y2, t)
 	t = (t or 0.11) / 2
@@ -52,7 +54,7 @@ local function IStar(cx, cy, ro, ri, n)
 		IP({ { cx, cy }, { cx + math.cos(b1) * ri, cy + math.sin(b1) * ri }, { cx + math.cos(a) * ro, cy + math.sin(a) * ro }, { cx + math.cos(b2) * ri, cy + math.sin(b2) * ri } })
 	end
 end
-local function Col(c) surface.SetDrawColor(c.r, c.g, c.b, c.a or 255) end
+local function Col(c) commands[#commands + 1] = c end
 
 local GLYPH = {}
 GLYPH.claw = function() IL(.34, .16, .2, .84, .12) IL(.54, .12, .4, .88, .12) IL(.74, .16, .6, .84, .12) end
@@ -111,8 +113,8 @@ function HS2_AbilIcon(key, x, y, s, seed, grey)
 	local g = GLYPH[key] or GLYPH.star
 	IS, IX, IY, ISEED = s, x, y, seed or 1
 	draw.NoTexture()
-	local fill = grey and Color(196, 188, 176) or ICON_PAPER
-	local acc = grey and Color(150, 144, 136) or ICON_ACC
+	local fill = grey and GREY_PAPER or ICON_PAPER
+	local acc = grey and GREY_ACC or ICON_ACC
 	surface.SetDrawColor(40, 90, 210, grey and 90 or 200)
 	surface.DrawPoly(HS2_HandPoly(x + 2, y + 2, s, s, 600 + (seed or 1), 1))
 	surface.SetDrawColor(ICON_INK.r, ICON_INK.g, ICON_INK.b, 255)
@@ -122,7 +124,21 @@ function HS2_AbilIcon(key, x, y, s, seed, grey)
 	-- поле глифа чуть внутри рамки
 	IS, IX, IY = s * 0.8, x + s * 0.1, y + s * 0.1
 	surface.SetDrawColor(ICON_INK.r, ICON_INK.g, ICON_INK.b, grey and 150 or 255)
-	g(grey and acc or acc)
+	-- Slots have stable seeds. Keep at most 64 complete draw lists, preserving
+	-- subpixel coordinates, the original colour changes and polygon order.
+	local slot = math.floor(ISEED) % 64
+	local entry = glyphCache[slot]
+	if not entry or entry.g ~= g or entry.seed ~= ISEED or entry.acc ~= acc
+		or entry.x ~= IX or entry.y ~= IY or entry.size ~= IS then
+		commands = {}
+		g(acc)
+		entry = { g = g, seed = ISEED, acc = acc, x = IX, y = IY, size = IS, list = commands }
+		glyphCache[slot], commands = entry, nil
+	end
+	for _, op in ipairs(entry.list) do
+		if op.r then surface.SetDrawColor(op.r, op.g, op.b, op.a or 255)
+		else surface.DrawPoly(op) end
+	end
 	if grey then
 		surface.SetDrawColor(fill.r, fill.g, fill.b, 110)
 		surface.DrawRect(x + 1, y + 1, s - 2, s - 2)

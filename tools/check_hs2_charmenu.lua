@@ -85,3 +85,49 @@ receives.HS2_CharMenuData()
 assert(#cm.list.rows == 0 and not cm.sel.shop)
 assert(rawget(env, "Owned") == nil)
 print("HS2 character menu OK")
+
+-- Initial sync should send once whether the client request or the server
+-- fallback fires first. Explicit requests after the cooldown must still work.
+local callbacks, timers, messages, now = {}, {}, 0, 0
+local function runDelayed()
+	local f = table.remove(timers, 1)
+	assert(f)
+	f()
+end
+env.hook.Add = function(_, id, f) callbacks[id] = f end
+env.timer = {Simple = function(_, f) timers[#timers + 1] = f end}
+env.net.SendToServer = function() messages = messages + 1 end
+env.HS2_CharData = nil
+loadMenu()
+callbacks.HS2_CharMenuPrefetch()
+runDelayed()
+assert(messages == 1)
+callbacks.HS2_CharMenuPrefetch()
+receives.HS2_CharMenuData()
+runDelayed()
+assert(messages == 1)
+
+env.SERVER, env.CLIENT = true, false
+env.util.AddNetworkString = noop
+env.CurTime = function() return now end
+env.HS2.GetProfile = function() return {owned={}, equipped={}, chars={}} end
+env.HS2.WheelSlot, env.HS2.EmoteOwned = noop, noop
+env.net.WriteTable = noop
+env.net.Send = function() messages = messages + 1 end
+loadMenu()
+messages = 0
+local p = {IsBot = function() return false end}
+callbacks.HS2_CharMenuData({IsBot = yes})
+assert(#timers == 0)
+callbacks.HS2_CharMenuData(p)
+receives.HS2_CharMenuReq(0, p)
+receives.HS2_CharMenuReq(0, p)
+now = 4
+runDelayed()
+assert(messages == 1)
+receives.HS2_CharMenuReq(0, p)
+assert(messages == 2)
+callbacks.HS2_CharMenuData({IsBot = p.IsBot})
+runDelayed()
+assert(messages == 3)
+print("HS2 menu sync OK")

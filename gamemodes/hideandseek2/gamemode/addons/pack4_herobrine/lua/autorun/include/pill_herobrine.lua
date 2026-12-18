@@ -3,7 +3,7 @@ AddCSLuaFile()
 local HerobrineSetCloaked
 
 
-hook.Add("OnEntityCreated", "herobrine_redimated_pill_initialize", function(ent)
+HS2.OnCostumeCreated("herobrine_redimated_pill_initialize", function(ent)
     timer.Simple(0.00, function()
         if !IsValid(ent) then return end
         if ent:GetClass() == "pill_ent_costume" then

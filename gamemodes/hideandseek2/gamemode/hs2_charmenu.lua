@@ -76,7 +76,12 @@ if SERVER then
 	end)
 
 	hook.Add("PlayerInitialSpawn", "HS2_CharMenuData", function(ply)
-		timer.Simple(4, function() if IsValid(ply) then HS2.SendCharMenu(ply) end end)
+		if ply:IsBot() then return end
+		-- An explicit request already sent the profile. Keep the fallback for
+		-- clients that have not requested it by the end of the spawn delay.
+		timer.Simple(4, function()
+			if IsValid(ply) and not ply.HS2_CMReq then HS2.SendCharMenu(ply) end
+		end)
 	end)
 
 	return
@@ -950,5 +955,7 @@ concommand.Add("hs2_chars", function(_, _, args)
 end)
 
 hook.Add("InitPostEntity", "HS2_CharMenuPrefetch", function()
-	timer.Simple(3, HS2_CharMenuRequest)
+	timer.Simple(3, function()
+		if not HS2_CharData then HS2_CharMenuRequest() end
+	end)
 end)

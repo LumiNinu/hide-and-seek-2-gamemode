@@ -106,17 +106,43 @@ local whAka = Color(255, 60, 60)
 local whBon = Color(3, 252, 248)
 local whTrap = Color(255, 150, 40)
 
+-- SetupPlayerVisibility runs for each recipient of the same server snapshot.
+-- Only these four public marks can reveal anyone to a non-killer. Never cache
+-- eligibility, colours, a viewer's private targets, or the result of a reveal.
+local noForm = {}
+local markTick, markedSurvivors, markedKillers
+local function PublicCandidates(now)
+	local tick = engine.TickCount()
+	if markTick ~= tick then
+		markedSurvivors, markedKillers = {}, {}
+		for _, p in player.Iterator() do
+			local role = p:Team()
+			if role == TEAM_HS_SURVIVOR then
+				if p:GetNWBool("EXETrap", false) or p:GetNWFloat("HS2_MarkUntil", 0) > now then
+					markedSurvivors[#markedSurvivors + 1] = p
+				end
+			elseif role == TEAM_HS_KILLER then
+				if p:GetNWFloat("HS2_NGExposedUntil", 0) > now or p:GetNWFloat("HS2_TrapRevealUntil", 0) > now then
+					markedKillers[#markedKillers + 1] = p
+				end
+			end
+		end
+		markTick = tick
+	end
+	return markedSurvivors, markedKillers
+end
+
 -- Each pack keeps its trigger and native range. The same choice of player
 -- targets drives client highlights and server visibility for the viewer.
-function HS2_WH_Collect(viewer, now, reveal)
+function HS2_WH_Collect(viewer, now, reveal, visibilityPass)
 	if not HS2_WH_RoundActive() or not IsValid(viewer) then return end
 	local killer = HS2_WH_IsRoundPlayer(viewer, TEAM_HS_KILLER)
 	local survivor = HS2_WH_IsLiveSurvivor(viewer)
 	local pill = killer and HS2.GetPillEnt(viewer)
-	local ft = IsValid(pill) and pill.formTable or {}
+	local ft = IsValid(pill) and pill.formTable or noForm
 	local form = IsValid(pill) and pill:GetPillForm()
 	local direct
-	if HS2_WH_NoseyActive(viewer, pill, now) or (form and viewer:GetNWBool("PRwallhaks", false)) then
+	if (killer and HS2_WH_NoseyActive(viewer, pill, now)) or (form and viewer:GetNWBool("PRwallhaks", false)) then
 		direct = whRed
 	elseif form == "rpp_herobrine" and pill:GetNWFloat("_rpp_SpectralSightcd", 0) > now then
 		direct = whWhite
@@ -129,7 +155,13 @@ function HS2_WH_Collect(viewer, now, reveal)
 	-- toward another player during the effect cannot add a new target.
 	local roar = form == "pill_indo" and pill:GetNWFloat("HS2_IndoRoarWHUntil", 0) > now
 	local roarTargets = roar and pill.HS2_IndoRoarTargets
-	for _, target in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
+	local survivors, killers
+	if SERVER and visibilityPass and not killer then
+		survivors, killers = PublicCandidates(now)
+	else
+		survivors, killers = team.GetPlayers(TEAM_HS_SURVIVOR), team.GetPlayers(TEAM_HS_KILLER)
+	end
+	for _, target in ipairs(survivors) do
 		if target ~= viewer and HS2_WH_IsLiveSurvivor(target) then
 			if target:GetNWBool("EXETrap", false) then
 				reveal(target, whRed)
@@ -159,7 +191,7 @@ function HS2_WH_Collect(viewer, now, reveal)
 		end
 	end
 
-	for _, target in ipairs(team.GetPlayers(TEAM_HS_KILLER)) do
+	for _, target in ipairs(killers) do
 		if HS2_WH_IsRoundPlayer(target, TEAM_HS_KILLER) then
 			if (survivor or (killer and target == viewer)) and target:GetNWFloat("HS2_NGExposedUntil", 0) > now then
 				reveal(target, whWhite, target == viewer)

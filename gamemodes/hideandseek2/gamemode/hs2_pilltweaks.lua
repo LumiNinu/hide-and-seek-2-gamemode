@@ -151,7 +151,13 @@ end
 
 local function HS2_IsModePill(ent)
 	if not IsValid(ent) or not ent.GetPillForm then return false end
-	return HS2_ModePillSet()[ent:GetPillForm()] == true
+	-- HUD and camera ask about one form. Avoid rebuilding the entire set per draw.
+	local form = ent:GetPillForm()
+	if not isstring(form) or form == "" then return false end
+	for _, c in pairs(HS2_CHARACTERS or {}) do
+		if c.role == "killer" and c.pill == form then return true end
+	end
+	return false
 end
 
 --[[ СКОРОСТИ: ходьба/бег/присед всех пиллов режима берутся из конваров.
@@ -814,7 +820,7 @@ if CLIENT then
 
 	hook.Add("Think", "HS2_PillMouthSync", function()
 		local ft = math.min(FrameTime() * 14, 1)
-		for _, speaker in ipairs(player.GetAll()) do
+		for _, speaker in player.Iterator() do
 			local role = speaker:Team()
 			if speaker:Alive() and (role == TEAM_HS_KILLER or role == TEAM_HS_SURVIVOR) then
 				local pill = role == TEAM_HS_KILLER and HS2_PillOf(speaker) or nil

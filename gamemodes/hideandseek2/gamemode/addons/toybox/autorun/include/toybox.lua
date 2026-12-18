@@ -1430,6 +1430,7 @@ attack2 = {
             local damageActive = true
     
             timer.Simple(0.7, function()
+                if not IsValid(ply) or not IsValid(ent) then return end
                 ent:PillAnim("leap")
 
                 local forwardVelocity = ply:GetForward() * 1500 -- Adjust the forward velocity as needed
@@ -1451,12 +1452,18 @@ attack2 = {
                     end
                 end
     
-                -- Create a timer to call `damageEntities` every frame (or every few milliseconds)
-                local damageTimer = timer.Create("damage_heartbeat_" .. ply:EntIndex(), 0.1, 0, function()
+                -- Stop even if a costume disappears before the normal landing callback.
+                local heartbeat = "HS2_EYX_" .. ent:GetCreationID()
+                timer.Create(heartbeat, 0.1, 0, function()
+                    if not damageActive or not IsValid(ply) or not IsValid(ent) then
+                        timer.Remove(heartbeat)
+                        return
+                    end
                     damageEntities()
                 end)
-    
+
                 timer.Simple(1.05, function()
+                    timer.Remove(heartbeat)
                     if not (IsValid(ply) and IsValid(ent)) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
                     local forwardVelocity = ply:GetForward() * -1000 -- Adjust the forward velocity as needed
                     local upwardVelocity = Vector(0, 0, -1000) -- Adjust the upward velocity as needed
@@ -1468,7 +1475,6 @@ attack2 = {
     
                     -- Stop the damage logic
                     damageActive = false
-                    timer.Remove("damage_heartbeat_" .. ply:EntIndex())
     
                     timer.Simple(1.6, function()
      if not IsValid(ply) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
@@ -1480,6 +1486,7 @@ attack2 = {
     
                 ply:SetNWInt(ply:SteamID().."EYX_LEAPCOOLDOWN", 1)
                 timer.Create(ply:SteamID().."leapcooldown", 20.0, 1, function()
+                    if not IsValid(ply) then return end
                     ply:SetNWInt(ply:SteamID().."EYX_LEAPCOOLDOWN", 0)
                 end)
             end)

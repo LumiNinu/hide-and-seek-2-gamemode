@@ -6,7 +6,7 @@ function HS2_BonnieRushU()
     return HS2_KmhToU and HS2_KmhToU(cv and cv:GetFloat() or 55) or 600
 end
 
-hook.Add("OnEntityCreated", "ignitedones_gentoi_iniatlize", function(ent)
+HS2.OnCostumeCreated("ignitedones_gentoi_iniatlize", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -313,7 +313,7 @@ hook.Add("OnEntityCreated", "ignitedones_gentoi_iniatlize", function(ent)
 end)
 
 hook.Add("Think", "ignitedones_gentoi_think", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if !IsValid(ent) or not ent.formTable or not ent.GetPillUser then continue end -- HS2: Lua-часть костюма ещё не готова
         if not ent.formTable.ignitedones_gentoi_think then continue end -- HS2: чужие пиллы не трогаем
         local ply = ent:GetPillUser()
@@ -499,7 +499,7 @@ else
 
     local function CollectEyeCandidates(now, mePos, drawSprites)
         local candidates = {}
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if not IsValid(ent) then continue end
             if not ent.formTable or ent.formTable.ignitedCharacter_gent ~= "IgnitedBonnie" then continue end
 
@@ -698,7 +698,7 @@ else
 
         local mePos = me:GetPos()
 
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if !IsValid(ent) then continue end
 
             local ft = ent.formTable
@@ -892,7 +892,7 @@ else
 
         local mePos = me:GetPos()
 
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if not IsValid(ent) then continue end
 
             local ft = ent.formTable

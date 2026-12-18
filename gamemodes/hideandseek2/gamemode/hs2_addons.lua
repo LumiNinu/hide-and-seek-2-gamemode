@@ -462,57 +462,80 @@ function HS2_PillJumpCam(target, ent, state, mode)
 	net.Send(target)
 end
 
---[[ OnEntityCreated у встроенных пилл-паков (bon, withered bon, nosey, witch sheep, locust, bendy, toybox).
-     Они ждут 0.01 c и сразу лезут в ent.formTable / ent:GetPuppet(). На клиенте сущность приходит
-     по сети раньше, чем движок подключит к ней Lua-таблицу (IsValid уже true, а методов и полей ещё нет),
-     а formTable появляется только в ENT:Initialize — отсюда «GetPuppet (a nil value)» и
-     «index field 'formTable' (a nil value)». Поэтому для pill_ent_costume колбэк из наших аддонов
-     вызывается, только когда у костюма есть formTable, методы и кукла (до 5 c, иначе пропускаем). ]]
--- r43: 5 секунд не хватало на первом раунде (костюм не успевал инициализироваться,
--- и внешний вид ждал следующего раунда) — ждём дольше, колбэк идемпотентный
+-- Read-only snapshot for embedded packs. Keep each pack's own hook/order.
+-- A costume can spawn or disappear between two hooks in the same tick.
+do
+	local list, stamp
+	local function invalidate(ent)
+		if list and ent:GetClass() == "pill_ent_costume" then list = nil end
+	end
+	hook.Add("OnEntityCreated", "HS2_CostumeList", invalidate)
+	hook.Add("EntityRemoved", "HS2_CostumeList", invalidate)
+
+	function HS2.PillCostumes()
+		local now = SERVER and engine.TickCount() or FrameNumber()
+		if not list or now ~= stamp then
+			list = ents.FindByClass("pill_ent_costume")
+			stamp = now
+		end
+		return list
+	end
+end
+
+-- A networked costume can arrive before its Lua methods, form or puppet.
+-- All embedded observers of that entity share one pending retry.
 local PILL_READY_TIMEOUT = 15
+local pendingPills = {}
 
 local function PillReady(ent)
 	return ent.formTable ~= nil and isfunction(ent.GetPuppet) and IsValid(ent:GetPuppet())
 end
 
 function HS2_WhenPillReady(ent, fn)
-	local deadline = RealTime() + PILL_READY_TIMEOUT
-
-	local function try()
-		if not IsValid(ent) then return end
-		if PillReady(ent) then fn(ent) return end
-		if RealTime() > deadline then return end
-		timer.Simple(0.05, try)
+	if not IsValid(ent) then return end
+	if PillReady(ent) then fn(ent) return end
+	local item = { callback = fn, deadline = RealTime() + PILL_READY_TIMEOUT }
+	local waiting = pendingPills[ent]
+	if waiting then
+		waiting[#waiting + 1] = item
+		return
 	end
 
-	try()
-end
-
-local function FromEmbedded(fn)
-	local info = debug.getinfo(fn, "S")
-	return info and info.short_src and string.find(info.short_src, "/gamemode/addons/", 1, true) ~= nil
-end
-
-if not HS2_RealHookAdd then
-	HS2_RealHookAdd = hook.Add
-
-	function hook.Add(event, id, fn, ...)
-		if (event == "OnEntityCreated" or event == "NetworkEntityCreated") and isfunction(fn) and FromEmbedded(fn) then
-			local orig = fn
-
-			fn = function(ent, ...)
-				if IsValid(ent) and ent:GetClass() == "pill_ent_costume" then
-					HS2_WhenPillReady(ent, orig)
-					return
-				end
-
-				return orig(ent, ...)
+	waiting = { item }
+	pendingPills[ent] = waiting
+	local function retry()
+		if not IsValid(ent) then pendingPills[ent] = nil return end
+		if PillReady(ent) then
+			pendingPills[ent] = nil
+			for _, observer in ipairs(waiting) do
+				if not IsValid(ent) then break end
+				-- One broken extension must not suppress the remaining observers.
+				local ok, err = pcall(observer.callback, ent)
+				if not ok then ErrorNoHalt("[HS2] Pill ready: " .. tostring(err) .. "\n") end
 			end
+			return
 		end
-
-		return HS2_RealHookAdd(event, id, fn, ...)
+		local now = RealTime()
+		while waiting[1] and waiting[1].deadline < now do table.remove(waiting, 1) end
+		if not waiting[1] then pendingPills[ent] = nil return end
+		timer.Simple(0.05, retry)
 	end
+	timer.Simple(0.05, retry)
+end
+
+-- Only opt-in costume handlers need this delay. Leave hook.Add, NPC
+-- relationships and other addons' entity creation hooks untouched.
+function HS2.OnCostumeCreated(id, fn)
+	hook.Add("OnEntityCreated", id, function(ent)
+		local class = IsValid(ent) and ent:GetClass()
+		if class == "pill_ent_costume" then
+			HS2_WhenPillReady(ent, fn)
+		elseif not class or class == "" then
+			-- During early creation some entities have no classname yet.
+			-- Keep the pack's original deferred class check in this case.
+			fn(ent)
+		end
+	end)
 end
 
 local function PillBaseReady()

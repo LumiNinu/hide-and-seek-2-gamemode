@@ -1040,7 +1040,8 @@ HS2_HAND = {
 	red = Color(225, 70, 60),
 }
 
-local HS2_HandCache = {}
+local HS2_HandCache, HS2_HandCount = {}, 0
+local HS2_HandShadows = setmetatable({}, { __mode = "k" })
 
 local function HS2_HandNoise(i, seed)
 	return (math.sin(i * 12.9898 + seed * 78.233) * 43758.5453) % 1
@@ -1065,15 +1066,20 @@ function HS2_HandPoly(x, y, w, h, seed, jag)
 	for py = h - step, step, -step do table.insert(pts, { x = x + J(), y = y + py }) end
 	table.insert(pts, { x = pts[2].x, y = pts[2].y })
 
-	if table.Count(HS2_HandCache) > 400 then HS2_HandCache = {} end
+	if HS2_HandCount > 400 then HS2_HandCache, HS2_HandCount = {}, 0 end
+	HS2_HandCount = HS2_HandCount + 1
 	HS2_HandCache[key] = pts
 	return pts
 end
 
-local function HS2_Shift(pts, dx, dy)
-	local o = {}
-	for k, v in ipairs(pts) do o[k] = { x = v.x + dx, y = v.y + dy } end
-	return o
+-- HandPlate always uses the same shadow offset. Do not retain evicted polygons.
+local function HS2_HandShadow(pts)
+	local shadow = HS2_HandShadows[pts]
+	if shadow then return shadow end
+	shadow = {}
+	for k, v in ipairs(pts) do shadow[k] = { x = v.x + 3, y = v.y + 3 } end
+	HS2_HandShadows[pts] = shadow
+	return shadow
 end
 
 -- плашка: синяя тень со сдвигом + плоская заливка, без градиентов
@@ -1235,7 +1241,7 @@ function HS2_HandPlate(x, y, w, h, col, alpha, seed)
 	local pts = HS2_HandPoly(x, y, w, h, seed or 1, 2)
 	draw.NoTexture()
 	surface.SetDrawColor(HS2_HAND.shadow.r, HS2_HAND.shadow.g, HS2_HAND.shadow.b, alpha * 0.9)
-	surface.DrawPoly(HS2_Shift(pts, 3, 3))
+	surface.DrawPoly(HS2_HandShadow(pts))
 	surface.SetDrawColor(col.r, col.g, col.b, alpha)
 	surface.DrawPoly(pts)
 end
@@ -2159,7 +2165,7 @@ hook.Add("HUDPaint", "HS2_PlayersPanel", function()
 	end
 
 	local killers, aliveS = {}, 0
-	for _, pl in ipairs(player.GetAll()) do
+	for _, pl in player.Iterator() do
 		if pl:Alive() then
 			if pl:Team() == TEAM_HS_KILLER then
 				killers[#killers + 1] = pl:Nick()

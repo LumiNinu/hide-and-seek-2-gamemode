@@ -259,7 +259,7 @@ do
 end
 
 
-hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed_withered", function(ent)
+HS2.OnCostumeCreated("bon_modifiedwalkrunspeed_withered", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
 

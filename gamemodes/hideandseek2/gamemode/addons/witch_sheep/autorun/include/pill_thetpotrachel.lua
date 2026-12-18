@@ -1,5 +1,5 @@
 
-hook.Add("OnEntityCreated", "rachelt_initialize_gem_2", function(ent)
+HS2.OnCostumeCreated("rachelt_initialize_gem_2", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -436,7 +436,7 @@ hook.Add("OnEntityCreated", "rachelt_initialize_gem_2", function(ent)
 end)
 
 hook.Add("Think", "TrackPillCostumes_rachel", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if !IsValid(ent) or not ent.formTable or not ent.GetPillUser then continue end -- HS2: Lua-часть костюма ещё не готова
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()

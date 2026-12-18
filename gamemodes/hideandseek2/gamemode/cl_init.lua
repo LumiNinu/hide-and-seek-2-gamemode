@@ -3420,6 +3420,7 @@ function BUST_FX:Init(data)
 	local Norm = data:GetNormal()
 	local Mag = data:GetMagnitude()
 	local emitter = ParticleEmitter(Pos)
+	if not emitter then return end
 	local SurfaceColor = render.GetSurfaceColor(Pos - Norm * 16, Pos - Norm * 16 - Vector(0, 0, 32)) * 255
 
 	SurfaceColor.r = math.Clamp(SurfaceColor.r + 100, 0, 255)
@@ -3624,7 +3625,7 @@ local HS2_Roster = { list = {}, seen = {} }
 
 local function HS2_RosterUpdate()
 	local L, S = HS2_Roster.list, HS2_Roster.seen
-	for _, p in ipairs(player.GetAll()) do
+	for _, p in player.Iterator() do
 		local t = p:Team()
 		if not S[p] and p:Alive() and (t == TEAM_HS_KILLER or t == TEAM_HS_SURVIVOR) and not HS2_IsSpectatorCl(p) then
 			S[p] = { team = t, nick = p:Nick() }
@@ -3700,7 +3701,7 @@ hook.Add("HUDPaint", "HS2_Scoreboard", function()
 	HS2_ScoreAnim = Lerp(math.min(1, FrameTime() * 8), HS2_ScoreAnim or 0, target)
 
 	if HS2_ScoreAnim <= 0.01 then
-		HS2_ScoreRows = {}
+		if #HS2_ScoreRows > 0 then HS2_ScoreRows = {} end
 		return
 	end
 
@@ -4515,7 +4516,7 @@ HS2_PillSet = {}
 hook.Add("Think", "HS2_PillSetCache", function()
 	local set = {}
 
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if IsValid(ply) and ply:Team() == TEAM_HS_KILLER then
 			local pill = HS2.GetPillEnt(ply)
 
@@ -4711,8 +4712,8 @@ end
 -- обновить список выживших (новые — в конец; погибшие остаются зачёркнутыми и приглушёнными до конца раунда)
 function HS2_ABUpdate(now)
 	local R, O = HS2_AB.rows, HS2_AB.order
-	for _, p in ipairs(team.GetPlayers(TEAM_HS_SURVIVOR)) do
-		if p:Alive() and not HS2_IsSpectatorCl(p) and not R[p] then
+	for _, p in player.Iterator() do
+		if not R[p] and p:Team() == TEAM_HS_SURVIVOR and p:Alive() and not HS2_IsSpectatorCl(p) then
 			R[p] = { nick = p:Nick() }
 			O[#O + 1] = p
 		end

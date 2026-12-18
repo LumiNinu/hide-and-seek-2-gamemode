@@ -236,7 +236,7 @@ end
 
 -- после выхода из пилла возвращаем «пешее» состояние: скорость ходьбы, флаги буста
 hook.Add("Think", "HS2_PillExitRestore", function()
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if ply.HS2_WasInPill and not IsValid(HS2.GetPillEnt(ply)) then
 			ply.HS2_WasInPill = nil
 			ply.HS2_NextBust = 0
@@ -2966,8 +2966,8 @@ function HS2.UpdateStamina(ply, deltaTime)
 	if not GetConVar("hs2_stamina_enabled"):GetBool() then
 		ply.HS2_Stamina = maxStamina
 
-		ply:SetNWFloat("HS2_Stamina", maxStamina)
-		ply:SetNWFloat("HS2_MaxStamina", maxStamina)
+		if ply:GetNWFloat("HS2_Stamina", -1) ~= maxStamina then ply:SetNWFloat("HS2_Stamina", maxStamina) end
+		if ply:GetNWFloat("HS2_MaxStamina", -1) ~= maxStamina then ply:SetNWFloat("HS2_MaxStamina", maxStamina) end
 
 		return
 	end
@@ -3038,7 +3038,8 @@ function HS2.UpdateStamina(ply, deltaTime)
 	local atBound = (ply.HS2_Stamina >= maxStamina or ply.HS2_Stamina <= 0) and ply.HS2_LastSentStamina ~= ply.HS2_Stamina
 
 	if not ply.HS2_LastSentStamina or math.abs(ply.HS2_LastSentStamina - ply.HS2_Stamina) >= 0.25 or atBound then
-		ply:SetNWFloat("HS2_Stamina", ply.HS2_Stamina)
+		-- SpendStamina already publishes every successful drain, including fractional costs.
+		if not didDrain then ply:SetNWFloat("HS2_Stamina", ply.HS2_Stamina) end
 		ply.HS2_LastSentStamina = ply.HS2_Stamina
 	end
 
@@ -3165,7 +3166,7 @@ hook.Add("Tick", "HS2_PillDrive", function()
 	local walkU = HS2_KmhToU(GetConVar("hs2_kl_walk_kmh"):GetFloat())
 	local runU = HS2_KmhToU(GetConVar("hs2_killer_speed_kmh"):GetFloat())
 
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if IsValid(ply) and ply:Alive() and ply:Team() == TEAM_HS_KILLER then
 			local pill = HS2.GetPillEnt(ply)
 
@@ -3390,7 +3391,7 @@ hook.Add("Tick", "HS2_DoorBust", function()
 	if (HS2.RoundLockUntil or 0) > CurTime() then return end
 	-- раньше тут был ОБЩИЙ флаг HS2_IsNoclipping: его взводил PlayerNoClip, который пак пиллов
 	-- дёргает при входе/выходе -> выбивание отключалось у ВСЕХ. Теперь проверка по игроку.
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if IsValid(ply) and ply:Alive() and ply:GetMoveType() ~= MOVETYPE_NOCLIP and (ply.HS2_NextBust or 0) <= CurTime() then
 			ply.HS2_NextBust = CurTime() + 0.05
 
@@ -4423,7 +4424,7 @@ hook.Add("Think", "HS2_Think", function()
 		end
 	end
 
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		HS2.UpdateStamina(ply, deltaTime)
 
 		if IsValid(ply) and ply:Alive() then
@@ -5358,7 +5359,7 @@ HS2_PillSet = {}
 hook.Add("Think", "HS2_PillSetCache", function()
 	local set = {}
 
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if IsValid(ply) and ply:Team() == TEAM_HS_KILLER then
 			local pill = HS2.GetPillEnt(ply)
 
@@ -5484,54 +5485,55 @@ end
 --[[ UNSTUCK без noclip ]]
 
 -- игроки и пиллы НЕ считаются «стеной»: заход в коллизию игрока больше не телепортирует
-local function HS2_StuckFilter(ply, pill)
-	return function(e)
-		if e == ply or e == pill then return false end
-		if e:IsPlayer() or e:IsNPC() then return false end
-		if HS2_PillSet and HS2_PillSet[e] then return false end
-		if e:GetClass() == "prop_ragdoll" then return false end
-		return true
-	end
+local function HS2_StuckObstacle(e)
+	if e:IsPlayer() or e:IsNPC() then return false end
+	if HS2_PillSet and HS2_PillSet[e] then return false end
+	return e:GetClass() ~= "prop_ragdoll"
 end
 
+-- Synchronous hull tests, only the StartSolid bit escapes. Reuse the input
+-- and result tables, but fetch the current stance and custom bounds on each test.
+local function HS2_NewProbe(pill)
+	local filter = HS2_StuckObstacle
+	if pill then
+		filter = function(e) return e ~= pill and HS2_StuckObstacle(e) end
+	end
+	return { mask = MASK_PLAYERSOLID, filter = filter, output = {} }
+end
+
+local function HS2_ProbeSolid(probe, pos, mins, maxs)
+	probe.start, probe.endpos = pos, pos
+	probe.mins, probe.maxs = mins, maxs
+	util.TraceHull(probe)
+	return probe.output.StartSolid
+end
+
+local function HS2_StanceHull(ply)
+	if ply:Crouching() or ply:KeyDown(IN_DUCK) then return ply:GetHullDuck() end
+	return ply:GetHull()
+end
+
+local playerProbe = HS2_NewProbe()
 local function HS2_InSolidPly(ply)
 	if not IsValid(ply) then return false end
-	local mins, maxs = ply:GetHull()
-	if ply:Crouching() or ply:KeyDown(IN_DUCK) then mins, maxs = ply:GetHullDuck() end
-
-	local tr = util.TraceHull({
-		start = ply:GetPos(), endpos = ply:GetPos(),
-		mins = mins, maxs = maxs,
-		mask = MASK_PLAYERSOLID,
-		filter = HS2_StuckFilter(ply)
-	})
-
-	return tr.StartSolid
+	return HS2_ProbeSolid(playerProbe, ply:GetPos(), HS2_StanceHull(ply))
 end
 
-local function HS2_InSolidPill(pill, ply)
-	if not IsValid(pill) then return false end
-	if not pill.formTable or pill.formTable.type ~= "phys" then return false end
-
-	local tr = util.TraceHull({
-		start = pill:GetPos(), endpos = pill:GetPos(),
-		mins = pill:OBBMins(), maxs = pill:OBBMaxs(),
-		mask = MASK_PLAYERSOLID,
-		filter = HS2_StuckFilter(ply, pill)
-	})
-
-	return tr.StartSolid
+local function HS2_InSolidPill(pill)
+	if not IsValid(pill) or not pill.formTable or pill.formTable.type ~= "phys" then return false end
+	pill.HS2_StuckProbe = pill.HS2_StuckProbe or HS2_NewProbe(pill)
+	return HS2_ProbeSolid(pill.HS2_StuckProbe, pill:GetPos(), pill:OBBMins(), pill:OBBMaxs())
 end
 
 hook.Add("Think", "HS2_StuckTrack", function()
 	local now = CurTime()
 
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if IsValid(ply) and ply:Alive() then
 			local inSolid = HS2_InSolidPly(ply)
 			local pill = HS2.GetPillEnt(ply)
 
-			if IsValid(pill) and pill.formTable and pill.formTable.type == "phys" and HS2_InSolidPill(pill, ply) then
+			if IsValid(pill) and pill.formTable and pill.formTable.type == "phys" and HS2_InSolidPill(pill) then
 				inSolid = true
 			end
 
@@ -5558,25 +5560,18 @@ local function HS2_FindFreeSpot(ply)
 	local pill = HS2.GetPillEnt(ply)
 	local physPill = IsValid(pill) and pill.formTable and pill.formTable.type == "phys"
 	local pillOffset = physPill and (pill:GetPos() - origin) or vector_origin
-	local mins, maxs = ply:GetHull()
-	if ply:Crouching() or ply:KeyDown(IN_DUCK) then mins, maxs = ply:GetHullDuck() end
-
+	local mins, maxs = HS2_StanceHull(ply)
+	local probe = HS2_NewProbe(physPill and pill or nil)
+	local pillMins, pillMaxs
+	if physPill then pillMins, pillMaxs = pill:OBBMins(), pill:OBBMaxs() end
+	local heights = { 0, 32, -32, 64, -64 }
 	for radius = 32, 256, 32 do
 		for ang = 0, 330, 30 do
 			local off = Angle(0, ang, 0):Forward() * radius
-
-			for _, z in ipairs({ 0, 32, -32, 64, -64 }) do
+			for _, z in ipairs(heights) do
 				local pos = origin + off + Vector(0, 0, z)
-				local filter = HS2_StuckFilter(ply, physPill and pill or nil)
-				local tr = util.TraceHull({ start = pos, endpos = pos, mins = mins, maxs = maxs, mask = MASK_PLAYERSOLID, filter = filter })
-
-				local pillClear = true
-				if not tr.StartSolid and physPill then
-					local pillPos = pos + pillOffset
-					local pillTr = util.TraceHull({ start = pillPos, endpos = pillPos, mins = pill:OBBMins(), maxs = pill:OBBMaxs(), mask = MASK_PLAYERSOLID, filter = filter })
-					pillClear = not pillTr.StartSolid
-				end
-				if not tr.StartSolid and pillClear then
+				if not HS2_ProbeSolid(probe, pos, mins, maxs)
+					and (not physPill or not HS2_ProbeSolid(probe, pos + pillOffset, pillMins, pillMaxs)) then
 					return pos
 				end
 			end
@@ -5591,7 +5586,7 @@ local function HS2_DoUnstuck(ply, force)
 	if (ply.HS2_UnstickCD or 0) > CurTime() then return false end
 
 	local pill = HS2.GetPillEnt(ply)
-	local inSolid = HS2_InSolidPly(ply) or (IsValid(pill) and pill.formTable and pill.formTable.type == "phys" and HS2_InSolidPill(pill, ply))
+	local inSolid = HS2_InSolidPly(ply) or (IsValid(pill) and pill.formTable and pill.formTable.type == "phys" and HS2_InSolidPill(pill))
 
 	if not force and not inSolid then return false end
 
@@ -6104,11 +6099,11 @@ end
 hook.Add("SetupPlayerVisibility", "HS2_LMS_PVS", function(viewer)
 	if not HS2_WH_RoundActive() or not IsValid(viewer) then return end
 	if HS2.IsLMSActive() then
-		for _, target in ipairs(player.GetAll()) do
+		for _, target in player.Iterator() do
 			if target ~= viewer then HS2_WH_AddPlayerVisibility(target) end
 		end
 	else
-		HS2_WH_Collect(viewer, CurTime(), HS2_WH_AddPlayerVisibility)
+		HS2_WH_Collect(viewer, CurTime(), HS2_WH_AddPlayerVisibility, true)
 	end
 end)
 

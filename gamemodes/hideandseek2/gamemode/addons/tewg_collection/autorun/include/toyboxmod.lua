@@ -636,7 +636,7 @@ hook.Add("HUDPaint","AoOniHud", function()
     end
 end)
 
-hook.Add("OnEntityCreated", "aooniinit", function(ent)
+HS2.OnCostumeCreated("aooniinit", function(ent)
     timer.Simple(0.01, function()
         if not IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -885,7 +885,7 @@ function checkBust(ply, plyEnt)
     end
 end
 
-hook.Add("OnEntityCreated", "circle_initialize", function(ent)
+HS2.OnCostumeCreated("circle_initialize", function(ent)
     if not IsValid(ent) then return end
     if ent:GetClass() ~= "pill_ent_costume" then return end
     if not ent.formTable or not ent.GetPuppet then return end -- HS2: Lua-часть костюма ещё не готова
@@ -926,7 +926,7 @@ sound.Add({
 
 local startTime = 0
 hook.Add("Think", "circleThink", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if !IsValid(ent) or not ent.formTable or not ent.GetPillUser then continue end -- HS2: Lua-часть костюма ещё не готова
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()
@@ -1213,7 +1213,7 @@ local function RemoveCCTVCamera(ent)
     end
 end
 
-hook.Add("OnEntityCreated", "bon_modifiedwalkrunspeed", function(ent)
+HS2.OnCostumeCreated("bon_modifiedwalkrunspeed", function(ent)
 	timer.Simple(0.01, function()
 		if not IsValid(ent) then return end
 		if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -1522,42 +1522,7 @@ end)
         [1] = Material("icon/vita/instinct.png")
     }
 
-    hook.Add("OnEntityCreated", "Vita_initialize", function(ent)
-        timer.Simple(0.01, function()
-            if !IsValid(ent) then return end
-            if ent:GetClass() ~= "pill_ent_costume" then return end
-            if not ent.formTable or not ent.GetPuppet then return end -- HS2: Lua-часть костюма ещё не готова
-            if not ent.formTable then return end
-
-            if ent.formTable.vitamimic_initialize or ent.formTable.vitamimic_initialize then
-                local puppet = ent:GetPuppet()
-                local entityply = ent:GetPillUser()
-
-                ent:SetNWInt("timeInvisible", 0)
-
-                timer.Create("invCD", 1, 0, function()
-                    if not IsValid(ent) then
-                        timer.Remove("invCD")
-                        return
-                    end
-                    if puppet.Cloaked == true and ent:GetNWInt("timeInvisible") > 0 then
-
-                        ent:SetNWInt("timeInvisible", ent:GetNWInt("timeInvisible") - 1)
-
-                        if puppet.Cloaked == true and ent:GetNWInt("timeInvisible") <= 0 then
-                            puppet.Cloaked = false
-
-                            ent.formTable.attack2.func(entityply, ent, true)
-                        end
-                    elseif ent:GetNWInt("timeInvisible") < 120 then
-                        ent:SetNWInt("timeInvisible", ent:GetNWInt("timeInvisible") + 1)
-                    end
-                end)
-            end
-        end)
-    end)
-
-    hook.Add("OnEntityCreated", "Vita_initialize", function(ent)
+    HS2.OnCostumeCreated("Vita_initialize", function(ent)
         timer.Simple(0.01, function()
             if !IsValid(ent) then return end
             if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -1570,9 +1535,10 @@ end)
 
                 ent:SetNWInt("timeInvisible", 0)
 
-                timer.Create("invCD", 1, 0, function()
-                    if not IsValid(ent) then
-                        timer.Remove("invCD")
+                local timerID = "HS2_Vita_" .. ent:EntIndex()
+                timer.Create(timerID, 1, 0, function()
+                    if not IsValid(ent) or not IsValid(puppet) or not IsValid(entityply) then
+                        timer.Remove(timerID)
                         return
                     end
                     if puppet.Cloaked == true and ent:GetNWInt("timeInvisible") > 0 then
@@ -1727,7 +1693,7 @@ end)
 
 
 
-    hook.Add("OnEntityCreated", "Locust_initialize", function(ent)
+    HS2.OnCostumeCreated("Locust_initialize", function(ent)
         timer.Simple(0.01, function()
             if !IsValid(ent) then return end
             if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -1770,7 +1736,7 @@ hook.Add("PlayerButtonDown", "DetectUseKey_locst", function(ply, button)
     end
 end)
 hook.Add("Think", "TrackPillCostumes_locust", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if !IsValid(ent) or not ent.formTable or not ent.GetPillUser then continue end -- HS2: Lua-часть костюма ещё не готова
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()
@@ -6591,6 +6557,7 @@ pk_pills.register("pill_roaringknightmod",{ -- to give the PILL ITSELF an icon g
             ent:EmitSound("deltarune/b.wav", 400, 100, 1, CHAN_STATIC)
 
             timer.Simple(0.45, function()
+                if not IsValid(ply) or not IsValid(ent) then return end
                 ply:EmitSound("deltarune/dash.wav", 340, math.random(120,200), 0.15, CHAN_STATIC)
 
                 force = 2000
@@ -6628,12 +6595,18 @@ pk_pills.register("pill_roaringknightmod",{ -- to give the PILL ITSELF an icon g
                     end
                 end
     
-                -- Create a timer to call `damageEntities` every frame (or every few milliseconds)
-                local damageTimer = timer.Create("damage_heartbeat_" .. ply:EntIndex(), 0.1, 0, function()
+                -- Stop even if a costume disappears before the normal landing callback.
+                local heartbeat = "HS2_Knight_" .. ent:GetCreationID()
+                timer.Create(heartbeat, 0.1, 0, function()
+                    if not damageActive or not IsValid(ply) or not IsValid(ent) then
+                        timer.Remove(heartbeat)
+                        return
+                    end
                     damageEntities()
                 end)
-    
+
                 timer.Simple(1.05, function()
+                    timer.Remove(heartbeat)
                     if not (IsValid(ply) and IsValid(ent)) then return end -- HS2: пилл/цель могли исчезнуть (конец раунда)
                     -- Stop the damage logic
                     damageActive = false
@@ -6641,7 +6614,6 @@ pk_pills.register("pill_roaringknightmod",{ -- to give the PILL ITSELF an icon g
                         ent.formTable.ball:Remove()
                     end
                     ent:GetPuppet():SetColor(Color(255, 255, 255, 255))
-                    timer.Remove("damage_heartbeat_" .. ply:EntIndex())
                     ply:Freeze(false)
                 end)
 

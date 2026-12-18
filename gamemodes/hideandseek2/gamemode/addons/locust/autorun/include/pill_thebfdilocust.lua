@@ -4,7 +4,7 @@ local function HS2_LocalOptimizedHalo(...)
 end
 
 
-hook.Add("OnEntityCreated", "Locust_initialize", function(ent)
+HS2.OnCostumeCreated("Locust_initialize", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -48,7 +48,7 @@ hook.Add("PlayerButtonDown", "DetectUseKey_locst", function(ply, button)
     end
 end)
 hook.Add("Think", "TrackPillCostumes_locust", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if !IsValid(ent) or not ent.formTable or not ent.GetPillUser then continue end -- HS2: Lua-часть костюма ещё не готова
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()

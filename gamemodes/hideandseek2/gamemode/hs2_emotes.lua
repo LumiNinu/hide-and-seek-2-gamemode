@@ -505,7 +505,7 @@ if SERVER then
 			if not PairReady(ply) then Say(ply, HS2_TR(ply, "Остановись, чтобы начать парную эмоцию", "Stand still to start a paired emote")) return end
 			if ply.HS2_EmoteWaiting == id then return end
 			local candidates = {}
-			for _, other in ipairs(player.GetAll()) do
+			for _, other in player.Iterator() do
 				local dist = PairCandidate(ply, other, e)
 				if dist then candidates[#candidates + 1] = {player = other, distance = dist} end
 			end
@@ -575,7 +575,7 @@ if SERVER then
 
 	timer.Create("HS2_EmoteTick", 0.2, 0, function()
 		local now = CurTime()
-		for _, ply in ipairs(player.GetAll()) do
+		for _, ply in player.Iterator() do
 			if HS2_IsEmoting(ply) then
 				local pair = ply.HS2_EmotePair
 				local anchor = ply.HS2_EmoteWaitPos
@@ -926,9 +926,9 @@ end
 --[[ АНИМАЦИЯ ЖЕСТОВ НА ВСЕХ КЛИЕНТАХ: старт по смене NW, повтор для loop ]]
 hook.Add("Think", "HS2_EmoteAnim", function()
 	local now = CurTime()
-	for _, p in ipairs(player.GetAll()) do
+	for _, p in player.Iterator() do
 		local id = p:GetNWString("HS2_Emote", "")
-		local e = p:Alive() and HS2_EMOTE_BY_ID[id]
+		local e = id ~= "" and p:Alive() and HS2_EMOTE_BY_ID[id]
 		local startedAt = e and EmoteTiming(p, e)
 		local key = startedAt and (id .. ":" .. startedAt) or nil
 
@@ -1548,9 +1548,10 @@ if CLIENT then
 		a:SetupBones()
 		c:InvalidateBoneCache()
 		c:SetupBones()
-		c:SetColor(ply:GetColor())
+		local color = ply:GetColor()
+		c:SetColor(color)
 		c:SetRenderMode(ply:GetRenderMode())
-		if ply:GetColor().a < 255 then render.SetBlend(ply:GetColor().a / 255) end
+		if color.a < 255 then render.SetBlend(color.a / 255) end
 		c:DrawModel()
 		render.SetBlend(1)
 		ply.HS2_EmDrawing = true
@@ -1570,7 +1571,7 @@ if CLIENT then
 
 	-- чистка: эмоция кончилась, а игрок не рисовался (вне PVS)
 	timer.Create("HS2_EmoteAnimatorGC", 1, 0, function()
-		for _, p in ipairs(player.GetAll()) do
+		for _, p in player.Iterator() do
 			if p.HS2_EmKey or p.HS2_EmFacingOwned then
 				local e = HS2_EMOTE_BY_ID[p:GetNWString("HS2_Emote", "")]
 				if not e or not p:Alive() or not EmoteTiming(p, e) then Clear(p) ClearFacing(p) end

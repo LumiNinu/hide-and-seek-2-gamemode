@@ -46,7 +46,7 @@ hook.Add("EntityEmitSound", "hybridsjw_MuteSteps_EmitSound", function(t)
     end
 end)
 
-hook.Add("OnEntityCreated", "hybridsjwt_initialize_gem_2", function(ent)
+HS2.OnCostumeCreated("hybridsjwt_initialize_gem_2", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -519,8 +519,8 @@ hook.Add("PostDrawOpaqueRenderables", "FNAF4_DrawLocalPillPuppet_FirstPerson", f
 end)
 
 hook.Add("Think", "TrackPillCostumes_hybridsjw", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
-        if !IsValid(ent) then continue end
+    for _, ent in ipairs(HS2.PillCostumes()) do
+        if not IsValid(ent) or not ent.formTable or not ent.GetPillUser or not ent.GetPuppet then continue end
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()
 
@@ -1305,19 +1305,29 @@ if CLIENT then
 end
 
 if CLIENT then
+    -- A frame may contain several rendering passes. Keep the legacy overlay
+    -- for any entity, but do not copy/scan the full map on every pass.
+    local debugFrame, debugTargets = nil, {}
+    local debugRed = Color(255, 0, 0)
     hook.Add("PostDrawTranslucentRenderables", "PillAttackHitboxDebug", function()
-        for _, ent in ipairs(ents.GetAll()) do
-            if not IsValid(ent) then continue end
-
-            local untilTime = ent:GetNWFloat("AttackDebugUntil", 0)
-            if untilTime <= CurTime() then continue end
-
-            local pos = ent:GetNWVector("AttackDebugPos")
-            local radius = ent:GetNWInt("AttackDebugRadius", 130)
-
-            render.SetColorMaterial()
-            render.DrawWireframeSphere(pos, radius, 16, 16, Color(255, 0, 0), true)
-            render.DrawLine(ent:GetPos(), pos, Color(0, 255, 0), true)
+        local frame, now = FrameNumber(), CurTime()
+        if debugFrame ~= frame then
+            debugFrame = frame
+            for i = #debugTargets, 1, -1 do debugTargets[i] = nil end
+            for _, ent in ents.Iterator() do
+                if IsValid(ent) and ent:GetNWFloat("AttackDebugUntil", 0) > now then
+                    debugTargets[#debugTargets + 1] = ent
+                end
+            end
+        end
+        for _, ent in ipairs(debugTargets) do
+            if IsValid(ent) then
+                local pos = ent:GetNWVector("AttackDebugPos")
+                local radius = ent:GetNWInt("AttackDebugRadius", 130)
+                render.SetColorMaterial()
+                render.DrawWireframeSphere(pos, radius, 16, 16, debugRed, true)
+                render.DrawLine(ent:GetPos(), pos, debugRed, true)
+            end
         end
     end)
 
@@ -1361,31 +1371,12 @@ hook.Add("PlayerButtonDown", "Indominus_PillHotkey3", function(ply, button)
     end
 end)
 
-local INDOMINUS_SNIFF_POINTS = {}
-local INDOMINUS_SNIFF_INTERVAL = 0.15
-local INDOMINUS_SNIFF_LIFETIME = 12
-local INDOMINUS_SNIFF_MAX_POINTS = math.floor(INDOMINUS_SNIFF_LIFETIME / INDOMINUS_SNIFF_INTERVAL)
-
 if SERVER then
     util.AddNetworkString("IndominusSniffTrail")
     util.AddNetworkString("IndominusSniffReveal")
-
-    timer.Create("IndominusSniff_TrackPlayers", INDOMINUS_SNIFF_INTERVAL, 0, function()
-        for _, ply in ipairs(player.GetAll()) do
-            if not IsValid(ply) then continue end
-            if not ply:Alive() then continue end
-            if ply:Team() == TEAM_SPECTATOR then continue end
-
-            INDOMINUS_SNIFF_POINTS[ply] = INDOMINUS_SNIFF_POINTS[ply] or {}
-
-            local t = INDOMINUS_SNIFF_POINTS[ply]
-            t[#t + 1] = ply:GetPos()
-
-            if #t > INDOMINUS_SNIFF_MAX_POINTS then
-                table.remove(t, 1)
-            end
-        end
-    end)
+    -- The active sniff sends target:GetPos() directly. The old map-wide
+    -- recorder was never read and kept disconnected players alive in Lua.
+    timer.Remove("IndominusSniff_TrackPlayers")
 end
 
 if CLIENT then
@@ -2105,7 +2096,7 @@ if CLIENT then
     local SCORPIOSGlowMat = Material("models/debug/debugwhite")
 
     hook.Add("PostDrawTranslucentRenderables", "SCORPIOS_M1Glow", function()
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if not IsValid(ent) or not ent.formTable then continue end
             if ent.formTable.hud_id ~= "scorpioSs" then continue end
 
@@ -2152,7 +2143,7 @@ if CLIENT then
     hook.Add("PreDrawHalos", "SCORPIOS_M1GlowHalo", function()
         local entsToHalo = {}
 
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if not IsValid(ent) or not ent.formTable then continue end
             if ent.formTable.hud_id ~= "scorpioSs" then continue end
 
@@ -2423,15 +2414,15 @@ if CLIENT then
     local SCORPIOSHitGlowMat = Material("models/debug/debugwhite")
 
     hook.Add("PostDrawTranslucentRenderables", "SCORPIOS_HitGlowPlayers", function()
-        for _, ply in ipairs(player.GetAll()) do
+        for _, ply in player.Iterator() do
             if not IsValid(ply) then continue end
 
-            local t0 = ply:GetNWFloat("SCORPIOS_HIT_GLOW_T0", 0)
             local dur = ply:GetNWFloat("SCORPIOS_HIT_GLOW_DUR", 0)
+            if dur <= 0 then continue end
+            local t0 = ply:GetNWFloat("SCORPIOS_HIT_GLOW_T0", 0)
             local fadeIn = ply:GetNWFloat("SCORPIOS_HIT_GLOW_FADEIN", 0.08)
             local fadeOut = ply:GetNWFloat("SCORPIOS_HIT_GLOW_FADEOUT", 0.18)
 
-            if dur <= 0 then continue end
 
             local now = CurTime()
             local endTime = t0 + dur
@@ -2469,16 +2460,16 @@ if CLIENT then
     end)
 
     hook.Add("PreDrawHalos", "SCORPIOS_HitGlowPlayersHalo", function()
-        for _, ply in ipairs(player.GetAll()) do
+        for _, ply in player.Iterator() do
             if not IsValid(ply) then continue end
             if ply:GetNWBool("SCORPIOS_IS_VENOM_GLOW", false) then continue end
 
-            local t0 = ply:GetNWFloat("SCORPIOS_HIT_GLOW_T0", 0)
             local dur = ply:GetNWFloat("SCORPIOS_HIT_GLOW_DUR", 0)
+            if dur <= 0 then continue end
+            local t0 = ply:GetNWFloat("SCORPIOS_HIT_GLOW_T0", 0)
             local fadeIn = ply:GetNWFloat("SCORPIOS_HIT_GLOW_FADEIN", 0.08)
             local fadeOut = ply:GetNWFloat("SCORPIOS_HIT_GLOW_FADEOUT", 0.18)
 
-            if dur <= 0 then continue end
 
             local now = CurTime()
             local endTime = t0 + dur
@@ -2502,13 +2493,13 @@ if CLIENT then
     end)
 
     hook.Add("PreDrawHalos", "SCORPIOS_VenomHalo", function()
-        for _, ply in ipairs(player.GetAll()) do
+        for _, ply in player.Iterator() do
             if not IsValid(ply) then continue end
     
-            local t0 = ply:GetNWFloat("SCORPIOS_VENOM_T0", 0)
             local dur = ply:GetNWFloat("SCORPIOS_VENOM_DUR", 0)
-    
             if dur <= 0 then continue end
+            local t0 = ply:GetNWFloat("SCORPIOS_VENOM_T0", 0)
+
     
             local now = CurTime()
             if now > t0 + dur then continue end
@@ -2712,7 +2703,7 @@ end
 hook.Add("Think", "SCORPIOS_KeepWallLatch", function()
     if CLIENT then return end
 
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+    for _, ent in ipairs(HS2.PillCostumes()) do
         if not IsValid(ent) or not ent.formTable then continue end
         if ent.formTable.hud_id ~= "scorpios" then continue end
         if not ent.SCORPIOS_Latched then continue end
@@ -3462,7 +3453,7 @@ hook.Add("EntityEmitSound", "indoraptor_MuteSteps_EmitSound", function(t)
     end
 end)
 
-hook.Add("OnEntityCreated", "indoraptort_initialize_gem_2", function(ent)
+HS2.OnCostumeCreated("indoraptort_initialize_gem_2", function(ent)
     timer.Simple(0.01, function()
         if !IsValid(ent) then return end
         if ent:GetClass() ~= "pill_ent_costume" then return end
@@ -3939,8 +3930,8 @@ hook.Add("PostDrawOpaqueRenderables", "Indo_DrawLocalPillPuppet_FirstPerson", fu
 end)
 
 hook.Add("Think", "TrackPillCostumes_indoraptor", function()
-    for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
-        if !IsValid(ent) then continue end
+    for _, ent in ipairs(HS2.PillCostumes()) do
+        if not IsValid(ent) or not ent.formTable or not ent.GetPillUser or not ent.GetPuppet then continue end
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()
 
@@ -4609,7 +4600,7 @@ end
 
 AddCSLuaFile()
 
-hook.Add("OnEntityCreated","HS2_IndoraptorFootsteps",function(ent)
+HS2.OnCostumeCreated("HS2_IndoraptorFootsteps", function(ent)
  timer.Simple(0.01,function()
   if not IsValid(ent) or ent:GetClass()~="pill_ent_costume" or ent:GetPillForm()~="pill_indo" then return end
   local puppet=ent:GetPuppet()
@@ -4995,8 +4986,8 @@ noragdoll=true,
 
 
     hook.Add("Think", "TrackPillCostumesindo", function()
-    for i, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
-        if !IsValid(ent) then continue end
+    for i, ent in ipairs(HS2.PillCostumes()) do
+        if not IsValid(ent) or not ent.formTable or not ent.GetPillUser or not ent.GetPuppet then continue end
         local ply = ent:GetPillUser()
         local puppet = ent:GetPuppet()
 

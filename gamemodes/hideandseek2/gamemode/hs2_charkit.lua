@@ -1379,7 +1379,7 @@ end)
 
 timer.Create("HS2_RunnerChannelTick", 0.05, 0, function()
 	local now = CurTime()
-	for _, ply in ipairs(player.GetAll()) do
+	for _, ply in player.Iterator() do
 		if ply.HS2_RunnerChannel then RunnerHealTick(ply, now) end
 	end
 end)

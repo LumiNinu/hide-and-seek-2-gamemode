@@ -1,6 +1,6 @@
 if CLIENT then
     hook.Add("Think", "GlobalPillEnrageLight", function()
-        for _, ent in ipairs(ents.FindByClass("pill_ent_costume")) do
+        for _, ent in ipairs(HS2.PillCostumes()) do
             if not IsValid(ent) then continue end
             if not ent:GetNWBool("Enraged") or not ent:GetNWBool("EnragedLight") then continue end
 
