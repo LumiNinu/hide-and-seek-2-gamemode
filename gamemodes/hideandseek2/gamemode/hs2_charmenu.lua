@@ -171,6 +171,12 @@ local function Cur()
 	return string.match(key, "^(%a+):(.+)$")
 end
 
+local function Owned(tab, id)
+	local d = Data()
+	if tab == "emote" then return istable(d.emotes) and d.emotes[id] == true end
+	return istable(d.owned) and d.owned[id] == true
+end
+
 -- списки вкладок
 local function CharList(role)
 	local out = {}
@@ -204,12 +210,6 @@ local function Equipped(tab, id)
 		if istable(d.wheel) and d.wheel[i] == id then return true, i end
 	end
 	return false
-end
-
-local function Owned(tab, id)
-	local d = Data()
-	if tab == "emote" then return istable(d.emotes) and d.emotes[id] == true end
-	return istable(d.owned) and d.owned[id] == true
 end
 
 -- всё, что ещё не куплено (запрещённые пиллы не продаются)
